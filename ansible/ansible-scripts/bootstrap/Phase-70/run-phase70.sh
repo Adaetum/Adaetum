@@ -466,25 +466,82 @@ verify_openbao_secret_delivery_phase70() {
   # each consumer here turns a delivery fault into a quick, specific failure
   # instead of allowing later rollout waits to consume the run.
   bootstrap_wait_for_csi_secret_delivery \
-    "${kubectl_bin}" observability grafana-openbao grafana || return 1
+    "${kubectl_bin}" observability grafana-openbao grafana ||
+    { phase70_secret_failure="observability/grafana-openbao"; return 1; }
   bootstrap_wait_for_csi_secret_delivery \
-    "${kubectl_bin}" observability apprise-openbao apprise || return 1
+    "${kubectl_bin}" observability apprise-openbao apprise ||
+    { phase70_secret_failure="observability/apprise-openbao"; return 1; }
   bootstrap_wait_for_csi_secret_delivery \
-    "${kubectl_bin}" observability ntfy-openbao ntfy || return 1
+    "${kubectl_bin}" observability ntfy-openbao ntfy ||
+    { phase70_secret_failure="observability/ntfy-openbao"; return 1; }
   bootstrap_wait_for_csi_secret_delivery \
-    "${kubectl_bin}" cloudflared cloudflared-openbao cloudflared || return 1
+    "${kubectl_bin}" cloudflared cloudflared-openbao cloudflared ||
+    { phase70_secret_failure="cloudflared/cloudflared-openbao"; return 1; }
   bootstrap_wait_for_csi_secret_delivery \
-    "${kubectl_bin}" ingress external-dns-openbao external-dns || return 1
+    "${kubectl_bin}" ingress external-dns-openbao external-dns ||
+    { phase70_secret_failure="ingress/external-dns-openbao"; return 1; }
   bootstrap_wait_for_csi_secret_delivery \
-    "${kubectl_bin}" ansible ansible-runner-openbao ansible-runner || return 1
+    "${kubectl_bin}" ansible ansible-runner-openbao ansible-runner ||
+    { phase70_secret_failure="ansible/ansible-runner-openbao"; return 1; }
   bootstrap_wait_for_csi_secret_delivery \
-    "${kubectl_bin}" authentik authentik-openbao authentik || return 1
+    "${kubectl_bin}" authentik authentik-openbao authentik ||
+    { phase70_secret_failure="authentik/authentik-openbao"; return 1; }
   bootstrap_wait_for_external_secret_delivery \
-    "${kubectl_bin}" authentik authentik-postgresql-desired authentik-postgresql-desired authentik-postgresql || return 1
+    "${kubectl_bin}" authentik authentik-postgresql-desired authentik-postgresql-desired authentik-postgresql ||
+    { phase70_secret_failure="authentik/authentik-postgresql-desired"; return 1; }
   bootstrap_wait_for_csi_secret_delivery \
-    "${kubectl_bin}" gitea gitea-openbao gitea || return 1
+    "${kubectl_bin}" gitea gitea-openbao gitea ||
+    { phase70_secret_failure="gitea/gitea-openbao"; return 1; }
   bootstrap_wait_for_external_secret_delivery \
-    "${kubectl_bin}" gitea gitea-postgresql-desired gitea-postgresql-desired gitea-postgresql || return 1
+    "${kubectl_bin}" gitea gitea-postgresql-desired gitea-postgresql-desired gitea-postgresql ||
+    { phase70_secret_failure="gitea/gitea-postgresql-desired"; return 1; }
+}
+
+# A pod that asks the secrets-store driver for a mount before the provider answers can sit in
+# ContainerCreating with no events at all (seen on a fresh node: external-dns waited 22 minutes
+# for a mount that nothing was retrying). Deleting such a pod is safe because its controller
+# recreates it, and the new pod asks again. Only pods that a controller owns, that are still
+# Pending, and that have been waiting for at least two minutes are touched; the age check keeps
+# this from restarting a consumer that is simply still starting.
+recreate_pods_waiting_on_secret_mounts_phase70() {
+  local namespace=""
+  local pod_name=""
+  local recreated=0
+
+  if [[ -z "${kubectl_bin}" ]]; then
+    return 0
+  fi
+  while IFS=$'\t' read -r namespace pod_name; do
+    [[ -n "${namespace}" && -n "${pod_name}" ]] || continue
+    echo "[phase70] recreating ${namespace}/${pod_name}: still waiting on a secret mount"
+    "${kubectl_bin}" -n "${namespace}" delete pod "${pod_name}" --wait=false >/dev/null 2>&1 || true
+    recreated=$((recreated + 1))
+  done < <(
+    "${kubectl_bin}" get pods -A -o json 2>/dev/null | python3 -c '
+import datetime, json, sys
+now = datetime.datetime.now(datetime.timezone.utc)
+try:
+    items = json.load(sys.stdin).get("items", [])
+except ValueError:
+    items = []
+for pod in items:
+    meta = pod.get("metadata", {})
+    if pod.get("status", {}).get("phase") != "Pending" or meta.get("deletionTimestamp"):
+        continue
+    if not meta.get("ownerReferences"):
+        continue
+    uses_secret_mount = any(
+        (volume.get("csi") or {}).get("driver") == "secrets-store.csi.k8s.io"
+        for volume in pod.get("spec", {}).get("volumes", [])
+    )
+    if not uses_secret_mount:
+        continue
+    created = datetime.datetime.fromisoformat(meta["creationTimestamp"].replace("Z", "+00:00"))
+    if (now - created).total_seconds() >= 120:
+        print(meta["namespace"], meta["name"], sep="\t")
+' 2>/dev/null || true
+  )
+  echo "[phase70] recreated ${recreated} pod(s) waiting on a secret mount"
 }
 
 # Runtime rotations are explicit operator actions: setting this flag after an
@@ -829,9 +886,22 @@ if (( phase70_critical_failures > 0 )); then
   echo "[phase70] GitOps realization checks failed; stopping before secret-delivery reconciliation" >&2
   exit 1
 fi
+# Secret delivery depends on several controllers answering in order on a node that has only just
+# finished deploying, so one slow answer is not proof of a fault. Run the gate, and if it fails,
+# recreate pods stuck waiting on a mount and run it once more with a shorter wait. A second failure
+# is real and stops the phase, naming the consumer that never got its secret.
+phase70_secret_failure=""
 if ! verify_openbao_secret_delivery_phase70; then
-  echo "[phase70] required OpenBao-backed workload secrets did not synchronize; stopping before realization work" >&2
-  exit 1
+  echo "[phase70] secret delivery failed for ${phase70_secret_failure:-an unknown consumer}; recreating pods stuck on a secret mount and trying once more" >&2
+  recreate_pods_waiting_on_secret_mounts_phase70
+  phase70_secret_failure=""
+  if ! BOOTSTRAP_CSI_SECRET_TIMEOUT_SECONDS="${PHASE70_SECRET_RETRY_TIMEOUT_SECONDS:-300}" \
+    BOOTSTRAP_EXTERNAL_SECRET_TIMEOUT_SECONDS="${PHASE70_SECRET_RETRY_TIMEOUT_SECONDS:-300}" \
+    verify_openbao_secret_delivery_phase70; then
+    echo "[phase70] required OpenBao-backed workload secrets did not synchronize: ${phase70_secret_failure:-unknown consumer} (after one retry); stopping before realization work" >&2
+    exit 1
+  fi
+  echo "[phase70] secret delivery passed on the second attempt"
 fi
 run_phase70_step "reconcile requested CSI runtime rotations" critical reconcile_csi_runtime_rotations_phase70
 run_phase70_step "reconcile ansible-runner" critical ensure_ansible_runner_phase70
