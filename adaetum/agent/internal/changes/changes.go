@@ -37,8 +37,9 @@ type Result struct {
 	Truncated bool           `json:"truncated"`
 }
 type Options struct {
-	SecurityPath, AnsiblePath string
-	Runs                      []json.RawMessage
+	SecurityPath, AnsiblePath                                          string
+	ReleasePath, VolumePath, NotificationPath, BackupPath, PreviewPath string
+	Runs                                                               []json.RawMessage
 }
 type Filter struct {
 	From, To    time.Time
@@ -47,11 +48,16 @@ type Filter struct {
 	Limit       int
 }
 
-// Read normalizes the three established record shapes. Mapping is deliberately
+// Read normalizes the established record shapes. Mapping is deliberately
 // closed here: no free-form reason, inputs, or variable values enter the timeline.
 func Read(o Options, f Filter) Result {
 	out := Result{Items: []Item{}, From: f.From.UTC(), To: f.To.UTC()}
-	for _, src := range []struct{ name, path string }{{"security", o.SecurityPath}, {"ansible", o.AnsiblePath}} {
+	for _, src := range []struct{ name, path string }{
+		{"security", o.SecurityPath}, {"ansible", o.AnsiblePath},
+		{"releases", o.ReleasePath}, {"backup-volumes", o.VolumePath},
+		{"notifications", o.NotificationPath}, {"backups", o.BackupPath},
+		{"previews", o.PreviewPath},
+	} {
 		status := SourceStatus{Source: src.name}
 		data, err := os.ReadFile(src.path)
 		if err == nil {
@@ -144,6 +150,20 @@ func normalize(source string, b []byte) (Item, bool) {
 		if v := get("kind"); v == "run.started" || v == "run.resumed" {
 			i.Who = get("startedBy")
 		}
+	case "releases":
+		i = Item{Time: parse("time"), Who: get("by"), Action: get("event"), Target: first(get("version"), get("channel")), Result: releaseResult(get("event")), Source: source, Detail: map[string]any{}}
+	case "backup-volumes":
+		i = Item{Time: parse("time"), Who: get("by"), Action: get("action"), Target: get("volume"), Result: get("mode"), Source: source, Detail: map[string]any{}}
+	case "notifications":
+		// Destination can contain an Apprise URL, so only retain the setting name.
+		i = Item{Time: parse("time"), Who: get("by"), Action: get("action"), Target: get("setting"), Result: "recorded", Source: source, Detail: map[string]any{}}
+	case "backups":
+		// Backup audit payloads contain mutable settings and storage coordinates;
+		// keep only the operation name rather than any supplied values.
+		i = Item{Time: parse("time"), Who: get("by"), Action: get("action"), Target: first(get("tier"), get("setting")), Result: "recorded", Source: source, Detail: map[string]any{}}
+	case "previews":
+		// The files field contains full rendered file contents.
+		i = Item{Time: parse("time"), Who: get("by"), Action: get("action"), Target: get("app"), Result: "recorded", Source: source, Detail: map[string]any{}}
 	default:
 		return Item{}, false
 	}
@@ -151,6 +171,20 @@ func normalize(source string, b []byte) (Item, bool) {
 		return Item{}, false
 	}
 	return i, true
+}
+func releaseResult(event string) string {
+	switch event {
+	case "release_proposal_created":
+		return "created"
+	case "release_proposal_failed":
+		return "failed"
+	case "release_proposal_requested":
+		return "requested"
+	case "update_settings_changed":
+		return "changed"
+	default:
+		return "recorded"
+	}
 }
 func keys(v any) []string {
 	m, _ := v.(map[string]any)

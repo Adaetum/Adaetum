@@ -42,3 +42,38 @@ func TestCSVFormulaEscaping(t *testing.T) {
 		t.Fatal(string(b))
 	}
 }
+
+func TestDurableAuditSourcesUseAllowlistedFields(t *testing.T) {
+	d := t.TempDir()
+	paths := []string{
+		filepath.Join(d, "releases"), filepath.Join(d, "volumes"),
+		filepath.Join(d, "notifications"), filepath.Join(d, "backups"),
+		filepath.Join(d, "previews"),
+	}
+	lines := [][]string{
+		{`{"time":"2026-02-02T00:00:01Z","event":"release_proposal_created","version":"v1","by":"owner","manifest_hash":"TOPSECRET"}`, `{broken}`},
+		{`{"time":"2026-02-02T00:00:02Z","action":"volume-backup","volume":"vol-a","mode":"enabled","by":"owner","secret":"TOPSECRET"}`, `{broken}`},
+		{`{"time":"2026-02-02T00:00:03Z","setting":"alert-destination","action":"updated","destination":"https://user:pass@hook.invalid/TOPSECRET","by":"owner"}`, `{broken}`},
+		{`{"time":"2026-02-02T00:00:04Z","action":"schedules","tier":"daily","schedules":["TOPSECRET"],"by":"owner"}`, `{broken}`},
+		{`{"time":"2026-02-02T00:00:05Z","action":"preview-proposal","app":"demo","files":{"secret.yaml":"TOPSECRET"},"by":"owner"}`, `{broken}`},
+	}
+	for i, path := range paths {
+		_ = os.WriteFile(path, []byte(strings.Join(lines[i], "\n")+"\n"), 0600)
+	}
+	r := Read(Options{ReleasePath: paths[0], VolumePath: paths[1], NotificationPath: paths[2], BackupPath: paths[3], PreviewPath: paths[4]}, Filter{
+		From: time.Date(2026, 2, 2, 0, 0, 0, 0, time.UTC), To: time.Date(2026, 2, 3, 0, 0, 0, 0, time.UTC),
+		Sources: map[string]bool{"releases": true, "backup-volumes": true, "notifications": true, "backups": true, "previews": true},
+	})
+	if len(r.Items) != 5 {
+		t.Fatalf("%+v", r)
+	}
+	for _, s := range r.Sources {
+		if s.Available && s.Source != "runs" && s.Source != "security" && s.Source != "ansible" && s.Skipped != 1 {
+			t.Fatalf("%+v", s)
+		}
+	}
+	b, _ := json.Marshal(r)
+	if strings.Contains(string(b), "TOPSECRET") || strings.Contains(string(b), "hook.invalid") || strings.Contains(string(b), "user:pass") {
+		t.Fatal(string(b))
+	}
+}

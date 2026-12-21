@@ -14,11 +14,12 @@ import (
 )
 
 type changesDeps struct {
-	SecurityPath, AnsiblePath string
-	Runs                      func() ([]json.RawMessage, error)
-	Audit                     func(any) error
-	Now                       func() time.Time
-	Identity                  func(*http.Request) (accounts.Identity, bool)
+	SecurityPath, AnsiblePath                                          string
+	ReleasePath, VolumePath, NotificationPath, BackupPath, PreviewPath string
+	Runs                                                               func() ([]json.RawMessage, error)
+	Audit                                                              func(any) error
+	Now                                                                func() time.Time
+	Identity                                                           func(*http.Request) (accounts.Identity, bool)
 }
 
 // registerChanges mounts the admins-and-owners-only read of existing change records.
@@ -76,7 +77,7 @@ func registerChanges(mux *http.ServeMux, guard func(http.Handler) http.Handler, 
 		for _, s := range q["source"] {
 			for _, v := range strings.Split(s, ",") {
 				v = strings.TrimSpace(v)
-				if v != "security" && v != "ansible" && v != "runs" {
+				if v != "security" && v != "ansible" && v != "runs" && v != "releases" && v != "backup-volumes" && v != "notifications" && v != "backups" && v != "previews" {
 					http.Error(w, "unknown source", 400)
 					return
 				}
@@ -105,7 +106,7 @@ func registerChanges(mux *http.ServeMux, guard func(http.Handler) http.Handler, 
 			http.Error(w, "run history unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		data := changes.Read(changes.Options{SecurityPath: deps.SecurityPath, AnsiblePath: deps.AnsiblePath, Runs: runs}, changes.Filter{From: from, To: to, Sources: sources, Who: q.Get("who"), Target: q.Get("target"), Limit: limit})
+		data := changes.Read(changes.Options{SecurityPath: deps.SecurityPath, AnsiblePath: deps.AnsiblePath, ReleasePath: deps.ReleasePath, VolumePath: deps.VolumePath, NotificationPath: deps.NotificationPath, BackupPath: deps.BackupPath, PreviewPath: deps.PreviewPath, Runs: runs}, changes.Filter{From: from, To: to, Sources: sources, Who: q.Get("who"), Target: q.Get("target"), Limit: limit})
 		if err := audit(map[string]any{"time": now.Format(time.RFC3339Nano), "action": "changes-read", "by": by, "filters": filters, "result": result, "count": len(data.Items)}); err != nil {
 			http.Error(w, "change history audit unavailable", http.StatusServiceUnavailable)
 			return

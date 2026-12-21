@@ -402,7 +402,15 @@ func runCluster(args []string) {
 		fmt.Fprintf(os.Stderr, "change history unavailable: cannot write its read record: %v\n", err)
 	} else {
 		defer audit.Close()
-		registerChanges(mux, guard, changesDeps{SecurityPath: *securityAudit, AnsiblePath: ansible.auditPath, Audit: audit.Record})
+		registerChanges(mux, guard, changesDeps{
+			SecurityPath: *securityAudit, AnsiblePath: ansible.auditPath,
+			ReleasePath:      filepath.Join(*dataDir, "release-proposals.log"),
+			VolumePath:       filepath.Join(*dataDir, "backup-volumes.log"),
+			NotificationPath: filepath.Join(*dataDir, "notifications.log"),
+			BackupPath:       filepath.Join(*dataDir, "backups.log"),
+			PreviewPath:      filepath.Join(*dataDir, "previews.log"),
+			Audit:            audit.Record,
+		})
 	}
 	if reader := cluster.InClusterReader(); reader != nil {
 		if audit, err := auditlog.Open(*podLogsAudit); err != nil {
