@@ -11,7 +11,25 @@ The order follows three rules:
 3. Anything that changes the cluster (restart, scale, restore) comes after the history that records it,
    because an action without a trail is what Priya and Marcus flagged as the worst risk.
 
-Each phase ends when the checks below pass and a browser pass has been done by a person.
+Each phase ends when the checks below pass. The browser pass by a person is deferred: the owner will reconcile
+when ready, so every phase ships "checked statically, not clicked". Keep the list of unclicked pages at the bottom
+of this file up to date so nothing is forgotten.
+
+## Working agreements
+
+- **Both audiences from the start.** Phases 2 and 5 (non-operators) run in parallel with phases 3 and 4
+  (operators), as two tracks with disjoint files. Phase 1 comes first for everyone.
+- **Changes the agent makes to configuration are always a commit to the repository**, through the existing
+  pull-request path in `internal/releases`, `internal/clustertools` and `internal/backups`. No direct edits.
+- **Pure runtime actions apply directly:** restart, node cordon, uncordon, drain and certificate recheck have no
+  Git form. They are for admins and owners only, show the exact target and effect, ask for confirmation, and are
+  written to the history.
+- **Members never see action buttons.**
+- **`task dev:push` is a developer test path**, not how the UI changes a cluster. It may be run against the
+  throwaway dev VM when a backend change needs it, after saying so first and giving the Argo CD resume command.
+  It must never be pointed at anything else.
+- **Commits:** one per theme within a phase. Workers never commit; each theme is verified, then committed.
+- **Workers:** `openai/gpt-6-luna#medium`, up to six at once, on disjoint files.
 
 ## Checks every phase must pass
 
@@ -132,14 +150,20 @@ Depends on phase 4 so restores are recorded.
 
 ## Phase 8: act from the UI (#4, L; each item is its own change)
 
-All of these go through the existing pull-request path, show the exact target and impact first, and write to
-the history from phase 4.
+Two kinds, per the working agreements. Both show the exact target and impact first, need an admin or owner,
+ask for confirmation, and write to the history from phase 4.
 
-- [ ] Restart an app (Jordan, Alex). Smallest and most asked-for. Decide how it fits GitOps before building.
+Commits (configuration; through the existing pull-request path):
+
 - [ ] Scale and change requests and limits from the Resources tab (Priya, Dev).
-- [ ] Sync and roll back an app to a previous revision.
+- [ ] Roll back an app to a previous revision.
+
+Direct (runtime only; no Git form):
+
+- [ ] Restart an app (Jordan, Alex). Smallest and most asked-for; build it first.
 - [ ] Node cordon, uncordon and drain, with an impact preview.
 - [ ] Certificate recheck.
+- [ ] Argo CD sync.
 
 ## Phase 9: app lifecycle (#5, in scope; start after phase 4)
 
@@ -158,6 +182,14 @@ git push (Chad's expectation) is a separate, later decision; this phase is "get 
 - [ ] **Team and namespace scoping.** Not planned. Needs backend-enforced namespace authorization first.
 - [ ] Reachability labels per address, a secret inventory, an image vulnerability report, a total-loss
       readiness checklist, storage growth ranking, a handover note for incidents.
+
+## Not clicked yet (browser pass deferred)
+
+Add each page or flow here as it ships. Clear a line only after a person has used it in a browser.
+
+- Everything shipped in the React cleanup commits (`323aa40`, `e95f503`, `fe5356c`, `cb9e430`): sidebar with the
+  docked assistant, cleanup dialogs, Login modes, Security levers, run detail approvals, Backups storage forms,
+  Notifications, People, app detail and sizing tables.
 
 ## Not planned
 
