@@ -123,6 +123,18 @@ export function Shell({ report, error, refreshing, updatedAt, refresh, location,
 
   return (
     <div className="shell" data-collapsed={collapsed}>
+      <a
+        className="skip-link"
+        href="#main"
+        onClick={(event) => {
+          // The app owns the URL hash for routes; skip navigation should focus the
+          // landmark without changing the selected route.
+          event.preventDefault();
+          document.getElementById("main")?.focus();
+        }}
+      >
+        Skip to main content
+      </a>
       <Throbber />
       <aside className="sidebar">
         <Flex align="center" gap="3" className="brand">
@@ -170,7 +182,7 @@ export function Shell({ report, error, refreshing, updatedAt, refresh, location,
           )}
           {!locked && (
             // The assistant is a drawer, not a page: it opens over whatever you are on.
-            <Button size="2" variant={assistant.isOpen ? "solid" : "soft"} onClick={assistant.toggle} aria-pressed={assistant.isOpen} aria-label="Assistant" title={collapsed ? "Assistant" : undefined}>
+            <Button id="assistant-toggle" size="2" variant={assistant.isOpen ? "solid" : "soft"} onClick={assistant.toggle} aria-pressed={assistant.isOpen} aria-label="Assistant" title={collapsed ? "Assistant" : undefined}>
               <Bot size={16} aria-hidden /> <span className="label">Assistant{assistant.busy && !assistant.isOpen ? " · working" : ""}</span>
             </Button>
           )}
@@ -178,7 +190,7 @@ export function Shell({ report, error, refreshing, updatedAt, refresh, location,
           {signedIn && (
             // Only shown when a token is in use: an agent that asks for none has
             // nothing to sign out of.
-            <Button size="1" variant="ghost" color="gray" onClick={() => void signOutEverything()}>
+            <Button size="1" variant="ghost" color="gray" aria-label="Sign out" onClick={() => void signOutEverything()}>
               <LogOut size={14} aria-hidden /> <span className="label">Sign out{me && !me.viaToken && (me.name || me.email) ? ` ${me.name || me.email}` : ""}</span>
             </Button>
           )}
@@ -190,7 +202,7 @@ export function Shell({ report, error, refreshing, updatedAt, refresh, location,
         </Flex>
       </aside>
 
-      <main className="content" id="main">
+      <main className="content" id="main" tabIndex={-1}>
         {error && report && (
           // Sticky so it stays visible however far the page is scrolled.
           <Callout.Root color="amber" size="1" mb="4" role="status" className="stale-banner">

@@ -17,6 +17,30 @@
   background: var(--color-panel-solid);
 }
 
+.assistant-modal.rt-DialogContent {
+  position: fixed;
+  z-index: 20;
+  inset: 0 0 0 auto;
+  box-sizing: border-box;
+  width: min(var(--assistant-width), 100vw);
+  height: 100vh;
+  height: 100dvh;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: var(--color-panel-solid);
+}
+.assistant-drawer-modal {
+  position: static;
+  width: 100%;
+  height: 100%;
+  border-left: 1px solid var(--gray-a5);
+  box-shadow: none;
+}
+
 /* Docked (the "make room" setting, on a wide enough screen): the page shrinks beside it. */
 html[data-assistant-dock="true"] .shell { margin-right: var(--assistant-width); }
 
@@ -25,7 +49,7 @@ html[data-assistant-dock="false"] .assistant-drawer { box-shadow: var(--shadow-6
 
 /* Below this width there is no room to dock, whatever the setting says. */
 @media (max-width: 1200px) {
-  .assistant-drawer { width: 100%; }
+  .assistant-drawer, .assistant-modal.rt-DialogContent { width: 100%; }
 }
 
 .assistant-head {

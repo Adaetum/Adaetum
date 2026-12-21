@@ -1,6 +1,6 @@
 import { Button, Callout, Card, Code, Flex, Heading, Skeleton, Text } from "@radix-ui/themes";
 import { CircleAlert, RefreshCw, ServerOff } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Report, SUPPORTED_SCHEMA_VERSION } from "../api";
 import { useToken } from "../lib/auth";
 import { summarizeAttention } from "../lib/attention";
@@ -25,10 +25,17 @@ export function App() {
   // The cluster agent serves this interface but has no host report (404).
   const clusterOnly = error?.includes("HTTP 404") ?? false;
   const location = useLocation();
+  const previousPath = useRef(location.path);
 
   // A new page should start at the top, not at the previous page's scroll offset.
   useEffect(() => {
     window.scrollTo(0, 0);
+    // Hash routing does not perform a document navigation, so move keyboard focus
+    // to the main landmark when the operator chooses a different page.
+    if (previousPath.current !== location.path) {
+      document.getElementById("main")?.focus();
+      previousPath.current = location.path;
+    }
   }, [location.path]);
 
   // Surface the issue count in the tab title so a pinned tab works as a badge.

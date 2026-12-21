@@ -8,7 +8,7 @@ import {
   type ThreadMessageLike,
 } from "@assistant-ui/react";
 import { MarkdownTextPrimitive } from "@assistant-ui/react-markdown";
-import { Button, Callout, IconButton, Skeleton, Text, Tooltip } from "@radix-ui/themes";
+import { Button, Callout, Dialog, IconButton, Skeleton, Text, Tooltip } from "@radix-ui/themes";
 import { Bot, CircleAlert, Eye, EyeOff, RotateCcw, Square, X } from "lucide-react";
 import { useMemo } from "react";
 import remarkGfm from "remark-gfm";
@@ -36,6 +36,8 @@ export interface DrawerProps {
   // What is on screen, to send with a message ("" when the person has turned that off).
   page: () => string;
   onClose: () => void;
+  open: boolean;
+  docked: boolean;
 }
 
 const EXAMPLES = [
@@ -44,12 +46,12 @@ const EXAMPLES = [
   "Remember that node-b reboots on Tuesdays",
 ];
 
-export default function AssistantDrawer({ conversation, status, statusError, page, onClose }: DrawerProps) {
+export default function AssistantDrawer({ conversation, status, statusError, page, onClose, open, docked }: DrawerProps) {
   const token = useToken();
   const { items, authRequired, signedIn, reset } = conversation;
 
-  return (
-    <aside className="assistant-drawer" aria-label="Assistant">
+  const panel = (
+    <>
       <header className="assistant-head">
         <Bot size={18} aria-hidden />
         <Text size="3" weight="bold" style={{ flex: 1 }}>Assistant</Text>
@@ -86,7 +88,28 @@ export default function AssistantDrawer({ conversation, status, statusError, pag
       ) : (
         <Thread conversation={conversation} status={status} page={page} />
       )}
-    </aside>
+    </>
+  );
+
+  if (docked) {
+    return <aside className="assistant-drawer" aria-label="Assistant">{panel}</aside>;
+  }
+
+  return (
+    <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
+      <Dialog.Content
+        className="assistant-modal"
+        aria-label="Assistant"
+        onEscapeKeyDown={() => onClose()}
+        onCloseAutoFocus={(event) => {
+          // The trigger is outside this controlled dialog, so restore focus explicitly.
+          event.preventDefault();
+          document.getElementById("assistant-toggle")?.focus();
+        }}
+      >
+        <div className="assistant-drawer assistant-drawer-modal">{panel}</div>
+      </Dialog.Content>
+    </Dialog.Root>
   );
 }
 

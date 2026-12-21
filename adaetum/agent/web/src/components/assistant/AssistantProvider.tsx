@@ -128,16 +128,6 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
     };
   }, [isOpen, docked]);
 
-  // Over the page there is no other way out of it than the close button, so Escape works too.
-  useEffect(() => {
-    if (!isOpen || docked) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [isOpen, docked]);
-
   const ask = useCallback(
     (question: string) => {
       open();
@@ -165,9 +155,15 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
       {children}
       {everOpened && (
         <Suspense fallback={null}>
-          <div hidden={!isOpen} className="assistant-slot">
-            <AssistantDrawer conversation={conversation} status={status} statusError={statusError} page={page} onClose={close} />
-          </div>
+          <AssistantDrawer
+            conversation={conversation}
+            status={status}
+            statusError={statusError}
+            page={page}
+            onClose={close}
+            open={isOpen}
+            docked={docked}
+          />
         </Suspense>
       )}
     </Context.Provider>
