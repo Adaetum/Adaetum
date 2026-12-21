@@ -66,7 +66,7 @@ export function Workloads({ report, location, refresh }: { report: Report; locat
 
   if (appId) {
     return open ? (
-      <AppPage card={open} cards={cards} report={report} sizing={sizingFor(open, autoscalers, history)} tab={tab}
+      <AppPage card={open} cards={cards} report={report} sizing={sizingFor(open, autoscalers, history)} tab={tab} selectedPod={location.params.get("pod") ?? undefined} selectedContainer={location.params.get("container") ?? undefined}
         onTab={(next) => { window.location.hash = appHref(open, next); }} />
     ) : (
       <MissingApp id={appId} />
@@ -89,7 +89,12 @@ export function Workloads({ report, location, refresh }: { report: Report; locat
         apps={visible}
         autoscalers={autoscalers}
         history={history}
-        hrefOf={(card) => appHref(card)}
+        hrefOf={(card) => {
+          if (card.healthy) return appHref(card);
+          const pod = [...card.instances].sort((a, b) => b.restarts - a.restarts)[0];
+          const container = [...(pod?.containers ?? []), ...(pod?.initContainers ?? [])].sort((a, b) => b.restartCount - a.restartCount)[0];
+          return pod ? `#/workloads?${new URLSearchParams({ app: cardKey(card), tab: "details", pod: pod.name, ...(container ? { container: container.name } : {}) })}` : appHref(card);
+        }}
         empty={problemsOnly ? "Every app is running normally." : needle ? "No app matches that search." : "No apps were reported."}
       />
       <div>
@@ -103,7 +108,7 @@ export function Workloads({ report, location, refresh }: { report: Report; locat
             <ClusterCertificates report={report} />
           </AdvancedBlock>
           <div id="cluster-addresses" />
-          <AdvancedBlock title="Web addresses" note="Every address that reaches the cluster, including ones that belong to no app. An app's own are on its “How it fits” tab.">
+          <AdvancedBlock title="Web addresses" note="Configuration only: whether an address actually answers is not checked here. Every address that reaches the cluster, including ones that belong to no app. An app's own are on its “How it fits” tab.">
             <ClusterAddresses report={report} />
           </AdvancedBlock>
           <div id="cluster-storage" />

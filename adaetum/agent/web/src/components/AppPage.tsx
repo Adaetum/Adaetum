@@ -17,7 +17,7 @@ import { useAssistant, useAssistantPage } from "./assistant/AssistantProvider";
 
 // One app, on its own page. Everything here is an overview: the deeper tools (Rancher,
 // Longhorn, Argo CD) are linked, not rebuilt.
-export function AppPage({ card, cards, report, sizing, tab, onTab }: { card: AppCard; cards: AppCard[]; report: Report; sizing: Sizing | null; tab: AppTab; onTab: (tab: AppTab) => void }) {
+export function AppPage({ card, cards, report, sizing, tab, onTab, selectedPod, selectedContainer }: { card: AppCard; cards: AppCard[]; report: Report; sizing: Sizing | null; tab: AppTab; onTab: (tab: AppTab) => void; selectedPod?: string; selectedContainer?: string }) {
   useAssistantPage(`App page for "${card.name}" (namespace ${card.namespace}). ${card.healthy ? "It is running normally." : `Problem: ${card.problem}`}`);
   const series = useSeries(card.namespace);
   const hosts = toolHosts(report.rke2.ingresses ?? []);
@@ -37,7 +37,7 @@ export function AppPage({ card, cards, report, sizing, tab, onTab }: { card: App
           {APP_TABS.map((item) => <Tabs.Trigger key={item.id} value={item.id}>{item.label}</Tabs.Trigger>)}
         </Tabs.List>
         <Flex direction="column" gap="4" pt="4">
-          <AppTabPanel tab={tab} card={card} report={report} sizing={sizing} series={series} trace={trace} hosts={hosts} />
+          <AppTabPanel tab={tab} card={card} report={report} sizing={sizing} series={series} trace={trace} hosts={hosts} selectedPod={selectedPod} selectedContainer={selectedContainer} />
         </Flex>
       </Tabs.Root>
 

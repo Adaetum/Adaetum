@@ -438,6 +438,20 @@ func TestParsePods(t *testing.T) {
 	}
 }
 
+func TestParsePodInitContainerStatus(t *testing.T) {
+	pods, err := parsePods([]byte(`{"items":[{"metadata":{"name":"app-1","namespace":"apps"},"spec":{"initContainers":[{"name":"setup"}],"containers":[{"name":"web"}]},"status":{"phase":"Running","initContainerStatuses":[{"name":"setup","ready":true,"restartCount":2,"lastState":{"terminated":{"exitCode":0}}}],"containerStatuses":[{"name":"web","ready":true}]}}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pods) != 1 || len(pods[0].InitContainers) != 1 {
+		t.Fatalf("unexpected init containers: %+v", pods)
+	}
+	init := pods[0].InitContainers[0]
+	if init.Name != "setup" || init.RestartCount != 2 || !init.HasPrevious {
+		t.Fatalf("unexpected init-container status: %+v", init)
+	}
+}
+
 func TestCollectWithoutRKE2RecordsNoNodes(t *testing.T) {
 	run := func(_ context.Context, name string, _ ...string) (string, error) {
 		if name == "systemctl" {

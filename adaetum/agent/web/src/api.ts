@@ -212,8 +212,8 @@ export interface Pod {
   readyContainers: number;
   totalContainers: number;
   restarts: number;
-  containers?: { name: string; restartCount: number; hasPrevious: boolean }[];
-  initContainers?: string[];
+  containers?: { name: string; restartCount: number; hasPrevious: boolean; ready?: boolean; status?: string }[];
+  initContainers?: { name: string; restartCount: number; hasPrevious: boolean; ready?: boolean; status?: string }[];
   reason?: string;
   // What the pod is using right now, and its ceiling. A limit of 0 or missing means the
   // ceiling is unknown (some container has none).

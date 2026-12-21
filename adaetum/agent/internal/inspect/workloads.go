@@ -86,7 +86,7 @@ type Pod struct {
 	TotalContainers int            `json:"totalContainers"`
 	Restarts        int            `json:"restarts"`
 	Containers      []PodContainer `json:"containers,omitempty"`
-	InitContainers  []string       `json:"initContainers,omitempty"`
+	InitContainers  []PodContainer `json:"initContainers,omitempty"`
 	// Reason is the first waiting reason (for example CrashLoopBackOff) or the
 	// pod-level reason (for example Evicted). It is empty for healthy pods.
 	Reason string `json:"reason,omitempty"`
@@ -117,6 +117,8 @@ type PodContainer struct {
 	Name         string `json:"name"`
 	RestartCount int    `json:"restartCount"`
 	HasPrevious  bool   `json:"hasPrevious"`
+	Ready        bool   `json:"ready"`
+	Status       string `json:"status,omitempty"`
 }
 
 type objectMeta struct {
@@ -179,9 +181,7 @@ func parsePods(data []byte) ([]Pod, error) {
 			Spec struct {
 				NodeName       string          `json:"nodeName"`
 				Containers     []containerSpec `json:"containers"`
-				InitContainers []struct {
-					Name string `json:"name"`
-				} `json:"initContainers"`
+				InitContainers []containerSpec `json:"initContainers"`
 			} `json:"spec"`
 			Status struct {
 				Phase             string `json:"phase"`
@@ -199,6 +199,22 @@ func parsePods(data []byte) ([]Pod, error) {
 						} `json:"waiting"`
 					} `json:"state"`
 				} `json:"containerStatuses"`
+				InitContainerStatuses []struct {
+					Name         string `json:"name"`
+					Ready        bool   `json:"ready"`
+					RestartCount int    `json:"restartCount"`
+					State        struct {
+						Waiting *struct {
+							Reason string `json:"reason"`
+						} `json:"waiting"`
+						Terminated *struct {
+							Reason string `json:"reason"`
+						} `json:"terminated"`
+					} `json:"state"`
+					LastState struct {
+						Terminated *struct{} `json:"terminated"`
+					} `json:"lastState"`
+				} `json:"initContainerStatuses"`
 			} `json:"status"`
 		} `json:"items"`
 	}
@@ -231,7 +247,32 @@ func parsePods(data []byte) ([]Pod, error) {
 			pod.Containers = append(pod.Containers, PodContainer{Name: c.Name, RestartCount: s.restarts, HasPrevious: s.previous})
 		}
 		for _, c := range item.Spec.InitContainers {
-			pod.InitContainers = append(pod.InitContainers, c.Name)
+			var status struct {
+				restarts int
+				previous bool
+				ready    bool
+				state    string
+			}
+			for _, s := range item.Status.InitContainerStatuses {
+				if s.Name == c.Name {
+					state := "Not ready"
+					if s.Ready {
+						state = "Ready"
+					} else if s.State.Waiting != nil {
+						state = s.State.Waiting.Reason
+					} else if s.State.Terminated != nil {
+						state = s.State.Terminated.Reason
+					}
+					status = struct {
+						restarts int
+						previous bool
+						ready    bool
+						state    string
+					}{s.RestartCount, s.LastState.Terminated != nil, s.Ready, state}
+					break
+				}
+			}
+			pod.InitContainers = append(pod.InitContainers, PodContainer{Name: c.Name, RestartCount: status.restarts, HasPrevious: status.previous, Ready: status.ready, Status: status.state})
 		}
 		for _, container := range item.Spec.Containers {
 			for _, variable := range container.Env {

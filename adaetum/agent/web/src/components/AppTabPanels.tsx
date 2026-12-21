@@ -80,11 +80,11 @@ function DeploymentsTab({ card, trace, hosts }: TabPanelProps) {
   );
 }
 
-function DetailsTab({ card, report }: TabPanelProps) {
+function DetailsTab({ card, report, selectedPod, selectedContainer }: TabPanelProps & { selectedPod?: string; selectedContainer?: string }) {
   return (
     <>
       <Section title="Its pieces"><PiecesPanel card={card} /></Section>
-      <Section title="Logs"><LogsPanel pods={card.instances} /></Section>
+      <Section title="Logs"><LogsPanel pods={card.instances} selectedPod={selectedPod} selectedContainer={selectedContainer} /></Section>
       <Events card={card} report={report} />
       <DetailsAdvanced card={card} />
     </>
@@ -100,7 +100,7 @@ const PANELS: Record<AppTab, (props: TabPanelProps) => React.ReactNode> = {
   details: DetailsTab,
 };
 
-export function AppTabPanel({ tab, ...props }: TabPanelProps & { tab: AppTab }) {
+export function AppTabPanel({ tab, ...props }: TabPanelProps & { tab: AppTab; selectedPod?: string; selectedContainer?: string }) {
   const Panel = PANELS[tab];
   return <Panel {...props} />;
 }

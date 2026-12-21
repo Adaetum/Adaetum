@@ -1,8 +1,9 @@
 import { Button, Flex, Text } from "@radix-ui/themes";
 import { ExternalLink } from "lucide-react";
 import { Report } from "../api";
-import { AppCard } from "../lib/apps";
+import { AppCard, cardKey } from "../lib/apps";
 import { appHref } from "../lib/appTabs";
+import { hrefFor } from "../app/routes";
 import { AppLogo } from "./AppLogo";
 
 // Small pieces shared by the app page's tabs.
@@ -30,7 +31,13 @@ export function Events({ card, report }: { card: AppCard; report: Report }) {
         <Text size="2" color="gray">None.</Text>
       ) : (
         <ul style={{ margin: 0, paddingLeft: "1.1rem" }}>
-          {events.map((event) => <li key={`${event.object}/${event.reason}/${event.lastSeen}`}><Text size="1"><b>{event.reason}</b> on {event.object.split("/")[1]}: {event.message}</Text></li>)}
+          {events.map((event) => {
+            const objectName = event.object.split("/")[1];
+            const pod = card.instances.find((item) => objectName === item.name || objectName.startsWith(`${item.name}-`));
+            const container = pod?.containers?.[0] ?? pod?.initContainers?.[0];
+            const logsHref = hrefFor({ path: "workloads", params: { app: cardKey(card), tab: "details", pod: pod?.name ?? "", container: container?.name ?? "" } });
+            return <li key={`${event.object}/${event.reason}/${event.lastSeen}`}><Text size="1"><b>{event.reason}</b> on {objectName}: {event.message}</Text>{pod && <Text size="1"> · <a href={logsHref}>View logs</a></Text>}</li>;
+          })}
         </ul>
       )}
     </Section>

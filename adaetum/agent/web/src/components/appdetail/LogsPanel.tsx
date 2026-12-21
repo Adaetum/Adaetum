@@ -24,15 +24,45 @@ function logErrorMessage(error: unknown, previous: boolean): string {
   return error ? "Logs could not be read. Check the choices and try again." : "";
 }
 
-function useLogsPanel(pods: Pod[]) {
+function preferredPod(pods: Pod[]): Pod | undefined {
+  return [...pods].sort((a, b) => b.restarts - a.restarts || Number(a.readyContainers === a.totalContainers) - Number(b.readyContainers === b.totalContainers))[0];
+}
+
+function podContainers(pod?: Pod) {
+  return [...(pod?.containers ?? []), ...(pod?.initContainers ?? [])];
+}
+
+function selectedName(preferred: string, chosen: string, available: string[]): string {
+  if (available.includes(preferred)) return preferred;
+  if (available.includes(chosen)) return chosen;
+  return available[0] ?? "";
+}
+
+function resolvePodName(selected: string | undefined, preferred: string, chosen: string, available: string[]): string {
+  if (selected && available.includes(selected)) return selected;
+  return selectedName(preferred, chosen, available);
+}
+
+function useLogSelection(pods: Pod[], selectedPod?: string, selectedContainer?: string) {
   const availablePods = useMemo(() => [...pods].sort((a, b) => a.name.localeCompare(b.name)), [pods]);
-  const [podName, setPodName] = useState(availablePods[0]?.name ?? "");
+  const preferred = preferredPod(availablePods);
+  const [chosenPodName, setChosenPodName] = useState("");
+  const podName = resolvePodName(selectedPod, preferred?.name ?? "", chosenPodName, availablePods.map((item) => item.name));
   const pod = availablePods.find((item) => item.name === podName);
-  const containers = pod ? [
-    ...(pod.containers ?? []).map((item) => item.name),
-    ...(pod.initContainers ?? []),
-  ] : [];
-  const [container, setContainer] = useState(containers[0] ?? "");
+  const allContainers = podContainers(pod);
+  const containers = allContainers.map((item) => item.name);
+  const firstContainer = [...allContainers].sort((a, b) => b.restartCount - a.restartCount)[0]?.name ?? containers[0] ?? "";
+  const [chosenContainer, setChosenContainer] = useState("");
+  const container = selectedName(selectedContainer ?? firstContainer, chosenContainer, containers);
+  function selectPod(nextName: string) {
+    const nextPod = availablePods.find((item) => item.name === nextName);
+    setChosenPodName(nextName);
+    setChosenContainer(podContainers(nextPod).sort((a, b) => b.restartCount - a.restartCount)[0]?.name ?? "");
+  }
+  return { availablePods, pod, containers, podName, container, selectPod, setContainer: setChosenContainer };
+}
+
+function useLogRequest(pod: Pod | undefined, container: string) {
   const [previous, setPrevious] = useState(false);
   const [windowSeconds, setWindowSeconds] = useState<number | undefined>(900);
   const [tailLines, setTailLines] = useState(200);
@@ -40,7 +70,6 @@ function useLogsPanel(pods: Pod[]) {
   const [result, setResult] = useState<PodLogsResponse | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(false);
-  const [status, setStatus] = useState("");
 
   async function refresh() {
     if (!pod || !container) return;
@@ -66,7 +95,11 @@ function useLogsPanel(pods: Pod[]) {
 
   const logText = result?.lines.join("\n") ?? "";
   const message = logErrorMessage(error, previous);
+  return { previous, windowSeconds, tailLines, search, result, loading, message, logText, setPrevious, setWindowSeconds, setTailLines, setSearch, refresh, clearResult: () => setResult(null) };
+}
 
+function useLogActions(logText: string, pod: Pod | undefined, container: string) {
+  const [status, setStatus] = useState("");
   async function copyLogs() {
     try {
       await navigator.clipboard.writeText(logText);
@@ -85,29 +118,27 @@ function useLogsPanel(pods: Pod[]) {
     URL.revokeObjectURL(url);
     setStatus("Text file downloaded.");
   }
-
-  function selectPod(nextName: string) {
-    const nextPod = availablePods.find((item) => item.name === nextName);
-    setPodName(nextName);
-    setContainer(nextPod?.containers?.[0]?.name ?? nextPod?.initContainers?.[0] ?? "");
-    setResult(null);
-  }
-
-  return {
-    availablePods, pod, containers, podName, container, previous, windowSeconds,
-    tailLines, search, result, loading, status, message, logText,
-    selectPod, setContainer, setPrevious, setWindowSeconds, setTailLines, setSearch,
-    refresh, copyLogs, downloadLogs,
-  };
+  return { status, copyLogs, downloadLogs };
 }
 
-export function LogsPanel({ pods }: { pods: Pod[] }) {
-  const logs = useLogsPanel(pods);
+function useLogsPanel(pods: Pod[], selectedPod?: string, selectedContainer?: string) {
+  const selection = useLogSelection(pods, selectedPod, selectedContainer);
+  const request = useLogRequest(selection.pod, selection.container);
+  const actions = useLogActions(request.logText, selection.pod, selection.container);
+  function selectPod(nextName: string) {
+    selection.selectPod(nextName);
+    request.clearResult();
+  }
+  return { ...selection, ...request, ...actions, selectPod };
+}
+
+export function LogsPanel({ pods, selectedPod, selectedContainer }: { pods: Pod[]; selectedPod?: string; selectedContainer?: string }) {
+  const logs = useLogsPanel(pods, selectedPod, selectedContainer);
   const controlStyle = { minHeight: 44, maxWidth: "100%" } as const;
   return (
     <Flex direction="column" gap="3">
       <Heading size="4">Logs</Heading>
-      {logs.availablePods.length === 0 ? <Text size="2" color="gray">Nothing is running to show logs for.</Text> : (
+      {logs.availablePods.length === 0 ? <Text size="2" color="gray">No pods are running. Logs may still be available after an app has stopped.</Text> : (
         <>
           <LogsControls logs={logs} controlStyle={controlStyle} />
           <Text size="1" color="gray">Secrets are hidden on a best-effort basis. Every read is recorded.</Text>
@@ -128,13 +159,16 @@ function LogsControls({ logs, controlStyle }: { logs: LogsState; controlStyle: R
       <label style={{ display: "grid", gap: 4 }}>
         <Text size="2">Copy</Text>
         <select style={controlStyle} value={podName} onChange={(event) => logs.selectPod(event.target.value)}>
-          {availablePods.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}
+          {availablePods.map((item) => <option key={item.name} value={item.name}>{item.name} · {item.restarts} {item.restarts === 1 ? "restart" : "restarts"}</option>)}
         </select>
       </label>
       <label style={{ display: "grid", gap: 4 }}>
-        <Text size="2">Part</Text>
+        <Text size="2">Container</Text>
         <select style={controlStyle} value={container} onChange={(event) => logs.setContainer(event.target.value)}>
-          {containers.map((name) => <option key={name} value={name}>{name}{new Set(pod?.initContainers ?? []).has(name) ? " (setup)" : ""}</option>)}
+          {containers.map((name) => {
+            const item = [...(pod?.containers ?? []), ...(pod?.initContainers ?? [])].find((candidate) => candidate.name === name);
+            return <option key={name} value={name}>{name}{new Set((pod?.initContainers ?? []).map((init) => init.name)).has(name) ? ` (setup · ${item?.status ?? "status unknown"})` : ""} · {item?.restartCount ?? 0} restarts{item?.hasPrevious ? " · previous logs available" : " · no previous logs"}</option>;
+          })}
         </select>
       </label>
       <label style={{ display: "grid", gap: 4 }}>
@@ -144,7 +178,7 @@ function LogsControls({ logs, controlStyle }: { logs: LogsState; controlStyle: R
         </select>
       </label>
       <label style={{ display: "grid", gap: 4 }}>
-        <Text size="2">Lines (up to 1,000)</Text>
+        <Text size="2">Newest lines (up to 1,000)</Text>
         <input style={controlStyle} type="number" min={0} max={1000} value={tailLines} onChange={(event) => logs.setTailLines(Math.max(0, Math.min(1000, Number(event.target.value) || 0)))} />
       </label>
       <label style={{ display: "grid", gap: 4, flex: "1 1 180px" }}>
@@ -153,7 +187,7 @@ function LogsControls({ logs, controlStyle }: { logs: LogsState; controlStyle: R
       </label>
       <label style={{ minHeight: 44, display: "flex", alignItems: "center", gap: 8 }}>
         <input type="checkbox" checked={previous} onChange={(event) => logs.setPrevious(event.target.checked)} />
-        <Text size="2">Previous instance</Text>
+        <Text size="2">Previous instance (the run before the last restart)</Text>
       </label>
       <Button style={controlStyle} disabled={!pod || !container || loading} onClick={() => void logs.refresh()}>{loading ? "Refreshing…" : "Refresh"}</Button>
     </Flex>
@@ -165,9 +199,9 @@ function LogsStatus({ loading, message, result, status }: { loading: boolean; me
     <div aria-live="polite" role="status">
       {loading && <Text size="2">Loading logs…</Text>}
       {message && <Text size="2" color="red">{message}</Text>}
-      {result && result.lines.length === 0 && <Text size="2" color="gray">No log lines in this window</Text>}
-      {result?.truncated && <Text as="div" size="2" color="amber">Showing the most recent lines only.</Text>}
-      {result?.scanTruncated && <Text as="div" size="2" color="amber">Search stopped early; narrow the time window.</Text>}
+      {result && result.lines.length === 0 && <Text size="2" color="gray">No matching log lines were found. Try a wider time window or clear Find text.</Text>}
+      {result?.truncated && <Text as="div" size="2" color="amber">Only the newest requested lines are shown. Increase Newest lines to see more.</Text>}
+      {result?.scanTruncated && <Text as="div" size="2" color="amber">The search reached its scan limit. Narrow the time window or use a more specific search.</Text>}
       {status && <Text as="div" size="2">{status}</Text>}
     </div>
   );
