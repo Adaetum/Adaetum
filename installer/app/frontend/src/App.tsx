@@ -467,6 +467,8 @@ function SelectionReview({ selections }: { selections: Selection[] }) {
 // the result when it is done, and the reason when something is in the way.
 function StepView({ stage, status, result, lines }: { stage: main.Stage; status: Status; result?: main.StageResult; lines: Line[] }) {
   const running = status === "running";
+  const latest = lines.at(-1);
+  const history = lines.slice(0, -1);
   return (
     <>
       <h1 className="title">{stage.title}</h1>
@@ -477,18 +479,22 @@ function StepView({ stage, status, result, lines }: { stage: main.Stage; status:
         </Callout.Root>
       )}
       {status === "failed" && <Badge color="red" size="2" mt="3">This step failed</Badge>}
-      {lines.length > 0 ? (
-        <ul className="activity">
-          {lines.map((l, i) => {
-            const last = i === lines.length - 1;
-            return (
-              <li key={i} data-active={running && last ? "" : undefined}>
-                {running && last ? <LoaderCircle size={16} className="spin" /> : <Check size={16} />}
-                <span>{l.text}</span>
-              </li>
-            );
-          })}
-        </ul>
+      {latest ? (
+        <section className="step-activity" aria-label="Quest activity">
+          <div className="step-activity-label">{running ? "Latest update" : "Last update"}</div>
+          <div className="step-activity-current" role="status" aria-live="polite">
+            {running && <LoaderCircle size={16} className="spin" aria-hidden="true" />}
+            <span>{latest.text}</span>
+          </div>
+          {history.length > 0 && (
+            <details className="details step-activity-history">
+              <summary>Earlier activity ({history.length})</summary>
+              <ul className="activity">
+                {history.map((line, i) => <li key={i}>{line.text}</li>)}
+              </ul>
+            </details>
+          )}
+        </section>
       ) : running ? (
         <p className="quiet"><LoaderCircle size={16} className="spin" /> Quest in progress…</p>
       ) : status === "done" ? (
