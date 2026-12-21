@@ -255,6 +255,30 @@ func TestApplyDownloadsWhenNothingIsFoundUsingTheOperatorsChoices(t *testing.T) 
 	}
 }
 
+func TestDownloadUsesPersistentCacheAcrossDisposableCheckouts(t *testing.T) {
+	srv, _ := mirror(t, digestOf(image))
+	cache := t.TempDir()
+	first := lib(t, srv)
+	first.CacheDir = cache
+	path, err := first.Download(context.Background(), "x86_64", "minimal", "10.2", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path != filepath.Join(cache, name) {
+		t.Fatalf("download path = %q", path)
+	}
+
+	second := lib(t, srv)
+	second.CacheDir = cache
+	found := second.Discover()
+	if len(found) != 1 || found[0].Path != path {
+		t.Fatalf("persistent cache was not discovered: %v", found)
+	}
+	if err := second.Verify(context.Background(), found[0].Path); err != nil {
+		t.Fatalf("cached image did not verify: %v", err)
+	}
+}
+
 func TestAChoiceThatIsNotOnOfferIsRefused(t *testing.T) {
 	srv, _ := mirror(t, digestOf(image))
 	l := lib(t, srv)

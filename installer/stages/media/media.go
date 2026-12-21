@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -30,7 +31,11 @@ func New(run sys.Runner, root, home string) *Step {
 	if runtime.GOARCH == "arm64" {
 		arch = "aarch64"
 	}
-	return &Step{Lib: Library{Root: root, Home: home, HTTP: &http.Client{}}, Run: run, Arch: arch}
+	cacheDir, _ := os.UserCacheDir()
+	if cacheDir != "" {
+		cacheDir = filepath.Join(cacheDir, "Adaetum", "installer-media")
+	}
+	return &Step{Lib: Library{Root: root, Home: home, CacheDir: cacheDir, HTTP: &http.Client{}}, Run: run, Arch: arch}
 }
 
 func (s *Step) ID() string    { return stepID }
@@ -126,8 +131,12 @@ func (s *Step) useExisting(ctx context.Context, ui engine.UI, found []ISO, say f
 	if filepath.Dir(chosen.Path) == s.Lib.Root {
 		return chosen.Path, nil
 	}
-	if err := engine.Approve(ctx, ui, "adopt-media", "Use this installer ISO and copy it into the temporary setup workspace?"); err != nil {
-		return "", err
+	// The private installer cache is managed by this stage, so reusing its
+	// checksum-verified download does not need a second operator approval.
+	if filepath.Clean(filepath.Dir(chosen.Path)) != filepath.Clean(s.Lib.CacheDir) {
+		if err := engine.Approve(ctx, ui, "adopt-media", "Use this installer ISO and copy it into the temporary setup workspace?"); err != nil {
+			return "", err
+		}
 	}
 	say("Copying " + filepath.Base(chosen.Path) + " into the temporary setup workspace...")
 	return s.Lib.Adopt(chosen.Path)
@@ -191,5 +200,9 @@ func (s *Step) download(ctx context.Context, ui engine.UI, say func(string)) (st
 		return "", err
 	}
 	say("Verified installer ISO: " + filepath.Base(path))
+	if filepath.Dir(path) != s.Lib.Root {
+		say("Copying the verified source ISO into the temporary setup workspace...")
+		return s.Lib.Adopt(path)
+	}
 	return path, nil
 }

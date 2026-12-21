@@ -59,8 +59,11 @@ type Library struct {
 	ExtraDirs []string
 	Root      string
 	Home      string
-	Mirror    string
-	HTTP      *http.Client
+	// CacheDir holds downloaded source ISOs outside the disposable setup checkout.
+	// Empty keeps direct/test Library users on the checkout-root behavior.
+	CacheDir string
+	Mirror   string
+	HTTP     *http.Client
 }
 
 func (l Library) mirror() string {
@@ -79,9 +82,13 @@ func (l Library) client() *http.Client {
 	return &http.Client{}
 }
 
-// Discover lists supported ISOs in the checkout root, ~/Downloads and ~/Desktop.
+// Discover lists supported ISOs in the checkout, persistent installer cache,
+// and common user download locations.
 func (l Library) Discover() []ISO {
 	dirs := append([]string{l.Root}, l.ExtraDirs...)
+	if l.CacheDir != "" {
+		dirs = append(dirs, l.CacheDir)
+	}
 	if l.Home != "" {
 		dirs = append(dirs, filepath.Join(l.Home, "Downloads"), filepath.Join(l.Home, "Desktop"))
 	}
@@ -274,8 +281,8 @@ func Name(release, arch, kind string) string {
 	return fmt.Sprintf("Rocky-%s-%s-%s.iso", release, arch, kind)
 }
 
-// Download fetches an installer into the checkout root and verifies it against
-// Rocky's published SHA-256. An interrupted download is resumed from its
+// Download fetches an installer into the persistent cache when configured and
+// verifies it against Rocky's published SHA-256. An interrupted download is resumed from its
 // .partial file; a finished or already-present image is reused after it verifies.
 // A download that fails verification keeps its partial file so a rerun can resume.
 func (l Library) Download(ctx context.Context, arch, kind, release string, progress func(done, total int64)) (string, error) {
@@ -293,7 +300,14 @@ func (l Library) Download(ctx context.Context, arch, kind, release string, progr
 		}
 	}
 	base := Name(release, arch, kind)
-	output := filepath.Join(l.Root, base)
+	downloadDir := l.Root
+	if l.CacheDir != "" {
+		downloadDir = l.CacheDir
+	}
+	if err := os.MkdirAll(downloadDir, 0o755); err != nil {
+		return "", fmt.Errorf("create installer media cache: %w", err)
+	}
+	output := filepath.Join(downloadDir, base)
 	partial := output + ".partial"
 	want, err := l.published(ctx, arch, base)
 	if err != nil {
