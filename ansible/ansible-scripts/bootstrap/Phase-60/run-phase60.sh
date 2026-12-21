@@ -950,6 +950,96 @@ ensure_external_dns_cloudflare_secret() {
   return 0
 }
 
+pin_ansible_runner_gitops_image() {
+  local runner_image=""
+  local new_tag=""
+  local repo_url=""
+  local token=""
+  local tmp_dir=""
+  local askpass=""
+  local push_rc=0
+  local old_tag=""
+  local file=""
+  local -a pin_files=(
+    "pods/ansible/ansible/ansible-runner-deployment.yaml"
+    "pods/ansible/ansible/ansible-cluster-config.yaml"
+    "pods/ansible/ansible/kustomization.yaml"
+    "pods/cluster-config/cluster-config.env"
+  )
+
+  runner_image="$(ansible_runner_image_effective)"
+  new_tag="${runner_image##*:}"
+  if [[ ! "${new_tag}" =~ ^build-[[:xdigit:]]+$ ]]; then
+    echo "[phase60] cannot update GitOps runner pin: effective image has invalid build tag" >&2
+    return 1
+  fi
+  repo_url="${PHASE60_GITEA_CLUSTER_REPO_URL:-$(argocd_gitea_repo_url "${GITEA_SEED_TARGET_OWNER:-gitea-admin}" "${GITEA_SEED_TARGET_REPO:-cluster}")}"
+  token="$(read_secret_file "${BOOTSTRAP_SECRET_DIR}/argocd_repo_token")"
+  if [[ -z "${token}" ]]; then
+    echo "[phase60] cannot update GitOps runner pin: saved Gitea repo credential is missing; Argo will keep the old tag and the runner will not start" >&2
+    return 1
+  fi
+
+  tmp_dir="$(mktemp -d)"
+  askpass="${tmp_dir}/askpass.sh"
+  cat >"${askpass}" <<'SH'
+#!/bin/sh
+case "$1" in
+  *sername*) printf '%s\n' "${GIT_ASKPASS_USERNAME:-}" ;;
+  *) printf '%s\n' "${GIT_ASKPASS_PASSWORD:-}" ;;
+esac
+SH
+  chmod 0700 "${askpass}"
+  # This short-lived checkout is the only place the moving bundle pin is
+  # committed; keeping it separate avoids mutating the ISO's own checkout.
+  # A RETURN trap outlives this function in bash. Under `set -u` a later function
+  # return would hit an unbound tmp_dir and abort the phase, so the trap guards its
+  # variable and removes itself after running once.
+  trap 'rm -rf "${tmp_dir:-}"; trap - RETURN' RETURN
+  if ! GIT_ASKPASS="${askpass}" GIT_ASKPASS_USERNAME="gitea-admin" \
+    GIT_ASKPASS_PASSWORD="${token}" GIT_TERMINAL_PROMPT=0 \
+    retry_cmd 3 2 git clone --single-branch --branch main "${repo_url}" "${tmp_dir}/repo" >/dev/null 2>&1; then
+    echo "[phase60] failed to clone Gitea main for the runner image pin; Argo will keep the old tag and the runner will not start" >&2
+    return 1
+  fi
+
+  # Change only content-hash refs on the ansible-runner image path, retaining
+  # each GitOps file's registry and owner values.
+  for file in "${pin_files[@]}"; do
+    file="${tmp_dir}/repo/${file}"
+    [[ -f "${file}" ]] || continue
+    python3 - "${file}" "${new_tag}" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+path = Path(sys.argv[1])
+new_tag = sys.argv[2]
+pattern = re.compile(r"(/ansible-runner:)build-[0-9a-fA-F]+")
+text = path.read_text()
+path.write_text(pattern.sub(lambda match: match.group(1) + new_tag, text))
+PY
+  done
+
+  if git -C "${tmp_dir}/repo" diff --quiet -- "${pin_files[@]}"; then
+    echo "[phase60] ansible-runner GitOps pin already matches ${new_tag}"
+    return 0
+  fi
+  old_tag="$(git -C "${tmp_dir}/repo" diff -- "${pin_files[@]}" | sed -nE 's/^-.*\/ansible-runner:(build-[[:xdigit:]]+).*/\1/p' | head -n 1)"
+  git -C "${tmp_dir}/repo" config user.name "Adaetum Bootstrap"
+  git -C "${tmp_dir}/repo" config user.email "bootstrap@adaetum.invalid"
+  git -C "${tmp_dir}/repo" add -- "${pin_files[@]}"
+  git -C "${tmp_dir}/repo" commit -m "Pin ansible-runner to the image built from this bundle" >/dev/null
+  GIT_ASKPASS="${askpass}" GIT_ASKPASS_USERNAME="gitea-admin" \
+    GIT_ASKPASS_PASSWORD="${token}" GIT_TERMINAL_PROMPT=0 \
+    retry_cmd 3 2 git -C "${tmp_dir}/repo" push origin HEAD:main >/dev/null 2>&1 || push_rc=$?
+  if [[ "${push_rc}" -ne 0 ]]; then
+    echo "[phase60] failed to push the runner image pin to Gitea main; Argo will keep the old tag and the runner will not start" >&2
+    return 1
+  fi
+  echo "[phase60] updated ansible-runner GitOps pin ${old_tag:-previous build tag} -> ${new_tag}"
+}
+
 apply_ansible_runner_deployment() {
   local manifest_path="${repo_root}/pods/ansible/ansible/ansible-runner-deployment.yaml"
   local runner_image=""
@@ -3788,6 +3878,10 @@ run_or_fail \
 run_or_fail \
   "failed publishing ansible-runner image to Gitea registry" \
   publish_ansible_runner_image
+
+run_or_fail \
+  "failed pinning ansible-runner image in Gitea GitOps main" \
+  pin_ansible_runner_gitops_image
 
 run_or_fail \
   "failed applying ansible-runner deployment with derived ANSIBLE_RUNNER_IMAGE" \
