@@ -26,6 +26,12 @@ function relativeTime(time: string): string {
 export function History() {
   const { me, loading: meLoading } = useMe();
   const allowed = Boolean(me?.viaToken || me?.role === "admin" || me?.role === "owner");
+  if (meLoading) return <Skeleton height="160px" aria-busy="true" aria-label="Loading access" />;
+  if (!allowed) return <Card><Text>Only admins and owners can see this</Text></Card>;
+  return <HistoryContent allowed={allowed} />;
+}
+
+function useHistoryControls(allowed: boolean) {
   const [range, setRange] = useState<Range>("24h");
   const [customSince, setCustomSince] = useState("");
   const [customUntil, setCustomUntil] = useState("");
@@ -42,7 +48,7 @@ export function History() {
     return { ...times, source, who, target };
   }, [range, customSince, customUntil, source, who, target]);
 
-  const { data, error, loading } = useHistoryData(allowed, filters);
+  const history = useHistoryData(allowed, filters);
 
   const exportCsv = async () => {
     setExporting(true);
@@ -56,26 +62,28 @@ export function History() {
     }
   };
 
-  if (meLoading) return <Skeleton height="160px" aria-busy="true" aria-label="Loading access" />;
-  if (!allowed) return <Card><Text>Only admins and owners can see this</Text></Card>;
+  return { range, setRange, customSince, setCustomSince, customUntil, setCustomUntil, source, setSource, who, setWho, target, setTarget, exporting, exportError, exportCsv, ...history };
+}
 
+function HistoryContent({ allowed }: { allowed: boolean }) {
+  const controls = useHistoryControls(allowed);
   return (
     <>
       <PageHeader title="What changed" description="A read-only record of recent changes." actions={
-        <Button onClick={exportCsv} disabled={exporting} style={{ minHeight: 44 }}>
-          <Download size={16} aria-hidden /> {exporting ? "Preparing CSV…" : "Export CSV"}
+        <Button onClick={controls.exportCsv} disabled={controls.exporting} style={{ minHeight: 44 }}>
+          <Download size={16} aria-hidden /> {controls.exporting ? "Preparing CSV…" : "Export CSV"}
         </Button>
       } />
       <Flex direction="column" gap="4">
         <Card>
-          <HistoryFilters range={range} setRange={setRange} customSince={customSince} setCustomSince={setCustomSince} customUntil={customUntil} setCustomUntil={setCustomUntil} source={source} setSource={setSource} who={who} setWho={setWho} target={target} setTarget={setTarget} />
+          <HistoryFilters range={controls.range} setRange={controls.setRange} customSince={controls.customSince} setCustomSince={controls.setCustomSince} customUntil={controls.customUntil} setCustomUntil={controls.setCustomUntil} source={controls.source} setSource={controls.setSource} who={controls.who} setWho={controls.setWho} target={controls.target} setTarget={controls.setTarget} />
         </Card>
         <div aria-live="polite" role="status">
-          {exportError && <Text color="red">History can't be read right now</Text>}
-          {loading && <Skeleton height="100px" aria-label="Loading change history" />}
-          {!loading && error === 403 && <Text>Only admins and owners can see this</Text>}
-          {!loading && error && error !== 403 && <Text color="red">History can't be read right now</Text>}
-          {!loading && !error && data && <HistoryResults data={data} />}
+          {controls.exportError && <Text color="red">History can't be read right now</Text>}
+          {controls.loading && <Skeleton height="100px" aria-label="Loading change history" />}
+          {!controls.loading && controls.error === 403 && <Text>Only admins and owners can see this</Text>}
+          {!controls.loading && controls.error && controls.error !== 403 && <Text color="red">History can't be read right now</Text>}
+          {!controls.loading && !controls.error && controls.data && <HistoryResults data={controls.data} />}
         </div>
       </Flex>
     </>
