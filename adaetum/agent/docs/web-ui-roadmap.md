@@ -35,14 +35,25 @@ Checked against the source, so the plan does not assume more than exists:
 
 ## Phase 0: decisions (no code)
 
-- [ ] **Positioning.** Write into the README and the Find apps page: an operator and recovery console for one
-      cluster run by a trusted group. Decide whether Find apps stays, is renamed, or moves under an
-      "Add an app" heading that says what it does. This decides whether phase 9 exists.
+Decided:
+
+- **Positioning: deploy and operate.** Deploying your own apps is a core goal, not a stretch. Phase 9 is
+  therefore in scope and moves up: start it once phase 4 (history) is done, and run it alongside phases 7 and 8.
+  Its first slice, taking a Find apps preview to a reviewed pull request, builds on what already exists.
+- **Find apps is renamed** to say what it does (for example "Find an app to add"), with the
+  nothing-is-installed note at the top, until the install path exists. Rename again once it installs.
+- **Logs: yes, all namespaces.** The agent is meant to operate with full authority over the cluster. Design
+  defaults kept anyway: recent lines only, a size cap, every read recorded in the audit trail, and a best-effort
+  secret redaction that the UI says is best effort.
+
+To do:
+
+- [ ] Write the positioning into the README and the Find apps page (rename, and the note at the top).
 - [ ] **Single-tenant statement.** One sentence in `docs/auth.md`: roles are cluster-wide, and the UI is not a
-      team isolation boundary. Add the same note beside the Workloads filters.
-- [ ] **Logs and the read-only boundary.** Decide, in `docs/security-boundary.md`, whether the agent may hold
-      `get pods/log`, and for which namespaces. Logs can contain secrets, so this is not automatic.
-      Phase 3 cannot start without this.
+      team isolation boundary. Add the same note beside the Workloads filters. This still holds with
+      "deploy and operate": the product serves one trusted group per cluster.
+- [ ] **Logs and the boundary.** Record in `docs/security-boundary.md` that the agent holds `get pods/log`
+      cluster-wide, why, and the defaults above. Phase 3 can start after this.
 
 ## Phase 1: words and safety (frontend only, low risk)
 
@@ -130,14 +141,15 @@ the history from phase 4.
 - [ ] Node cordon, uncordon and drain, with an impact preview.
 - [ ] Certificate recheck.
 
-## Phase 9: app lifecycle (#5, only if phase 0 says so)
+## Phase 9: app lifecycle (#5, in scope; start after phase 4)
 
 - [ ] Take a Find apps preview through to a reviewed pull request in the `pods/` layout.
 - [ ] Remove an app with an explicit choice about its data.
 - [ ] Update an image tag.
 - [ ] A per-app settings and secret flow.
 
-If phase 0 settles on "operate, not deploy", close this phase and say so in the docs.
+Every step goes through the pull-request path and writes to the history, like phase 8. Deploying code from a
+git push (Chad's expectation) is a separate, later decision; this phase is "get an app into `pods/` safely".
 
 ## Later, each needs its own design
 

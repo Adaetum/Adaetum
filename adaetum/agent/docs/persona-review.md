@@ -104,11 +104,16 @@ Find apps reading as a deploy path (Chad).
 - [ ] Collapsed sidebar: the connection dot has only a tooltip; give it a text alternative.
 - [ ] Do not answer "MFA: yes" anywhere. Sign-in is email and password only.
 
-### Positioning (settled by Dev, Sam, Chad and the Payments team)
+### Positioning
 
-Four personas read Find apps beside Workloads as "deploy my own apps".
-Adaetum is better described as an operator and recovery console for one
-cluster run by a trusted group:
+Four personas (Dev, Sam, Chad, the Payments team) read Find apps beside
+Workloads as "deploy my own apps". **Decision: deploy and operate.** Deploying
+apps is a core goal, so the gap is real, not a mislabel (see
+`web-ui-roadmap.md`, phases 0 and 9). The personas' own reading of the product
+as it stands today, kept for reference:
+
+Adaetum today is an operator and recovery console for one cluster run by a
+trusted group:
 
 - **For:** homelabs, small offices and small teams that own an RKE2 cluster and value GitOps, backups and recovery when Kubernetes is down.
 - **Not for:** teams that want push-to-deploy, instant previews, easy domains, a public status page or per-team isolation.
