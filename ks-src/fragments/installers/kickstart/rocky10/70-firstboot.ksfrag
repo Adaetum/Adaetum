@@ -657,8 +657,15 @@ brew_installer="$(mktemp)"
 retry_cmd "download Homebrew installer" curl -fsSL -o "${brew_installer}" https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh
 chmod 0644 "${brew_installer}"
 
+install_homebrew() {
+  HOME="${brew_home}" su - "${brew_user}" -c "export PATH=\"${brew_prefix}/bin:${brew_prefix}/sbin:\$PATH\"; NONINTERACTIVE=1 CI=1 /bin/bash '${brew_installer}'"
+}
+
 if [ ! -x "${brew_prefix}/bin/brew" ]; then
-  if ! HOME="${brew_home}" su - "${brew_user}" -c "export PATH=\"${brew_prefix}/bin:${brew_prefix}/sbin:\$PATH\"; NONINTERACTIVE=1 CI=1 /bin/bash '${brew_installer}'"; then
+  # Homebrew's installer also performs a remote brew update. It can leave a
+  # usable partial prefix when that API fetch fails, so rerun its idempotent
+  # install/update flow a bounded number of times before aborting OS setup.
+  if ! retry_cmd "install/update Homebrew" install_homebrew; then
     rm -f "${brew_installer}" 2>/dev/null || true
     fail_bootstrap "Homebrew installation failed"
   fi

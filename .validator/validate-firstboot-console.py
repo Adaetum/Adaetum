@@ -31,6 +31,13 @@ def main() -> int:
     installer_bootstrap = INSTALLER_BOOTSTRAP.read_text(encoding="utf-8")
     iso_workflow = ISO_WORKFLOW.read_text(encoding="utf-8")
     for required in (
+        "install_homebrew()",
+        'retry_cmd "install/update Homebrew" install_homebrew',
+        'fail_bootstrap "Homebrew installation failed"',
+    ):
+        if required not in installer_bootstrap:
+            raise SystemExit(f"kickstart Homebrew retry contract failed: missing {required}")
+    for required in (
         "task platform:validate",
         "task bootstrap:phase10:validate-runtime",
     ):
