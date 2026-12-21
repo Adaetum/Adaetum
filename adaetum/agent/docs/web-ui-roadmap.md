@@ -24,7 +24,10 @@ of this file up to date so nothing is forgotten.
 - **Pure runtime actions apply directly:** restart, node cordon, uncordon, drain and certificate recheck have no
   Git form. They are for admins and owners only, show the exact target and effect, ask for confirmation, and are
   written to the history.
-- **Members never see action buttons.**
+- **Members never see action buttons.** (Reading logs is not an action.)
+- **Calm view:** look-only members land on it after sign-in. Admins and owners keep Overview, with a link to the
+  calm view and a link back.
+- **Copy a message** is generic ("Hi, something needs attention"), with no names and no new setting.
 - **`task dev:push` is a developer test path**, not how the UI changes a cluster. It may be run against the
   throwaway dev VM when a backend change needs it, after saying so first and giving the Argo CD resume command.
   It must never be pointed at anything else.
@@ -58,11 +61,13 @@ Decided:
 - **Positioning: deploy and operate.** Deploying your own apps is a core goal, not a stretch. Phase 9 is
   therefore in scope and moves up: start it once phase 4 (history) is done, and run it alongside phases 7 and 8.
   Its first slice, taking a Find apps preview to a reviewed pull request, builds on what already exists.
-- **Find apps is renamed** to say what it does (for example "Find an app to add"), with the
-  nothing-is-installed note at the top, until the install path exists. Rename again once it installs.
-- **Logs: yes, all namespaces.** The agent is meant to operate with full authority over the cluster. Design
-  defaults kept anyway: recent lines only, a size cap, every read recorded in the audit trail, and a best-effort
-  secret redaction that the UI says is best effort.
+- **Find apps is renamed "Add an app".** The page keeps its nothing-is-installed note at the top until the
+  install path exists, so the shorter name does not promise more than the page does.
+- **Logs: yes, all namespaces, for everyone signed in, members included.** The agent is meant to operate with
+  full authority over the cluster. Logs can contain secrets and personal data, so a look-only member can now read
+  more than status. This was chosen knowingly. Design defaults kept anyway: recent lines only, a size cap, every
+  read recorded with who read it, and a best-effort secret redaction that the UI says is best effort. Revisit the
+  member decision if redaction proves weak.
 
 To do:
 
