@@ -270,7 +270,7 @@
       ansible.builtin.async_status:
         jid: "{{ argocd_server_wait_job.ansible_job_id }}"
       register: argocd_server_wait
-      until: argocd_server_wait.finished
+      until: (argocd_server_wait.finished | int) == 1
       retries: 300
       delay: 1
       failed_when: false
@@ -279,7 +279,7 @@
       ansible.builtin.async_status:
         jid: "{{ argocd_repo_wait_job.ansible_job_id }}"
       register: argocd_repo_wait
-      until: argocd_repo_wait.finished
+      until: (argocd_repo_wait.finished | int) == 1
       retries: 300
       delay: 1
       failed_when: false
@@ -288,7 +288,7 @@
       ansible.builtin.async_status:
         jid: "{{ argocd_controller_wait_job.ansible_job_id }}"
       register: argocd_controller_wait
-      until: argocd_controller_wait.finished
+      until: (argocd_controller_wait.finished | int) == 1
       retries: 300
       delay: 1
       failed_when: false

@@ -2100,11 +2100,15 @@ require_gitea_golden_path() {
   local health_code=""
   local asset_code=""
   local pod_name=""
+  local selector=""
   local pf_pid=""
   local pf_port=""
   local pf_log=""
   local available_replicas="0"
   local ready_replicas="0"
+  local attempt=""
+  local last_failure="no Gitea pod was available for probing"
+  local probe_ok="0"
 
   run_or_fail \
     "gitea deployment not found (namespace gitea, deployment/gitea)" \
@@ -2127,51 +2131,77 @@ require_gitea_golden_path() {
     echo "[phase50] warning: gitea rollout did not fully settle, but deployment has ready replicas (ready=${ready_replicas} available=${available_replicas}); continuing with API health checks"
   fi
 
-  for selector in \
-    'app.kubernetes.io/instance=gitea,app.kubernetes.io/name=gitea' \
-    'app=gitea'
-  do
-    pod_name="$("${kubectl_bin}" -n gitea get pod -l "${selector}" --field-selector=status.phase=Running \
-      -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{range .status.conditions[?(@.type=="Ready")]}{.status}{"\n"}{end}{end}' 2>/dev/null \
-      | awk '$2 == "True" {print $1; exit}' || true)"
-    if [[ -n "${pod_name}" ]]; then
+  # A pod can be marked Ready while its old runtime sandbox is being replaced.
+  # Re-select and re-forward on a failed probe so this transient does not fail an
+  # otherwise healthy first-boot retry.
+  for attempt in 1 2 3; do
+    pod_name=""
+    for selector in \
+      'app.kubernetes.io/instance=gitea,app.kubernetes.io/name=gitea' \
+      'app=gitea'
+    do
+      pod_name="$("${kubectl_bin}" -n gitea get pod -l "${selector}" --field-selector=status.phase=Running \
+        -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{range .status.conditions[?(@.type=="Ready")]}{.status}{"\n"}{end}{end}' 2>/dev/null \
+        | awk '$2 == "True" {print $1; exit}' || true)"
+      [[ -n "${pod_name}" ]] && break
+    done
+    if [[ -z "${pod_name}" ]]; then
+      last_failure="no ready Gitea pod was available on probe attempt ${attempt}/3"
+      echo "[phase50] ${last_failure}" >&2
+      [[ "${attempt}" == "3" ]] || sleep 2
+      continue
+    fi
+
+    pf_port="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')"
+    pf_log="$(mktemp /tmp/gitea-portforward.XXXXXX.log)"
+    "${kubectl_bin}" -n gitea port-forward "pod/${pod_name}" "${pf_port}:3000" >"${pf_log}" 2>&1 &
+    pf_pid=$!
+    health_code=""
+    for probe in $(seq 1 15); do
+      if ! kill -0 "${pf_pid}" >/dev/null 2>&1; then
+        break
+      fi
+      health_code="$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 1 --max-time 2 \
+        "http://127.0.0.1:${pf_port}/api/v1/version" 2>/dev/null || true)"
+      [[ "${health_code}" == "200" ]] && break
+      [[ "${probe}" == "15" ]] || sleep 1
+    done
+
+    asset_code=""
+    if [[ "${health_code}" == "200" ]]; then
+      asset_code="$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 \
+        "http://127.0.0.1:${pf_port}/assets/img/logo.svg" 2>/dev/null || true)"
+      if [[ "${asset_code}" == "200" ]]; then
+        probe_ok="1"
+      else
+        last_failure="Gitea asset probe through pod/${pod_name} returned http=${asset_code:-<empty>} on attempt ${attempt}/3"
+      fi
+    else
+      last_failure="Gitea API probe through pod/${pod_name} returned http=${health_code:-<empty>} on attempt ${attempt}/3"
+    fi
+
+    if [[ "${probe_ok}" == "1" ]]; then
+      kill "${pf_pid}" >/dev/null 2>&1 || true
+      wait "${pf_pid}" >/dev/null 2>&1 || true
+      rm -f "${pf_log}" >/dev/null 2>&1 || true
       break
     fi
-  done
-  if [[ -z "${pod_name}" ]]; then
-    fail_local_requirement "could not find a ready Gitea pod for API health checks"
-  fi
 
-  pf_port="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')"
-  pf_log="$(mktemp /tmp/gitea-portforward.XXXXXX.log)"
-  "${kubectl_bin}" -n gitea port-forward "pod/${pod_name}" "${pf_port}:3000" >"${pf_log}" 2>&1 &
-  pf_pid=$!
-  health_code=""
-  for _ in $(seq 1 15); do
-    health_code="$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 1 --max-time 2 \
-      "http://127.0.0.1:${pf_port}/api/v1/version" || true)"
-    [[ "${health_code}" == "200" ]] && break
-    sleep 1
-  done
-  if [[ "${health_code}" != "200" ]]; then
-    echo "[phase50] Gitea port-forward did not become ready on localhost:${pf_port}; log follows" >&2
+    echo "[phase50] ${last_failure}; port-forward log follows" >&2
     cat "${pf_log}" >&2 || true
-  fi
-  asset_code="$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 5 --max-time 15 \
-    "http://127.0.0.1:${pf_port}/assets/img/logo.svg" || true)"
-  kill "${pf_pid}" >/dev/null 2>&1 || true
-  wait "${pf_pid}" >/dev/null 2>&1 || true
-  rm -f "${pf_log}" >/dev/null 2>&1 || true
-  if [[ "${health_code}" != "200" ]]; then
-    fail_local_requirement "gitea API probe failed via pod/${pod_name} (http=${health_code:-<empty>}, expected 200)"
+    kill "${pf_pid}" >/dev/null 2>&1 || true
+    wait "${pf_pid}" >/dev/null 2>&1 || true
+    rm -f "${pf_log}" >/dev/null 2>&1 || true
+    [[ "${attempt}" == "3" ]] || sleep 2
+  done
+
+  if [[ "${probe_ok}" != "1" ]]; then
+    fail_local_requirement "Gitea did not pass its API and asset checks after 3 fresh-pod port-forward attempts: ${last_failure}"
+    return $?
   fi
 
   echo "[phase50] gitea golden-path health checks passed"
-  if [[ "${asset_code}" != "200" ]]; then
-    fail_local_requirement "gitea asset probe failed via pod/${pod_name} (http=${asset_code:-<empty>}, expected 200)"
-  fi
 }
-
 
 require_local_domain_access() {
   local host="${1:?host}"
