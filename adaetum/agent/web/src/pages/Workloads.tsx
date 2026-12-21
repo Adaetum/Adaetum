@@ -16,6 +16,8 @@ import { ClusterAddresses, ClusterCertificates } from "../components/ClusterAcce
 import { ClusterDeployments } from "../components/ClusterDeployments";
 import { ClusterStorage } from "../components/ClusterStorage";
 import { ClusterWarnings } from "../components/ClusterWarnings";
+import { traceFor } from "../lib/trace";
+import { AddressCheckPanel } from "./workloads/AddressCheckPanel";
 
 // The simplified view of everything that runs: one card per APP. What is running, how it
 // is set up, how full its storage is and whether it is up to date are all facets of the
@@ -66,8 +68,11 @@ export function Workloads({ report, location, refresh }: { report: Report; locat
 
   if (appId) {
     return open ? (
-      <AppPage card={open} cards={cards} report={report} sizing={sizingFor(open, autoscalers, history)} tab={tab} selectedPod={location.params.get("pod") ?? undefined} selectedContainer={location.params.get("container") ?? undefined}
-        onTab={(next) => { window.location.hash = appHref(open, next); }} />
+      <>
+        <AppPage card={open} cards={cards} report={report} sizing={sizingFor(open, autoscalers, history)} tab={tab} selectedPod={location.params.get("pod") ?? undefined} selectedContainer={location.params.get("container") ?? undefined}
+          onTab={(next) => { window.location.hash = appHref(open, next); }} />
+        <AddressCheckPanel hosts={[...new Set(traceFor(open, cards, report.rke2.kubeServices ?? [], report.rke2.ingresses ?? []).addresses.filter((address) => !address.tailnet).map((address) => address.host))]} />
+      </>
     ) : (
       <MissingApp id={appId} />
     );
