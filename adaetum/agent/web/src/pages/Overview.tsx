@@ -13,6 +13,7 @@ import { useBackups } from "../lib/backupsApi";
 import { useAssistant, useAssistantPage } from "../components/assistant/AssistantProvider";
 import { BackupsCard } from "./overview/BackupsCard";
 import { Tiles } from "./overview/Tiles";
+import { CopyMessageButton } from "./overview/CopyMessageButton";
 
 export function Overview({ report }: { report: Report }) {
   const now = new Date(report.collectedAt);
@@ -35,7 +36,7 @@ export function Overview({ report }: { report: Report }) {
         description={`${report.host.hostname || "This server system"} · checked ${formatAgo(report.collectedAt, new Date())}`}
       />
       <Flex direction="column" gap="5">
-        <HealthCard attention={attention} critical={critical} />
+        <HealthCard attention={attention} critical={critical} checkedAt={report.collectedAt} />
         <Tiles report={report} now={now} backups={backups} />
         <BackupsCard backups={backups} now={now} />
         <PreviewsCard report={report} />
@@ -55,7 +56,7 @@ function askAboutProblem(item: AttentionItem): string {
   return `The dashboard says: ${item.title}${detail}. What does that mean, and can you help me fix it?`;
 }
 
-function HealthCard({ attention, critical }: { attention: AttentionItem[]; critical: number }) {
+function HealthCard({ attention, critical, checkedAt }: { attention: AttentionItem[]; critical: number; checkedAt: string }) {
   const assistant = useAssistant();
   const tone: Tone = critical > 0 ? "red" : attention.length > 0 ? "amber" : "green";
   const title =
@@ -79,6 +80,11 @@ function HealthCard({ attention, critical }: { attention: AttentionItem[]; criti
           </Text>
         </Flex>
       </Flex>
+      {attention.length >= 2 && (
+        <Box p="3">
+          <CopyMessageButton items={attention} checkedAt={checkedAt} pageUrl={window.location.href} all />
+        </Box>
+      )}
       {attention.map((item) => (
         <div key={item.id} className="attention-item">
           <a className="attention-row" href={hrefFor(item.to)}>
@@ -87,7 +93,9 @@ function HealthCard({ attention, critical }: { attention: AttentionItem[]; criti
             </Box>
             <Flex direction="column" style={{ flex: 1, minWidth: 0 }}>
               <Text size="2" weight="medium">{item.title}</Text>
-              {item.detail && <Text size="2" color="gray" className="mono">{item.detail}</Text>}
+              {item.means && <Text size="2" color="gray"><Text weight="medium">What it means:</Text> {item.means}</Text>}
+              {item.affected && <Text size="2" color="gray"><Text weight="medium">What may be affected:</Text> {item.affected}</Text>}
+              {item.next && <Text size="2" color="gray"><Text weight="medium">What to do next:</Text> {item.next}</Text>}
             </Flex>
             <ChevronRight size={16} color="var(--gray-9)" aria-hidden style={{ marginTop: 3 }} />
           </a>
@@ -97,6 +105,7 @@ function HealthCard({ attention, critical }: { attention: AttentionItem[]; criti
           <Button variant="soft" size="1" className="attention-fix" onClick={() => assistant.ask(askAboutProblem(item))} aria-label={`Fix with the assistant: ${item.title}`}>
             <MessageCircle size={14} aria-hidden /> Fix with assistant
           </Button>
+          <CopyMessageButton items={item} checkedAt={checkedAt} pageUrl={window.location.href} />
         </div>
       ))}
     </Card>

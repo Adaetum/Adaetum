@@ -11,6 +11,9 @@ export interface AttentionItem {
   severity: "critical" | "warning";
   title: string;
   detail?: string;
+  means?: string;
+  affected?: string;
+  next?: string;
   // Where the operator can see the underlying data.
   to: Destination;
 }
@@ -43,6 +46,9 @@ export function summarizeAttention(report: Report, backups?: BackupsState | null
       severity: "critical",
       title: "The private information store is locked",
       detail: "Apps that need private information may not work. Ask whoever looks after this server to unlock the secret store. For the person fixing it: kubectl -n openbao exec -it openbao-0 -- bao operator unseal (once per unseal key).",
+      means: "The store for app passwords and keys is locked.",
+      affected: "Apps that need stored passwords or keys may not work.",
+      next: "Ask the server administrator to unlock the store.",
       to: { path: "overview" },
     });
   }
@@ -53,24 +59,30 @@ export function summarizeAttention(report: Report, backups?: BackupsState | null
       severity: "critical",
       title: `${plural(host.failedUnits.length, "server service")} stopped unexpectedly`,
       detail: `This may affect server features. Ask whoever looks after this server to check: ${names(host.failedUnits)}.`,
+      means: "One or more server services stopped unexpectedly.",
+      affected: "Server features that rely on those services may not work.",
+      next: `Ask the server administrator to check ${names(host.failedUnits)}.`,
       to: { path: "cluster", params: { focus: "server" } },
     });
   }
 
   for (const node of rke2.nodes ?? []) {
     if (!node.ready) {
-      items.push({ id: `node-${node.name}`, severity: "critical", title: `Server ${node.name} isn't ready`, detail: "Apps on this server may be affected. Ask whoever looks after this server to check it.", to: { path: "overview" } });
+      items.push({ id: `node-${node.name}`, severity: "critical", title: `Server ${node.name} isn't ready`, detail: "Apps on this server may be affected. Ask whoever looks after this server to check it.", means: "This server is not reporting that it is ready.", affected: "Apps running on this server may be affected.", next: "Ask the server administrator to check this server.", to: { path: "overview" } });
     } else if (nodeProblem(node)) {
       items.push({
         id: `node-${node.name}`,
         severity: "critical",
         title: `Server ${node.name} is running low on resources`,
         detail: `Apps on this server may slow down or stop. Ask whoever looks after this server to free up resources. Details: ${node.pressure?.map(pressureLabel).join(", ")}.`,
+        means: "This server is running low on one or more resources.",
+        affected: "Apps on this server may slow down or stop.",
+        next: "Ask the server administrator to review resource use.",
         to: { path: "overview" },
       });
     }
     if (node.cordoned) {
-      items.push({ id: `cordon-${node.name}`, severity: "warning", title: `Server ${node.name} isn't taking on new work`, detail: "Existing apps may keep running, but new work will go elsewhere. Ask whoever looks after this server why.", to: { path: "overview" } });
+      items.push({ id: `cordon-${node.name}`, severity: "warning", title: `Server ${node.name} isn't taking on new work`, detail: "Existing apps may keep running, but new work will go elsewhere. Ask whoever looks after this server why.", means: "This server is set aside from taking on new work.", affected: "Existing apps may keep running; new work will go elsewhere.", next: "Ask the server administrator why it was set aside.", to: { path: "overview" } });
     }
   }
 
@@ -81,6 +93,9 @@ export function summarizeAttention(report: Report, backups?: BackupsState | null
       severity: "critical",
       title: `${plural(troubled.length, "app")} isn't working as expected`,
       detail: `These apps may be unavailable or partly working. Ask whoever looks after them to check: ${names(troubled.map((app) => app.name))}.`,
+      means: "One or more apps are not working as expected.",
+      affected: `The affected apps are ${names(troubled.map((app) => app.name))}.`,
+      next: "Ask the server administrator to check those apps.",
       to: { path: "workloads", params: { problems: "1" } },
     });
   }
@@ -92,6 +107,9 @@ export function summarizeAttention(report: Report, backups?: BackupsState | null
       severity: "warning",
       title: `${plural(drifting.length, "app")} needs an update or has a problem`,
       detail: `These apps may not match the latest approved settings. Ask whoever looks after them to check: ${names(drifting.map((app) => app.name))}.`,
+      means: "Some apps may not match their latest approved settings.",
+      affected: `The apps to review are ${names(drifting.map((app) => app.name))}.`,
+      next: "Ask the server administrator to check their update status.",
       to: { path: "workloads", params: { focus: "deployments" } },
     });
   }
@@ -103,6 +121,9 @@ export function summarizeAttention(report: Report, backups?: BackupsState | null
       severity: "critical",
       title: `${plural(badVolumes.length, "stored data area")} has a problem`,
       detail: `Apps may not be able to use this stored data. Ask whoever looks after this server to check: ${names(badVolumes.map((volume) => volume.name))}.`,
+      means: "One or more stored data areas have a problem.",
+      affected: "Apps using those data areas may not be able to access their data.",
+      next: "Ask the server administrator to check the stored data areas.",
       to: { path: "workloads", params: { focus: "storage" } },
     });
   }
@@ -118,6 +139,9 @@ export function summarizeAttention(report: Report, backups?: BackupsState | null
         severity: tone === "red" ? "critical" : "warning",
         title: `The disk on ${disk.node} is ${Math.round(fraction * 100)}% full`,
         detail: `There is ${formatBytes(disk.availableBytes)} free. Apps may stop saving data; ask whoever looks after this server to make space.`,
+        means: `This disk is ${Math.round(fraction * 100)}% full, with ${formatBytes(disk.availableBytes)} free.`,
+        affected: "Apps may stop saving data if the disk fills.",
+        next: "Ask the server administrator to make space.",
         to: { path: "workloads", params: { focus: "storage" } },
       });
     }
@@ -131,6 +155,9 @@ export function summarizeAttention(report: Report, backups?: BackupsState | null
         severity: "critical",
         title: `A security certificate for ${certificate.name} is missing`,
         detail: "The related app or connection may not work securely. Ask whoever looks after this server to check the certificate.",
+        means: "A required security certificate is missing.",
+        affected: "The related app or connection may not work securely.",
+        next: "Ask the server administrator to check the certificate.",
         to: { path: "workloads", params: { focus: "certificates" } },
       });
     } else if (state === "expiring" && certificate.notAfter) {
@@ -139,6 +166,9 @@ export function summarizeAttention(report: Report, backups?: BackupsState | null
         severity: "warning",
         title: `A security certificate for ${certificate.name} expires in ${plural(daysUntil(certificate.notAfter, now), "day")}`,
         detail: "The related app or connection may stop working securely. Ask whoever looks after this server to renew it.",
+        means: "A security certificate is nearing its expiry date.",
+        affected: "The related app or connection may stop working securely.",
+        next: "Ask the server administrator to renew the certificate.",
         to: { path: "workloads", params: { focus: "certificates" } },
       });
     }
@@ -150,6 +180,9 @@ export function summarizeAttention(report: Report, backups?: BackupsState | null
       severity: "critical",
       title: "Backups can't reach their storage",
       detail: "No new backup can finish, so recent changes may not be copied. Ask whoever looks after this server to check the backup storage.",
+      means: "Backup storage cannot currently be reached.",
+      affected: "Recent changes may not be copied to backup.",
+      next: "Ask the server administrator to check backup storage.",
       to: { path: "backups" },
     });
   } else if (backups?.summary === "attention" || backups?.summary === "unprotected") {
@@ -160,6 +193,9 @@ export function summarizeAttention(report: Report, backups?: BackupsState | null
       severity: "warning",
       title: behind.length > 0 ? `${plural(behind.length, "stored data area")} has an old backup` : `${plural(unprotected.length, "stored data area")} isn't backed up`,
       detail: `Recent changes may not be included in a backup. Ask whoever looks after this server to check: ${names((behind.length > 0 ? behind : unprotected).map((volume) => volume.name))}.`,
+      means: behind.length > 0 ? "Some stored data has an older backup." : "Some stored data is not backed up.",
+      affected: "Recent changes to that data may not be available in a backup.",
+      next: "Ask the server administrator to review backup coverage.",
       to: { path: "backups" },
     });
   }
@@ -173,6 +209,9 @@ export function summarizeAttention(report: Report, backups?: BackupsState | null
       severity: "warning",
       title: `${plural(recent.length, "new warning")} in the last hour`,
       detail: `Something may need attention. Ask whoever looks after this server to check: ${names([...new Set(recent.map((event) => warningReason(event.reason)))] )}.`,
+      means: "The server reported recent warnings.",
+      affected: "The warnings may point to a service or app that needs attention.",
+      next: "Ask the server administrator to review the recent warnings.",
       to: { path: "workloads", params: { focus: "warnings" } },
     });
   }
@@ -183,6 +222,9 @@ export function summarizeAttention(report: Report, backups?: BackupsState | null
       severity: "warning",
       title: "Some information is missing",
       detail: "This overview may be incomplete. Ask whoever looks after this server to check why.",
+      means: "Some checks could not provide information.",
+      affected: "This overview may not show every current problem.",
+      next: "Ask the server administrator to check the missing information.",
       to: { path: "cluster", params: { focus: "server" } },
     });
   }
