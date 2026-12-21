@@ -135,7 +135,9 @@ firstboot_early_exit_trap() {
   local rc="$?"
   if [ "${rc}" -ne 0 ]; then
     echo "[BOOTSTRAP] Early first-boot failure (rc=${rc}); uploading retained log"
-    upload_log "${log_file}" first-boot.log || true
+    if ! upload_log "${log_file}" first-boot.log; then
+      echo "[BOOTSTRAP] WARNING: failed to upload retained first-boot log"
+    fi
   fi
   return "${rc}"
 }

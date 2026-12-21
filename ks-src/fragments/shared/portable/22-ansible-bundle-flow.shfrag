@@ -27,9 +27,20 @@ if [ -n "${BOOTSTRAP_BUNDLE_TOKEN}" ]; then
   bundle_url="$(bootstrap_url_with_shared_token "${bundle_url}")"
 fi
 echo "[BOOTSTRAP] Downloading bundle: $(redact_log_url "${bundle_url}")"
-curl --http1.1 -fsSL -sS --connect-timeout 5 --max-time 60 --retry 2 \
-  -o "${bundle_tmp}" \
-  "${bundle_url}"
+bundle_download_tmp="${bundle_tmp}.download.$$"
+rm -f "${bundle_download_tmp}"
+if ! curl --http1.1 -fsSL -sS --connect-timeout 5 --max-time 60 --retry 9 --retry-delay 2 --retry-max-time 300 \
+  -o "${bundle_download_tmp}" \
+  "${bundle_url}"; then
+  rm -f "${bundle_download_tmp}"
+  echo "[BOOTSTRAP] Bundle download failed after bounded retries"
+  exit 1
+fi
+if ! mv -f "${bundle_download_tmp}" "${bundle_tmp}"; then
+  rm -f "${bundle_download_tmp}"
+  echo "[BOOTSTRAP] Could not promote downloaded bundle"
+  exit 1
+fi
 bundle_src="${bundle_tmp}"
 
 if [ -n "${BOOTSTRAP_BUNDLE_SHA256}" ]; then
@@ -41,13 +52,14 @@ if ! command -v python3 >/dev/null 2>&1; then
   echo "[BOOTSTRAP] python3 missing; installing"
   bootstrap_pkg_install python3
 fi
-echo "[BOOTSTRAP] Extracting bundle to /opt/ansible-runner"
-rm -rf /opt/ansible-runner
-mkdir -p /opt/ansible-runner
-python3 - <<'PY' "${bundle_src}" /opt/ansible-runner
+echo "[BOOTSTRAP] Extracting bundle into staging directory"
+bundle_stage="/opt/ansible-runner.new.$$"
+bundle_old="/opt/ansible-runner.old.$$"
+rm -rf "${bundle_stage}" "${bundle_old}"
+mkdir -p "${bundle_stage}"
+if ! python3 - "${bundle_src}" "${bundle_stage}" <<'PY'
 import os, sys, tarfile
-archive = sys.argv[1]
-dest = sys.argv[2]
+archive, dest = sys.argv[1:]
 
 def is_safe_path(base, target):
     base = os.path.realpath(base)
@@ -61,6 +73,37 @@ with tarfile.open(archive, "r:gz") as tar:
             raise SystemExit(f"unsafe path in tar: {member.name}")
     tar.extractall(dest)
 PY
+then
+  rm -rf "${bundle_stage}"
+  echo "[BOOTSTRAP] Bundle extraction failed; existing runner tree was not changed"
+  exit 1
+fi
+if [ ! -f "${bundle_stage}/ansible/ansible-scripts/bundle-bootstrap" ] || \
+   [ ! -f "${bundle_stage}/ansible/ansible-scripts/bootstrap/Phase-20/run-phase20.sh" ] || \
+   [ ! -f "${bundle_stage}/ansible/ansible-scripts/bootstrap/Phase-30/run-phase30.sh" ] || \
+   [ ! -f "${bundle_stage}/ansible/ansible-scripts/bootstrap/Phase-40/run-phase40.sh" ] || \
+   [ ! -f "${bundle_stage}/ansible/ansible-scripts/bootstrap/Phase-50/run-phase50.sh" ] || \
+   [ ! -f "${bundle_stage}/ansible/ansible-scripts/bootstrap/Phase-60/run-phase60.sh" ] || \
+   [ ! -f "${bundle_stage}/ansible/ansible-scripts/bootstrap/Phase-70/run-phase70.sh" ]; then
+  rm -rf "${bundle_stage}"
+  echo "[BOOTSTRAP] Extracted bundle is missing required phase scripts or bundle-bootstrap; existing runner tree was not changed"
+  exit 1
+fi
+# Keep staging adjacent to the live tree so rename is on the same filesystem.
+if [ -e /opt/ansible-runner ]; then
+  if ! mv /opt/ansible-runner "${bundle_old}"; then
+    rm -rf "${bundle_stage}"
+    echo "[BOOTSTRAP] Could not move existing runner tree aside"
+    exit 1
+  fi
+fi
+if ! mv "${bundle_stage}" /opt/ansible-runner; then
+  if [ -e "${bundle_old}" ]; then mv "${bundle_old}" /opt/ansible-runner || true; fi
+  rm -rf "${bundle_stage}"
+  echo "[BOOTSTRAP] Could not install staged runner tree; restored previous tree"
+  exit 1
+fi
+rm -rf "${bundle_old}"
 
 # Red Hat hardened tar extraction may clear mode bits. Also normalize line
 # endings in case bundle artifacts were built from a CRLF checkout on Windows.

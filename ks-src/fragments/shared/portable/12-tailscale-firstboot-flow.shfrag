@@ -534,13 +534,6 @@ clock_synchronized() {
     fi
   fi
 
-  # Fallback guard: if we cannot query sync state, at least ensure we are not
-  # in an obviously stale pre-cert-validity year.
-  now_year="$(date -u +%Y 2>/dev/null || echo 1970)"
-  if [ "${now_year}" -ge 2025 ]; then
-    return 0
-  fi
-
   return 1
 }
 
@@ -556,6 +549,7 @@ wait_for_clock_sync() {
     sleep "${delay}"
     i=$((i + 1))
   done
+  echo "[BOOTSTRAP] WARNING: no clock sync signal after ${attempts} checks; falling back to current system time"
   return 1
 }
 
@@ -695,26 +689,32 @@ wait_for_tcp() {
   attempts="${3:-60}"
   delay="${4:-2}"
   i=1
+  last_probe_error="no probe completed"
   while [ "${i}" -le "${attempts}" ]; do
     if command -v python3 >/dev/null 2>&1; then
-      if python3 - "${host}" "${port}" >/dev/null 2>&1 <<'PY'; then
+      probe_error="$(python3 - "${host}" "${port}" <<'PY' 2>&1 || true
 import socket
 import sys
 host = sys.argv[1]
 port = int(sys.argv[2])
-addrs = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+try:
+    addrs = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+except Exception as exc:
+    print("DNS: " + str(exc)); sys.exit(1)
 last_exc = None
-for _, _, _, _, sa in addrs:
+for family, socktype, proto, _, sa in addrs:
     try:
-        s = socket.create_connection(sa, timeout=3)
+        s = socket.socket(family, socktype, proto); s.settimeout(3); s.connect(sa)
         s.close()
         sys.exit(0)
     except Exception as exc:
         last_exc = exc
+print("connect/TLS: " + str(last_exc))
 sys.exit(1)
 PY
-        return 0
-      fi
+      )"
+      if [ -z "${probe_error}" ]; then return 0; fi
+      last_probe_error="$(printf '%s' "${probe_error}" | tail -n1)"
     else
       # Fallback: require curl for connectivity probe
       if command -v curl >/dev/null 2>&1; then
@@ -727,14 +727,15 @@ PY
     sleep "${delay}"
     i=$((i + 1))
   done
+  printf '%s' "${last_probe_error}"
   return 1
 }
 
 # Even if we have a default route + DNS, we sometimes still can't reach the
 # internet for a few seconds in some VM/network setups. OAuth enrollment needs
 # outbound HTTPS to api.tailscale.com.
-if ! wait_for_tcp "api.tailscale.com" "443" 180 2; then
-  fail_firstboot "cannot reach api.tailscale.com:443 (network not ready for OAuth)"
+if ! reachability_error="$(wait_for_tcp "api.tailscale.com" "443" 180 2)"; then
+  fail_firstboot "cannot reach api.tailscale.com:443 after 180 attempts (last probe: ${reachability_error})"
 fi
 
 step_begin "debug-user"
@@ -860,13 +861,11 @@ if [ "${tailscale_reuse_existing}" != "1" ]; then
       oauth_ttl="1h"
     fi
     id_fingerprint="$(printf '%s' "${oauth_client_id}" | sha256sum | awk '{print $1}' | cut -c1-12)"
-    secret_fingerprint="$(printf '%s' "${oauth_client_secret}" | sha256sum | awk '{print $1}' | cut -c1-12)"
     id_preview="${oauth_client_id}"
     if [ "${#oauth_client_id}" -ge 8 ]; then
       id_preview="${oauth_client_id:0:4}...${oauth_client_id: -4}"
     fi
     echo "[BOOTSTRAP] Tailscale OAuth client id preview: ${id_preview} (sha256:${id_fingerprint})"
-    echo "[BOOTSTRAP] Tailscale OAuth client secret sha256:${secret_fingerprint}"
     echo "[BOOTSTRAP] Tailscale desired node role: ${TAILSCALE_NODE_ROLE}"
     echo "[BOOTSTRAP] Tailscale cluster tag: ${TAILSCALE_CLUSTER_TAG}"
     echo "[BOOTSTRAP] Tailscale final_tags: ${final_tags}"
@@ -875,7 +874,7 @@ if [ "${tailscale_reuse_existing}" != "1" ]; then
     echo "[BOOTSTRAP] Requesting Tailscale OAuth access token"
     token_file="$(mktemp)"
     curl_rc=0
-    token_http="$(curl -sS -u "${oauth_client_id}:${oauth_client_secret}" \
+    token_http="$(printf 'user = "%s:%s"\n' "${oauth_client_id}" "${oauth_client_secret}" | curl -sS -K - \
       -H 'Accept: application/json' \
       -d "grant_type=client_credentials" \
       -d "scope=auth_keys" \
@@ -939,15 +938,26 @@ PY
         -H "Authorization: Bearer ${access_token}" \
         -H 'Content-Type: application/json' \
         -H 'Accept: application/json' \
-        --connect-timeout 5 --max-time 25 --retry 3 --retry-delay 2 --retry-all-errors \
+        --connect-timeout 5 --max-time 25 \
         --data-binary "${create_payload}" \
         -o "${resp_file}" -w "%{http_code}" \
         https://api.tailscale.com/api/v2/tailnet/-/keys || curl_rc=$?)"
+      post_attempt=1
+      while [ "${post_attempt}" -lt 3 ]; do
+        if [ "${curl_rc}" = "0" ] && [[ "${http_code}" != 429 && "${http_code}" != 502 && "${http_code}" != 503 && "${http_code}" != 504 ]]; then break; fi
+        echo "[BOOTSTRAP] Auth-key POST transient failure (attempt ${post_attempt}/3, HTTP ${http_code:-000}); retrying"
+        sleep "$((post_attempt * 2))"
+        curl_rc=0
+        http_code="$(curl -sS -X POST -H "Authorization: Bearer ${access_token}" -H 'Content-Type: application/json' -H 'Accept: application/json' --connect-timeout 5 --max-time 25 --data-binary "${create_payload}" -o "${resp_file}" -w "%{http_code}" https://api.tailscale.com/api/v2/tailnet/-/keys || curl_rc=$?)"
+        post_attempt=$((post_attempt + 1))
+      done
       if [ "${curl_rc}" != "0" ]; then
         echo "[BOOTSTRAP] OAuth auth-key request curl failed (rc=${curl_rc})"
       fi
       if [ "${http_code}" = "200" ] || [ "${http_code}" = "201" ]; then
         authkey="$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("key",""))' < "${resp_file}" 2>/dev/null || true)"
+        created_key_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("id", ""))' < "${resp_file}" 2>/dev/null || true)"
+        echo "[BOOTSTRAP] Tailscale auth key created (id=${created_key_id:-unknown})"
       else
         echo "[BOOTSTRAP] OAuth auth-key request failed (HTTP ${http_code})"
         head -c 800 "${resp_file}" || true
@@ -961,22 +971,31 @@ PY
     fail_firstboot "tailscale auth key missing (OAuth/TAILSCALE_AUTHKEY)"
   fi
 
-  ts_args="--authkey=${authkey} --hostname=${hostname_short} --accept-dns=true --ssh=true"
+  authkey_file="$(mktemp)"
+  chmod 0600 "${authkey_file}"
+  printf '%s' "${authkey}" >"${authkey_file}"
+  ts_args=(--hostname="${hostname_short}" --accept-dns=true --ssh=true)
   if [ -n "${final_tags}" ]; then
-    ts_args="${ts_args} --advertise-tags=${final_tags}"
+    ts_args+=(--advertise-tags="${final_tags}")
   fi
   while [ "${i}" -le "${attempts}" ]; do
-    if tailscale up ${ts_args}; then
+    if last_tailscale_up_error="$(tailscale up --auth-key="file:${authkey_file}" "${ts_args[@]}" 2>&1)"; then
+      rm -f "${authkey_file}"
       break
     fi
+    last_tailscale_up_error="${last_tailscale_up_error:-tailscale up failed}"
     echo "[BOOTSTRAP] tailscale up failed (attempt ${i}/${attempts}); retrying in ${delay}s"
     sleep "${delay}"
     i=$((i + 1))
   done
+  rm -f "${authkey_file}"
+  if [ "${i}" -gt "${attempts}" ]; then
+    fail_firstboot "tailscale up failed after ${attempts} attempts; last error: ${last_tailscale_up_error}"
+  fi
 fi
 
 if ! tailscale status --self >/dev/null 2>&1; then
-  fail_firstboot "tailscale did not come online"
+  fail_firstboot "tailscale did not come online after ${attempts:-0} attempts (last error: ${last_tailscale_up_error:-tailscale status --self failed})"
 fi
 
 if ! tailscale ip -4 >/dev/null 2>&1; then
