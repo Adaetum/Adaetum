@@ -342,9 +342,16 @@ gum_status_render() {
     "${phase_label}" "${detail}" "${elapsed}" "${phase_elapsed}" "${status_freshness}" \
     "${activity}" "${phase_log}" "${freshness}"
   status_body="${status_body}"$'\n'"Estimate: ${estimate_text}"
-  "${GUM_BIN}" style --border rounded --border-foreground 39 --padding "0 1" --margin "1 0" \
-    --foreground "$(gum_status_color "${STATUS_STATE:-RUNNING}")" \
-    "${status_body}" >"${GUM_STATUS_TTY}" 2>/dev/null || true
+  # The status monitor and phase transitions can render concurrently. Keep
+  # clearing and drawing together so each update replaces the previous card
+  # instead of stacking cards or erasing a newer render midway through.
+  (
+    flock -x 9 || exit 0
+    TERM="${TERM:-linux}" clear >"${GUM_STATUS_TTY}" 2>/dev/null || true
+    "${GUM_BIN}" style --border rounded --border-foreground 39 --padding "0 1" --margin "1 0" \
+      --foreground "$(gum_status_color "${STATUS_STATE:-RUNNING}")" \
+      "${status_body}" >"${GUM_STATUS_TTY}" 2>/dev/null || true
+  ) 9>/run/adaetum-bootstrap-console.lock
   if [ "${GUM_STATUS_LOG_DUMPS}" = "1" ] || [ "${GUM_STATUS_LOG_DUMPS}" = "true" ]; then
     {
       printf '[GUM-STATUS] snapshot %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"

@@ -122,6 +122,8 @@ def main() -> int:
         "[GUM-STATUS] snapshot",
         "Estimate:",
         '"${GUM_BIN}" style --border rounded',
+        'flock -x 9',
+        'TERM="${TERM:-linux}" clear >"${GUM_STATUS_TTY}"',
     ):
         if required not in console:
             raise SystemExit(f"first-boot console contract failed: missing {required}")
