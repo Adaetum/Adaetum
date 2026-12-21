@@ -41,6 +41,12 @@ repos:
         language: system
         pass_filenames: false
         files: ^((installer/app/frontend|adaetum/agent/web)/(src/.*\.(ts|tsx)|package(-lock)?\.json)|\.validator/validate-react-doctor\.py)$
+      - id: validate-fallow
+        name: Validate React app structure (Fallow)
+        entry: python3 .validator/validate-fallow.py
+        language: system
+        pass_filenames: false
+        files: ^((installer/app/frontend|adaetum/agent/web)/(src/.*\.(ts|tsx|css)|package(-lock)?\.json|vite\.config\.ts|tsconfig.*\.json)|\.validator/validate-fallow\.py)$
       - id: validate-control-pair-shared-helpers
         name: Validate control-pair helper ownership
         entry: python3 .validator/validate-control-pair-shared-helpers.py
