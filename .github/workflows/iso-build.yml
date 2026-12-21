@@ -174,12 +174,12 @@ jobs:
           if [ -n "${selected_arch}" ]; then
             golden_key="$(printf '%s' "${golden_key}" | sed -E "s/(aarch64|x86_64)/${selected_arch}/g")"
           fi
-          # The kickstart pins one point release, but Rocky moves older releases off
-          # the main mirror when a new one ships (a pinned 10.2 became a 404 once
-          # 10.3 arrived). Build from the newest release the mirror lists for this
-          # architecture instead, keeping the image flavour (minimal, dvd) the same.
+          # The release is never pinned. Rocky moves older releases off the main
+          # mirror when a new one ships, so build from the newest 10.N the mirror
+          # lists for this architecture, keeping the kickstart's image flavour
+          # (minimal, dvd). This is the same lookup the local setup used.
           if [ "${os_prefix}" = "rocky10" ] && [ -n "${selected_arch}" ]; then
-            flavour="$(basename "${golden_key}" | sed -E 's/^Rocky-10\.[0-9]+-(aarch64|x86_64)-//')"
+            flavour="$(basename "${golden_key}" | sed -E 's/^Rocky-10(\.[0-9]+|-latest)-(aarch64|x86_64)-//')"
             mirror="https://download.rockylinux.org/pub/rocky/10/isos/${selected_arch}/"
             latest="$(curl --fail --silent --show-error --location --retry 3 --retry-all-errors "${mirror}" \
               | grep -oE "Rocky-10\.[0-9]+-${selected_arch}-${flavour//./\\.}" | sort -Vu | tail -n1)"
@@ -187,7 +187,7 @@ jobs:
               echo "No Rocky 10 ${flavour} image for ${selected_arch} is listed at ${mirror}" >&2
               exit 1
             fi
-            echo "Rocky source image: ${latest} (kickstart pinned $(basename "${golden_key}"))"
+            echo "Rocky source image: ${latest} (newest listed; kickstart asks for $(basename "${golden_key}"))"
             golden_key="rocky10/${latest}"
           fi
           case "${golden_key}" in

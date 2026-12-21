@@ -1,5 +1,6 @@
-# Used by the ISO build pipeline to select the matching golden ISO in R2.
-# GOLDEN_ISO_KEY=rocky10/Rocky-10.2-aarch64-minimal.iso
+# Used by the ISO build pipeline to select the image flavour. The release is never
+# pinned: the pipeline builds from the newest Rocky 10 the mirror lists.
+# GOLDEN_ISO_KEY=rocky10/Rocky-10-latest-aarch64-minimal.iso
 
 #version=RHEL10
 cmdline

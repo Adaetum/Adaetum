@@ -207,8 +207,8 @@ def main() -> int:
     for secret_name in ("R2_ENDPOINT", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"):
         if f"{secret_name}: ${{{{ secrets.{secret_name} }}}}" not in worker:
             fail(f"KS Worker cannot fall back to direct R2 upload without {secret_name}")
-    if "GOLDEN_ISO_KEY=rocky10/Rocky-10.2-aarch64-minimal.iso" not in rocky_header:
-        fail("kickstart golden ISO key does not match the supported Rocky release")
+    if "GOLDEN_ISO_KEY=rocky10/Rocky-10-latest-aarch64-minimal.iso" not in rocky_header:
+        fail("kickstart golden ISO key must name the unpinned latest Rocky 10 image")
 
     print("first-run contract passed")
     return 0

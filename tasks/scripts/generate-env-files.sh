@@ -1450,9 +1450,6 @@ else
 fi
 
 selected_local_iso="${ADAETUM_LOCAL_ISO_PATH:-$(existing_value LOCAL_ISO_PATH)}"
-if [ -z "${selected_local_iso}" ]; then
-  selected_local_iso="Rocky-10.2-x86_64-minimal.iso"
-fi
 write_env_file "${out_file}" "${selected_local_iso}" "0"
 echo "Wrote ${out_file}"
 if [ "${write_vm_env}" = "1" ] && [ -n "${vm_out_file}" ] && [ "${vm_out_file}" != "${out_file}" ]; then

@@ -10,7 +10,7 @@ import (
 // looking for an ISO or copying anything.
 func (s *Step) Simulate(ctx context.Context, env *engine.Env, ui engine.UI) error {
 	ui.Report(engine.Event{StepID: stepID, Message: "Confirming the example installer ISO is in R2..."})
-	out := "R2: rocky10/Rocky-10.2-x86_64-minimal-embedded-selector-rocky10.iso"
+	out := "R2: rocky10/Rocky-10.3-x86_64-minimal-embedded-selector-rocky10.iso"
 	screen := s.screen(out)
 	screen.Kind = engine.Confirm
 	screen.Default = "no"
