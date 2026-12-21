@@ -75,6 +75,46 @@ func Tools(api agentapi.Client, options Options) []mcp.Tool {
 
 	tools := []mcp.Tool{
 		{
+			Name: "read_pod_logs", Group: "cluster",
+			Description: "Read a bounded, best-effort-redacted window of one container's logs. Everyone signed in can read logs, including members. OpenBao and its CSI provider are excluded; logs may still contain secrets and personal data. Read-only.",
+			InputSchema: object(map[string]any{
+				"namespace": text("Kubernetes namespace."), "pod": text("Pod name."), "container": text("Container name."),
+				"previous":  boolean("Read the previous terminated container instance."),
+				"tailLines": integer("0 to 1000; defaults to 200."), "sinceSeconds": integer("Optional 0 to 604800."),
+				"search": text("Optional case-insensitive substring; scans at most 5 MiB."),
+			}, "namespace", "pod", "container"),
+			Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
+				var in struct {
+					Namespace    string `json:"namespace"`
+					Pod          string `json:"pod"`
+					Container    string `json:"container"`
+					Previous     *bool  `json:"previous"`
+					TailLines    *int   `json:"tailLines"`
+					SinceSeconds *int64 `json:"sinceSeconds"`
+					Search       string `json:"search"`
+				}
+				if err := json.Unmarshal(raw, &in); err != nil || in.Namespace == "" || in.Pod == "" || in.Container == "" {
+					return nil, errors.New("give namespace, pod and container")
+				}
+				q := url.Values{"namespace": {in.Namespace}, "pod": {in.Pod}, "container": {in.Container}}
+				if in.Previous != nil {
+					q.Set("previous", fmt.Sprint(*in.Previous))
+				}
+				if in.TailLines != nil {
+					q.Set("tailLines", fmt.Sprint(*in.TailLines))
+				}
+				if in.SinceSeconds != nil {
+					q.Set("sinceSeconds", fmt.Sprint(*in.SinceSeconds))
+				}
+				if in.Search != "" {
+					q.Set("search", in.Search)
+				}
+				var out any
+				err := api.Do(ctx, "GET", "/api/v1/pod-logs?"+q.Encode(), nil, &out)
+				return out, err
+			},
+		},
+		{
 			Name: "check_agent_release", Group: "cluster",
 			Description: "Check the latest published Adaetum agent, auth and embedding release, including pinned images and host binary checksums. Read-only; does not update anything.",
 			InputSchema: object(map[string]any{}), Call: get("/api/v1/releases/latest"),

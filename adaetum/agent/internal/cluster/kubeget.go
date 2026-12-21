@@ -168,6 +168,33 @@ func (k *KubeReader) Raw(ctx context.Context, path string) ([]byte, error) {
 	return body, nil
 }
 
+// PodLogs reads one bounded Kubernetes pod log stream. Names are validated by the
+// caller before constructing this path; this method still escapes each segment.
+func (k *KubeReader) PodLogs(ctx context.Context, namespace, pod, container string, previous bool, tailLines int, sinceSeconds *int64, limit int64) ([]byte, int, error) {
+	client, bearer, closeIdle, err := kubeClient(k.tokenFile, k.caFile)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer closeIdle()
+	q := url.Values{"container": {container}, "previous": {fmt.Sprint(previous)}, "tailLines": {fmt.Sprint(tailLines)}}
+	if sinceSeconds != nil {
+		q.Set("sinceSeconds", fmt.Sprint(*sinceSeconds))
+	}
+	path := "/api/v1/namespaces/" + url.PathEscape(namespace) + "/pods/" + url.PathEscape(pod) + "/log?" + q.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, k.endpoint+path, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	req.Header.Set("Authorization", "Bearer "+bearer)
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	return body, resp.StatusCode, err
+}
+
 // maxKubeBody bounds one answer; a large cluster's pod list is a few megabytes.
 const maxKubeBody = 64 << 20
 

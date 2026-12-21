@@ -122,6 +122,10 @@ command on a server still goes through a playbook, or a reviewed host action.
 
 ## How it is enforced, not just documented
 
+## Reading pod logs
+
+The cluster agent may read `pods/log` across namespaces with its service account. This is a read-only Kubernetes API request, not host access and not `kubectl exec`. It is available to everyone signed in, including members, because the cluster is operated by one trusted group; it is not a namespace-isolation boundary. Every read is recorded with who requested it, and a failed audit write refuses the read. Responses are limited to recent lines and a byte cap. Secrets are redacted on a best-effort basis only: logs can still contain secrets and personal data. The secret store's OpenBao and CSI-provider pods are excluded.
+
 `.validator/validate-agent-boundary.py` (a pre-commit hook; run it by hand with
 `--self-test` to see it reject violations) fails if:
 

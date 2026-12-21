@@ -42,6 +42,18 @@ func kubeFake(t *testing.T, answers map[string]string) (*KubeReader, *[]string) 
 	return NewKubeReader(server.URL, token, ca), &asked
 }
 
+func TestPodLogsUsesBoundedDirectAPIRequest(t *testing.T) {
+	reader, asked := kubeFake(t, map[string]string{"/api/v1/namespaces/team/pods/app-0/log": "line\n"})
+	previous := true
+	body, status, err := reader.PodLogs(context.Background(), "team", "app-0", "web", previous, 12, nil, 1024)
+	if err != nil || status != 200 || string(body) != "line\n" {
+		t.Fatalf("%q %d %v", body, status, err)
+	}
+	if len(*asked) != 1 || !strings.Contains((*asked)[0], "/api/v1/namespaces/team/pods/app-0/log?") || !strings.Contains((*asked)[0], "previous=true") {
+		t.Fatal(*asked)
+	}
+}
+
 func TestGetMergesKindsAndLabelsEachItem(t *testing.T) {
 	reader, asked := kubeFake(t, map[string]string{
 		"/apis/apps/v1/deployments": `{"items":[{"metadata":{"name":"web"}}]}`,

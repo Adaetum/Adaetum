@@ -74,6 +74,16 @@ func TestRequestsAreTotalledLikeLimits(t *testing.T) {
 	}
 }
 
+func TestPodContainerNamesAndPreviousInstance(t *testing.T) {
+	pods, err := parsePods([]byte(`{"items":[{"metadata":{"name":"app-0","namespace":"apps"},"spec":{"containers":[{"name":"web"},{"name":"sidecar"}],"initContainers":[{"name":"setup"}]},"status":{"containerStatuses":[{"name":"web","restartCount":3,"lastState":{"terminated":{"exitCode":1}}},{"name":"sidecar","restartCount":0}]}}]}`))
+	if err != nil || len(pods) != 1 {
+		t.Fatalf("%+v %v", pods, err)
+	}
+	if len(pods[0].Containers) != 2 || pods[0].Containers[0].Name != "web" || pods[0].Containers[0].RestartCount != 3 || !pods[0].Containers[0].HasPrevious || len(pods[0].InitContainers) != 1 || pods[0].InitContainers[0] != "setup" {
+		t.Fatalf("%+v", pods[0])
+	}
+}
+
 func TestAPodIsCountedForTheLongestMatchingWorkloadOnly(t *testing.T) {
 	workloads := []Workload{{Namespace: "m", Name: "octo"}, {Namespace: "m", Name: "octo-shim"}, {Namespace: "x", Name: "octo"}}
 	pods := []Pod{

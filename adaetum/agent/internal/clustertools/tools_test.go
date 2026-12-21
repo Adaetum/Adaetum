@@ -93,7 +93,7 @@ func TestEveryToolThatChangesSomethingSaysSoAndReadersDoNot(t *testing.T) {
 		"propose_agent_release": true, "propose_change_with_preview": true, "set_volume_backup_mode": true, "set_backup_default_rule": true, "set_backup_schedules": true, "set_sync_settings": true, "remove_backup_storage": true, "launch_playbook": true, "cancel_playbook_run": true, "run_host_command": true, "create_join_token": true,
 		"approve_host": true, "set_security_setting": true, "forget": true, "set_embedding": true, "reembed_memories": true,
 	}
-	reads := []string{"get_embedding", "test_embedding", "get_cluster", "list_playbooks", "list_playbook_runs", "get_playbook_run", "get_security_settings", "recall", "remember", "search_apps", "preview_app_install", "get_backups", "get_backup_default_rule"}
+	reads := []string{"get_embedding", "test_embedding", "get_cluster", "list_playbooks", "list_playbook_runs", "get_playbook_run", "get_security_settings", "recall", "remember", "search_apps", "preview_app_install", "get_backups", "get_backup_default_rule", "read_pod_logs"}
 	seen := map[string]bool{}
 	for _, tool := range Tools(agentapi.Client{}, Options{}) {
 		seen[tool.Name] = true
@@ -115,6 +115,20 @@ func TestEveryToolThatChangesSomethingSaysSoAndReadersDoNot(t *testing.T) {
 		if !changes[tool.Name] && tool.Mutates {
 			t.Errorf("%s is marked as changing things but is not on the list of changers", tool.Name)
 		}
+	}
+}
+
+func TestReadPodLogsCallsSameBoundedEndpoint(t *testing.T) {
+	var target string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/pod-logs", func(w http.ResponseWriter, r *http.Request) {
+		target = r.URL.RequestURI()
+		_, _ = w.Write([]byte(`{"lines":["ok"]}`))
+	})
+	api := agentapi.Client{HTTP: &http.Client{Transport: agentapi.ServeTransport{Handler: mux}}, URL: "http://agent", Token: "secret"}
+	out, err := call(t, Tools(api, Options{}), "read_pod_logs", map[string]any{"namespace": "team", "pod": "app-0", "container": "web", "search": "hello world"})
+	if err != nil || !strings.Contains(target, "/api/v1/pod-logs?") || !strings.Contains(target, "search=hello+world") || out == nil {
+		t.Fatalf("%v %q %v", out, target, err)
 	}
 }
 

@@ -78,13 +78,15 @@ func parseAccepted(annotations map[string]string) []string {
 
 // Pod is the subset of pod state needed to tell at a glance what is unhealthy.
 type Pod struct {
-	Namespace       string `json:"namespace"`
-	Name            string `json:"name"`
-	Node            string `json:"node"`
-	Phase           string `json:"phase"`
-	ReadyContainers int    `json:"readyContainers"`
-	TotalContainers int    `json:"totalContainers"`
-	Restarts        int    `json:"restarts"`
+	Namespace       string         `json:"namespace"`
+	Name            string         `json:"name"`
+	Node            string         `json:"node"`
+	Phase           string         `json:"phase"`
+	ReadyContainers int            `json:"readyContainers"`
+	TotalContainers int            `json:"totalContainers"`
+	Restarts        int            `json:"restarts"`
+	Containers      []PodContainer `json:"containers,omitempty"`
+	InitContainers  []string       `json:"initContainers,omitempty"`
 	// Reason is the first waiting reason (for example CrashLoopBackOff) or the
 	// pod-level reason (for example Evicted). It is empty for healthy pods.
 	Reason string `json:"reason,omitempty"`
@@ -108,6 +110,13 @@ type Pod struct {
 	// labels and settings are only needed to link services, so they never leave the agent.
 	labels   map[string]string
 	settings []string
+}
+
+// PodContainer exposes only the name and the previous-instance hint needed by Logs.
+type PodContainer struct {
+	Name         string `json:"name"`
+	RestartCount int    `json:"restartCount"`
+	HasPrevious  bool   `json:"hasPrevious"`
 }
 
 type objectMeta struct {
@@ -168,16 +177,23 @@ func parsePods(data []byte) ([]Pod, error) {
 				Labels map[string]string `json:"labels"`
 			} `json:"metadata"`
 			Spec struct {
-				NodeName   string          `json:"nodeName"`
-				Containers []containerSpec `json:"containers"`
+				NodeName       string          `json:"nodeName"`
+				Containers     []containerSpec `json:"containers"`
+				InitContainers []struct {
+					Name string `json:"name"`
+				} `json:"initContainers"`
 			} `json:"spec"`
 			Status struct {
 				Phase             string `json:"phase"`
 				Reason            string `json:"reason"`
 				ContainerStatuses []struct {
-					Ready        bool `json:"ready"`
-					RestartCount int  `json:"restartCount"`
-					State        struct {
+					Name         string `json:"name"`
+					Ready        bool   `json:"ready"`
+					RestartCount int    `json:"restartCount"`
+					LastState    struct {
+						Terminated *struct{} `json:"terminated"`
+					} `json:"lastState"`
+					State struct {
 						Waiting *struct {
 							Reason string `json:"reason"`
 						} `json:"waiting"`
@@ -199,6 +215,23 @@ func parsePods(data []byte) ([]Pod, error) {
 			Phase:     item.Status.Phase,
 			Reason:    item.Status.Reason,
 			labels:    item.Metadata.Labels,
+		}
+		statusByName := make(map[string]struct {
+			restarts int
+			previous bool
+		})
+		for _, s := range item.Status.ContainerStatuses {
+			statusByName[s.Name] = struct {
+				restarts int
+				previous bool
+			}{s.RestartCount, s.LastState.Terminated != nil}
+		}
+		for _, c := range item.Spec.Containers {
+			s := statusByName[c.Name]
+			pod.Containers = append(pod.Containers, PodContainer{Name: c.Name, RestartCount: s.restarts, HasPrevious: s.previous})
+		}
+		for _, c := range item.Spec.InitContainers {
+			pod.InitContainers = append(pod.InitContainers, c.Name)
 		}
 		for _, container := range item.Spec.Containers {
 			for _, variable := range container.Env {
@@ -226,7 +259,8 @@ func parsePods(data []byte) ([]Pod, error) {
 
 // containerSpec is the part of a container definition the report reads.
 type containerSpec struct {
-	Env []struct {
+	Name string `json:"name"`
+	Env  []struct {
 		Value string `json:"value"`
 	} `json:"env"`
 	Command   []string `json:"command"`
