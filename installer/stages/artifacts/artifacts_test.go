@@ -40,13 +40,14 @@ type githubServer struct {
 	next        int64
 	fileOf      map[int64]string
 	dispatches  []string
+	completed   map[string]bool
 	logs        map[string][]byte
 	corruptRead bool
 }
 
 func newGitHub(t *testing.T) (*githubServer, githubapi.Client) {
 	pub, _, _ := box.GenerateKey(rand.Reader)
-	g := &githubServer{secrets: map[string]string{}, pushAllowed: true, failing: map[string]bool{}, runs: map[string][]int64{}, fileOf: map[int64]string{}, logs: map[string][]byte{}, next: 100}
+	g := &githubServer{secrets: map[string]string{}, pushAllowed: true, failing: map[string]bool{}, runs: map[string][]int64{}, fileOf: map[int64]string{}, completed: map[string]bool{}, logs: map[string][]byte{}, next: 100}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		g.mu.Lock()
@@ -113,6 +114,9 @@ func newGitHub(t *testing.T) (*githubServer, githubapi.Client) {
 			fmt.Fprintf(w, `{"full_name":%q,"permissions":{"push":%t}}`, repo, g.pushAllowed)
 		case r.Method == http.MethodPost && strings.HasSuffix(p, "/dispatches"):
 			file := strings.Split(p, "/")[len(strings.Split(p, "/"))-2]
+			if file == "ks-publish.yml" && !g.failing["ks-worker.yml"] && !g.completed["ks-worker.yml"] {
+				t.Errorf("ks-publish.yml was dispatched before ks-worker.yml completed")
+			}
 			g.next++
 			g.runs[file] = append([]int64{g.next}, g.runs[file]...)
 			g.fileOf[g.next] = file
@@ -128,6 +132,7 @@ func newGitHub(t *testing.T) (*githubServer, githubapi.Client) {
 		case strings.Contains(p, "/actions/runs/"):
 			var id int64
 			fmt.Sscanf(p[strings.LastIndex(p, "/")+1:], "%d", &id)
+			g.completed[g.fileOf[id]] = true
 			conclusion := "success"
 			if g.failing[g.fileOf[id]] {
 				conclusion = "failure"

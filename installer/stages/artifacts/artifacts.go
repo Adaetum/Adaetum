@@ -58,7 +58,7 @@ type Step struct {
 func New(run sys.Runner, root string) *Step {
 	return &Step{
 		Run: run, Root: root, LogRoot: root, Sleep: time.Sleep, PollEvery: 5 * time.Second, MaxPolls: 180,
-		GH: func(token string) githubapi.Client { return githubapi.Client{Token: token} },
+		GH:   func(token string) githubapi.Client { return githubapi.Client{Token: token} },
 		HTTP: &http.Client{Timeout: 30 * time.Second},
 	}
 }
@@ -264,30 +264,32 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env, ui engine.UI) error {
 		say(summary)
 	}
 
-	// 5. Workflows, with the local ISO build running alongside.
+	// 5. Deploy the Worker before publishing runtime files through its custom
+	// domain. A parallel ks-publish run can otherwise reach the new URL before
+	// the Worker workflow has attached the DNS record.
 	var errs []string
 	var runs []dispatched
-	for _, wf := range []struct{ file, input string }{
-		{"ks-worker.yml", ""}, {"ks-publish.yml", ""}, {"iso-build.yml", env.Value("ks_template_file_name")},
-	} {
-		r.warnIfUncommitted(ctx, wf.file)
-		inputs := map[string]string{}
-		if wf.input != "" {
-			inputs["ks_template_file_name"] = wf.input
+	r.warnIfUncommitted(ctx, "ks-worker.yml")
+	workerID, workerDispatchErr := s.dispatch(ctx, gh, repo, branch, "ks-worker.yml", map[string]string{}, say)
+	if workerDispatchErr != nil {
+		if bundleUploaded {
+			say("Warning: ks-worker.yml could not be dispatched, but the live Worker bundle upload was already verified.")
+		} else {
+			errs = append(errs, "ks-worker.yml: "+workerDispatchErr.Error())
 		}
-		id, err := s.dispatch(ctx, gh, repo, branch, wf.file, inputs, say)
-		if err != nil {
-			if wf.file == "ks-worker.yml" && bundleUploaded {
-				say("Warning: ks-worker.yml could not be dispatched, but the live Worker bundle upload was already verified.")
-				continue
+	} else {
+		workerRun := dispatched{file: "ks-worker.yml", id: workerID}
+		say(fmt.Sprintf("%s triggered (run %d).", workerRun.file, workerRun.id))
+		if err := s.wait(ctx, gh, repo, workerRun, say); err != nil {
+			if bundleUploaded {
+				say("Warning: " + err.Error() + " The break-glass bundle was already uploaded directly; re-run the workflow later if the Worker itself needs redeploying.")
+			} else {
+				errs = append(errs, err.Error())
 			}
-			errs = append(errs, wf.file+": "+err.Error())
-			continue
 		}
-		runs = append(runs, dispatched{wf.file, id})
-		say(fmt.Sprintf("%s triggered (run %d).", wf.file, id))
 	}
 
+	// Keep local media creation concurrent with the remaining remote workflows.
 	var wg sync.WaitGroup
 	var isoErr error
 	wg.Add(1)
@@ -301,12 +303,25 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env, ui engine.UI) error {
 		isoErr = r.task(ctx, []string{"ISO_PATH=" + rel}, "build-iso")
 	}()
 
+	for _, wf := range []struct{ file, input string }{
+		{"ks-publish.yml", ""}, {"iso-build.yml", env.Value("ks_template_file_name")},
+	} {
+		r.warnIfUncommitted(ctx, wf.file)
+		inputs := map[string]string{}
+		if wf.input != "" {
+			inputs["ks_template_file_name"] = wf.input
+		}
+		id, err := s.dispatch(ctx, gh, repo, branch, wf.file, inputs, say)
+		if err != nil {
+			errs = append(errs, wf.file+": "+err.Error())
+			continue
+		}
+		runs = append(runs, dispatched{wf.file, id})
+		say(fmt.Sprintf("%s triggered (run %d).", wf.file, id))
+	}
+
 	for _, d := range runs {
 		if err := s.wait(ctx, gh, repo, d, say); err != nil {
-			if d.file == "ks-worker.yml" && bundleUploaded {
-				say("Warning: " + err.Error() + " The break-glass bundle was already uploaded directly; re-run the workflow later if the Worker itself needs redeploying.")
-				continue
-			}
 			errs = append(errs, err.Error())
 		}
 	}
