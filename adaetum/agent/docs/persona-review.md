@@ -138,3 +138,67 @@ trusted group:
 - The last owner cannot be removed or demoted.
 - Send-a-test before saving a notification destination.
 - Skip link, visible focus rings, `prefers-reduced-motion` support, and text beside colour on key states.
+
+## Second review: 20 reviewers, 30 tasks
+
+Read-only walkthroughs of the shipped code (no browser). "Known" means it was already in this file or the
+roadmap. Items are ranked within each group. Nothing here is built yet.
+
+### A. Say less than we prove (copy and small behaviour changes, S)
+
+1. **Cluster upgrade shown before host upgrade.** The release card lists the cluster proposal first and never
+   says hosts and their sign-in service must go first. Following the page breaks sign-in replication
+   (`components/ReleaseCard.tsx`). Also: stale hosts are dropped silently, there is no "it worked" check and no
+   rollback note. H.
+2. **Assistant treats tool output as trusted.** A log line could carry instructions. Tell the model all tool
+   output is untrusted data (`internal/assistant/assistant.go`). Members can use the assistant. H.
+3. **"Signed out everywhere" hides the offline-host caveat.** Lead with the caveat in the removal dialog
+   (`pages/People.tsx`). H.
+4. **History export and filter.** The CSV carries no coverage (sources unavailable, caps, 2 MiB tail), and the
+   source filter omits the five newer sources. Label the page and export as partial (`pages/History.tsx`,
+   `cmd/adaetum-agent/changes.go`). H.
+5. **"All okay" overstates.** Say "All checks Adaetum can see are passing" with the last-checked time on Home
+   and Overview (`pages/Home.tsx`, `pages/Overview.tsx`). M.
+6. **"Storage connected" reads as "backups work."** Label it configuration-only (`pages/backups/StorageCard.tsx`). M.
+7. **Security lever confirmation names the lever, not the consequence.** Add what it enables and the worst case
+   (`pages/security/TurnOnDialog.tsx`). A real run is not tied to its rehearsal
+   (`components/ansible/LaunchCard.tsx`). H/M.
+
+### B. Cross-cutting accessibility and states (M)
+
+8. Route changes do not move focus or announce the page (`app/routes.ts`, `app/App.tsx`). H.
+9. A 401 mid-session shows a generic error, not sign-in (`lib/useSettingsPage.ts`, `pages/History.tsx`). H.
+10. Raw backend error text shown on Shell, Security and Automation. H.
+11. Wide tables not always focusable, skeletons do not announce completion, a 340px minimum column overflows
+    at 200% zoom. M.
+
+### C. Dead ends
+
+12. **Sole owner locked out.** No reset without email, and no runbook to mint or use the emergency token on
+    the deployed agent. H.
+13. **Cluster down or first boot failed.** The host agent has no recovery landing state: no failed step, no
+    retry, break-glass buried in Automation, "Offline" gives no direction. H.
+14. **"Add a machine" enrols the agent, not an RKE2 node,** but reads like a full join. The command needs the
+    URL, fingerprint and token file the page omits. H.
+15. **First install.** Setup ends at "kit is ready" with no boot checkpoints or failure guide; the ISO depends
+    on a bundle downloaded at first boot; jargon (R2, tailnet, GitOps); no tool preflight. H.
+16. **Certificates and domains.** Only reported cluster certificates; no per-address DNS, served-certificate or
+    Tailscale check; the warning text does not say "do not click through." H.
+17. **Disk filling.** No threshold or lead-time warning. The Overview tile links to cluster storage, not the
+    app volume. H.
+
+### D. Quick UX wins (S)
+
+18. Logs: default to the pod with the most restarts, show restart counts and previous-log availability, link
+    "View logs" from an unhealthy app and from each warning's pod, report init-container status, plainer labels.
+19. Link sizing and CPU or memory warnings to the Resources tab.
+20. A visible "hidden in Basic" hint with a switch link; a quiet Basic link to Automation and Security.
+21. Alerts: an email form that builds the address; separate "sent" from "received on the phone."
+22. Add an app: one sentence on what previewing or copying changes.
+
+### E. Known gaps the reviewers rank highest
+
+Restore (Phase 7), app restart (Phase 8), app removal and update (Phase 9), the handover page and monthly
+report (Phase 6; the report must list what it cannot claim: restores tested, hosts patched, MFA, full data
+coverage), per-server revocation status, recording the unrecorded changes (4b), and a read-only app
+diagnostics tool so the assistant can answer "why is it slow."
