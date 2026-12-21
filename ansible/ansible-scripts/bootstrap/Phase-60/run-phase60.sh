@@ -898,7 +898,11 @@ if not any(item.get("ip") == expected_ip and expected_host in (item.get("hostnam
   fi
 
   if [[ "${wait_rc}" != "0" ]]; then
-    echo "[phase60] ansible-runner image build job failed or timed out; logs follow" >&2
+    if [[ "${failed}" == "True" ]]; then
+      echo "[phase60] Kaniko Job ${job_name} ended by terminal Job failure; logs follow" >&2
+    else
+      echo "[phase60] Kaniko Job ${job_name} timed out; logs follow" >&2
+    fi
     "${kubectl_bin}" -n ansible get job "${job_name}" -o wide >&2 || true
     "${kubectl_bin}" -n ansible get pods -l "job-name=${job_name}" -o wide >&2 || true
     "${kubectl_bin}" -n ansible logs "job/${job_name}" -c registry-token-preflight --tail=100 >&2 || true
@@ -1804,19 +1808,25 @@ seed_gitea_bootstrap_repo() {
   "${kubectl_bin}" -n gitea port-forward "pod/${pod}" "${pf_port}:3000" >"${pf_log}" 2>&1 &
   pf_pid=$!
   base_url="http://127.0.0.1:${pf_port}"
+  pf_ready=0
   for _ in $(seq 1 60); do
-    if curl -fsS "${base_url}/api/v1/version" >/dev/null 2>&1; then
+    if curl -fsS --connect-timeout 2 --max-time 5 "${base_url}/api/v1/version" >/dev/null 2>&1; then
+      pf_ready=1
       break
     fi
     sleep 2
   done
-  curl -fsS "${base_url}/api/v1/version" >/dev/null
+  if [[ "${pf_ready}" != "1" ]] && ! curl -fsS --connect-timeout 3 --max-time 10 "${base_url}/api/v1/version" >/dev/null 2>&1; then
+    echo "[phase60] Gitea seed port-forward did not become ready; log follows" >&2
+    cat "${pf_log}" >&2
+    return 1
+  fi
 
   "${kubectl_bin}" -n gitea exec "${pod}" -c gitea -- gitea admin user change-password \
     --username gitea-admin \
-    --password "${admin_password}" >/dev/null 2>&1 || true
+    --password "${admin_password}" >/dev/null 2>&1 || { echo "[phase60] Gitea admin password change failed; target password may already be set, but this was not verified" >&2; return 1; }
   "${kubectl_bin}" -n gitea exec "${pod}" -c gitea -- gitea admin user must-change-password --unset gitea-admin \
-    >/dev/null 2>&1 || true
+    >/dev/null 2>&1 || { echo "[phase60] Gitea must-change-password clearing failed" >&2; return 1; }
 
   admin_token="$("${kubectl_bin}" -n gitea exec "${pod}" -c gitea -- sh -lc '
     gitea admin user generate-access-token --username "gitea-admin" --token-name "argocd" --scopes "all" --raw 2>/dev/null \
@@ -1833,12 +1843,16 @@ seed_gitea_bootstrap_repo() {
     return 1
   fi
 
-  if curl -fsS -H "Authorization: token ${admin_token}" "${base_url}/api/v1/repos/${target_owner}/${target_repo}" >/dev/null 2>&1; then
+  repo_status="$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 3 --max-time 10 -H "Authorization: token ${admin_token}" "${base_url}/api/v1/repos/${target_owner}/${target_repo}" || true)"
+  if [[ "${repo_status}" == "200" ]]; then
     repo_exists="1"
-  else
+  elif [[ "${repo_status}" == "404" ]]; then
     curl -fsS -H "Authorization: token ${admin_token}" -X POST "${base_url}/api/v1/user/repos" \
       -H "Content-Type: application/json" \
       -d "{\"name\":\"${target_repo}\",\"private\":true}" >/dev/null
+  else
+    echo "[phase60] Gitea repo lookup failed with HTTP status ${repo_status:-unknown}" >&2
+    return 1
   fi
 
   tmp_dir="$(mktemp -d)"
@@ -2322,9 +2336,12 @@ rancher_debug_dump() {
 wait_for_gitea_rollout() {
   local attempts="${PHASE60_GITEA_ROLLOUT_ATTEMPTS}"
   local attempt=1
+  local last_rollout_rc=0
   while (( attempt <= attempts )); do
     if "${kubectl_bin}" -n gitea rollout status deployment/gitea --timeout="${PHASE60_GITEA_ROLLOUT_TIMEOUT}"; then
       return 0
+    else
+      last_rollout_rc=$?
     fi
 
     echo "[phase60] warning: gitea rollout attempt ${attempt}/${attempts} failed"
@@ -2341,6 +2358,7 @@ wait_for_gitea_rollout() {
     attempt=$((attempt + 1))
   done
 
+  echo "[phase60] Gitea rollout exhausted ${attempts} attempts (last rollout status exit=${last_rollout_rc})" >&2
   return 1
 }
 
@@ -2352,11 +2370,10 @@ wait_for_gitea_rollout() {
 # "Progress" is any change in the Argo CD applications' sync/health or in how many pods are
 # in each phase, so a slow-but-moving install keeps going and a stuck one still fails.
 gitops_progress_fingerprint() {
-  {
-    "${kubectl_bin}" -n argocd get applications.argoproj.io \
-      -o jsonpath='{range .items[*]}{.metadata.name}={.status.sync.status}/{.status.health.status}/{.status.operationState.phase};{end}' 2>/dev/null || true
-    "${kubectl_bin}" get pods -A --no-headers 2>/dev/null | awk '{print $4}' | sort | uniq -c || true
-  } | cksum
+  local apps pods
+  apps="$("${kubectl_bin}" -n argocd get applications.argoproj.io -o jsonpath='{range .items[*]}{.metadata.name}={.status.sync.status}/{.status.health.status}/{.status.operationState.phase};{end}' 2>/dev/null)" || return 1
+  pods="$("${kubectl_bin}" get pods -A --no-headers 2>/dev/null)" || return 1
+  printf '%s\n%s\n' "${apps}" "$(printf '%s\n' "${pods}" | awk '{print $4}' | sort | uniq -c)" | cksum
 }
 
 wait_for_gitea_gitops_settle() {
@@ -2391,7 +2408,9 @@ wait_for_gitea_gitops_settle() {
       fi
     else
       stable_observations=0
-      fingerprint="$(gitops_progress_fingerprint)"
+      if ! fingerprint="$(gitops_progress_fingerprint)"; then
+        echo "[phase60] warning: GitOps progress observation failed; state is unknown, not unchanged" >&2
+      fi
       if [[ "${fingerprint}" != "${last_fingerprint}" ]]; then
         last_fingerprint="${fingerprint}"
         stalled=0
@@ -2619,13 +2638,17 @@ require_gitea_golden_path() {
   pf_log="$(mktemp /tmp/gitea-portforward.XXXXXX.log)"
   "${kubectl_bin}" -n gitea port-forward "pod/${pod_name}" "${pf_port}:3000" >"${pf_log}" 2>&1 &
   pf_pid=$!
-  sleep 2
+  for _ in $(seq 1 15); do
+    if curl -sS -o /dev/null --connect-timeout 1 --max-time 2 "http://127.0.0.1:${pf_port}/api/v1/version" 2>/dev/null; then break; fi
+    sleep 1
+  done
   health_code="$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 5 --max-time 15 \
     "http://127.0.0.1:${pf_port}/api/v1/version" || true)"
   asset_code="$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 5 --max-time 15 \
     "http://127.0.0.1:${pf_port}/assets/img/logo.svg" || true)"
   kill "${pf_pid}" >/dev/null 2>&1 || true
   wait "${pf_pid}" >/dev/null 2>&1 || true
+  if [[ "${health_code}" != "200" || "${asset_code}" != "200" ]]; then cat "${pf_log}" >&2; fi
   rm -f "${pf_log}" >/dev/null 2>&1 || true
   if [[ "${health_code}" != "200" ]]; then
     fail_local_requirement "gitea API probe failed via pod/${pod_name} (http=${health_code:-<empty>}, expected 200)"
@@ -2739,7 +2762,7 @@ emit_dns_update_window_notice() {
     echo "[phase60] ingress VIP pinned at ${vip}"
   fi
   if (( total_seconds > 0 )); then
-    echo "[phase60] waiting up to ${total_seconds}s (~${total_minutes}m) for DNS to converge; pull this log, update DNS to the pinned VIP above, and let bootstrap continue during that window"
+    echo "[phase60] waiting up to ${total_seconds}s (about ${total_minutes} minute(s)) for DNS to converge; pull this log, update DNS to the pinned VIP above, and let bootstrap continue during that window"
   else
     echo "[phase60] DNS convergence wait is enabled; pull this log, update DNS to the pinned VIP above, and let bootstrap continue"
   fi
@@ -2967,6 +2990,9 @@ if "${kubectl_bin}" -n "${OPENBAO_NAMESPACE}" get secret openbao-bootstrap-token
     "${kubectl_bin}" -n "${OPENBAO_NAMESPACE}" get secret openbao-bootstrap-token \
       -o jsonpath='{.data.token}' 2>/dev/null | base64 -d
   )"
+  if [[ -z "${openbao_token}" ]]; then
+    echo "[phase60] WARNING: openbao-bootstrap-token Secret is present but .data.token is empty or could not be decoded" >&2
+  fi
 fi
 
 github_app_refresh_repo_auth
@@ -3617,8 +3643,11 @@ else
 fi
 
 if "${kubectl_bin}" -n argocd get deploy argocd-server >/dev/null 2>&1; then
-  "${kubectl_bin}" -n argocd rollout restart deploy argocd-server >/dev/null 2>&1 || true
-  "${kubectl_bin}" -n argocd rollout status deploy argocd-server --timeout=300s >/dev/null 2>&1 || true
+  if ! "${kubectl_bin}" -n argocd rollout restart deploy argocd-server >/dev/null 2>&1; then
+    echo "[phase60] WARNING: Argo CD server restart failed; continuing best-effort" >&2
+  elif ! "${kubectl_bin}" -n argocd rollout status deploy argocd-server --timeout=300s >/dev/null 2>&1; then
+    echo "[phase60] WARNING: Argo CD server rollout did not complete within 300s; continuing best-effort" >&2
+  fi
 fi
 argocd_debug_dump
 
@@ -3686,13 +3715,13 @@ if [[ -d "${repo_root}/pods/ingress" ]]; then
   if ! "${kubectl_bin}" get namespace gitea >/dev/null 2>&1; then
     snippet_ready=1
   fi
-  for _ in $(seq 1 30); do
+  for probe in $(seq 1 30); do
     [[ "${snippet_ready}" == "1" ]] && break
     if "${kubectl_bin}" apply --dry-run=server -f "${snippet_probe}" >/dev/null 2>&1; then
       snippet_ready=1
       break
     fi
-    sleep 2
+    if [[ "${probe}" == "1" ]]; then sleep 1; else sleep 2; fi
   done
   if [[ "${snippet_ready}" != "1" ]]; then
     echo "[phase60] warning: ingress admission still rejects snippet annotations after 60s; the next apply will show why"
