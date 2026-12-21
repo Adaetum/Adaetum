@@ -1053,6 +1053,7 @@ ensure_routing_frontdoor_vip() {
   local desired_service_type="LoadBalancer"
   local existing_lb_class=""
   local concrete_vip=""
+  local vip_job_name=""
   local effective_pair=""
   local vip_eff=""
   local status_vip_eff=""
@@ -1098,6 +1099,15 @@ ensure_routing_frontdoor_vip() {
       "failed requesting DHCP VIP on ${routing_service_ref}" \
       "${kubectl_bin}" -n "${routing_service_ns}" patch svc "${routing_service_name}" --type=merge \
         -p "{\"spec\":{\"loadBalancerIP\":\"0.0.0.0\"},\"metadata\":{\"annotations\":{\"kube-vip.io/loadbalancerIP\":\"0.0.0.0\",\"kube-vip.io/loadbalancerIPs\":null}}}"
+
+    # The CronJob's five-minute cadence is for ongoing reconciliation. First
+    # bootstrap cannot wait for that schedule inside its shorter VIP deadline,
+    # so create one job from the same template immediately after requesting DHCP.
+    vip_job_name="ingress-vip-bootstrap-$(date +%s)"
+    echo "[phase60] starting immediate ingress VIP assignment job ${vip_job_name}"
+    run_or_fail \
+      "failed starting immediate ingress VIP assignment job" \
+      "${kubectl_bin}" -n ingress create job "${vip_job_name}" --from=cronjob/ingress-vip
 
     concrete_vip="$(wait_for_concrete_ingress_vip "${routing_service_ns}" "${routing_service_name}" "${PHASE60_INGRESS_VIP_WAIT_TIMEOUT:-180}" "${PHASE60_INGRESS_VIP_WAIT_DELAY:-5}" || true)"
     if [[ -z "${concrete_vip}" ]]; then
