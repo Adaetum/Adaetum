@@ -12,12 +12,13 @@ source_helm_values: |
   policyServer:
     enabled: true
     replicaCount: 1
-    # Sized from observed use (about 50 MiB) at roughly twice it; a CPU request but no CPU limit.
+    # Startup reached about 194 MiB before the previous 192 MiB limit killed the
+    # policy server. Reserve that observed peak and leave room for policy loading.
     requests:
       cpu: 10m
-      memory: 96Mi
-    limits:
       memory: 192Mi
+    limits:
+      memory: 384Mi
 
   recommendedPolicies:
     enabled: false
