@@ -107,6 +107,33 @@ describe("signing in", () => {
   });
 });
 
+describe("per-person view choice", () => {
+  test("defaults to null, validates values, and only the trusted agent can name the caller", async () => {
+    const m = await machine();
+    await setUpOwner(m);
+    const member = await addPerson(m, "member@example.test");
+    const owner = (await internal(m, "GET", "/internal/people")).data.people[0];
+    expect((await sessionOf(m, (await signIn(m, owner.email))!))?.user.viewMode).toBeNull();
+    expect((await internal(m, "PUT", "/internal/me/preferences", { id: member.id, viewMode: "basic" })).data).toEqual({ viewMode: "basic" });
+    expect((m.db.query('SELECT viewMode FROM "user" WHERE id = ?').get(member.id) as any).viewMode).toBe("basic");
+    expect((await internal(m, "PUT", "/internal/me/preferences", { id: member.id, viewMode: "nope" })).status).toBe(400);
+    expect((await internal(m, "PUT", "/internal/me/preferences", { id: owner.id, viewMode: null })).status).toBe(200);
+    const cookie = (await signIn(m, "member@example.test"))!;
+    await call(m, "POST", "/api/auth/update-user", { viewMode: "advanced" }, { cookie });
+    expect((m.db.query('SELECT viewMode FROM "user" WHERE id = ?').get(member.id) as any).viewMode).toBe("basic");
+  });
+
+  test("Better Auth migrations add the nullable field to an existing database", async () => {
+    const file = join(tempDir(), "before-view-mode.db");
+    const old = new (await import("bun:sqlite")).Database(file);
+    old.run(`CREATE TABLE "user" (id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL, emailVerified INTEGER NOT NULL DEFAULT 0, image TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'member', sessionsValidAfter INTEGER NOT NULL DEFAULT 0)`);
+    old.close();
+    const upgraded = await machine("primary", { file });
+    await setUpOwner(upgraded);
+    expect((upgraded.db.query('SELECT viewMode FROM "user"').get() as any).viewMode).toBeNull();
+  });
+});
+
 describe("the internal door", () => {
   test("it is invisible without the shared secret", async () => {
     const m = await machine();
@@ -340,6 +367,25 @@ describe("copying accounts to another machine", () => {
     }
     expect((await call(host, "GET", "/api/auth/get-session", undefined, { cookie })).status).toBe(200);
     expect((await call(host, "POST", "/api/auth/sign-out", {}, { cookie })).status).toBe(200);
+  });
+
+  test("schema 2 round-trips viewMode and schema 1 snapshots are accepted with null", async () => {
+    const pod = await machine();
+    await setUpOwner(pod);
+    const person = (await internal(pod, "GET", "/internal/people")).data.people[0];
+    await internal(pod, "PUT", "/internal/me/preferences", { id: person.id, viewMode: "advanced" });
+    const host = await machine("replica");
+    const newCopy = await copy(pod, host);
+    expect(newCopy.status).toBe(200);
+    expect((await host.db.query('SELECT viewMode FROM "user"').get() as any).viewMode).toBe("advanced");
+
+    const oldHost = await machine("replica");
+    const legacy = (await internal(pod, "GET", "/internal/snapshot")).data;
+    legacy.schema = 1;
+    legacy.users = legacy.users.map(({ viewMode, ...user }: any) => user);
+    expect((await internal(oldHost, "POST", "/internal/snapshot", legacy)).data.status).toBe("applied");
+    expect((await oldHost.db.query('SELECT viewMode FROM "user"').get() as any).viewMode).toBeNull();
+    expect((await internal(oldHost, "POST", "/internal/snapshot", { ...legacy, epoch: "" })).data.reason).toBe("invalid");
   });
 });
 

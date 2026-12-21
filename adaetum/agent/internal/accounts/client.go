@@ -271,10 +271,11 @@ func (c *Client) RevokeSessions(ctx context.Context, id string) error {
 
 // Identity is who a request comes from.
 type Identity struct {
-	ID    string `json:"id,omitempty"`
-	Email string `json:"email,omitempty"`
-	Name  string `json:"name,omitempty"`
-	Role  string `json:"role"`
+	ID       string  `json:"id,omitempty"`
+	Email    string  `json:"email,omitempty"`
+	Name     string  `json:"name,omitempty"`
+	Role     string  `json:"role"`
+	ViewMode *string `json:"viewMode,omitempty"`
 	// Token is true when the access token was used rather than an account.
 	Token bool `json:"viaToken,omitempty"`
 }
@@ -286,10 +287,11 @@ var ErrNoSession = errors.New("not signed in")
 func (c *Client) Session(ctx context.Context, cookie string) (Identity, error) {
 	var reply *struct {
 		User struct {
-			ID    string `json:"id"`
-			Email string `json:"email"`
-			Name  string `json:"name"`
-			Role  string `json:"role"`
+			ID       string  `json:"id"`
+			Email    string  `json:"email"`
+			Name     string  `json:"name"`
+			Role     string  `json:"role"`
+			ViewMode *string `json:"viewMode"`
 		} `json:"user"`
 	}
 	if err := c.do(ctx, http.MethodGet, "/api/auth/get-session", map[string]string{"Cookie": cookie}, nil, &reply); err != nil {
@@ -298,5 +300,13 @@ func (c *Client) Session(ctx context.Context, cookie string) (Identity, error) {
 	if reply == nil || reply.User.ID == "" {
 		return Identity{}, ErrNoSession
 	}
-	return Identity{ID: reply.User.ID, Email: reply.User.Email, Name: reply.User.Name, Role: reply.User.Role}, nil
+	return Identity{ID: reply.User.ID, Email: reply.User.Email, Name: reply.User.Name, Role: reply.User.Role, ViewMode: reply.User.ViewMode}, nil
+}
+
+func (c *Client) SetViewMode(ctx context.Context, id string, viewMode *string) (*string, error) {
+	var reply struct {
+		ViewMode *string `json:"viewMode"`
+	}
+	err := c.do(ctx, http.MethodPut, "/internal/me/preferences", nil, map[string]any{"id": id, "viewMode": viewMode}, &reply)
+	return reply.ViewMode, err
 }

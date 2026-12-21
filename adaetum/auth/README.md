@@ -21,6 +21,14 @@ the sign-in routes to browsers.
 | `src/service.ts` | HTTP routes: public (`/api/auth/*`, `/api/setup`, `/api/auth-state`) and internal (`/internal/*`, secret and socket only). |
 | `src/server.ts` | Entry point: environment, files, socket. |
 
+## Account snapshot schema
+
+Schema 2 adds the nullable `viewMode` column (`basic` or `advanced`) to each replicated
+user row. Null means the web applies the person's role default. A schema-2 replica also
+accepts schema-1 snapshots and fills the missing value with null; it emits schema 2.
+Schema-1 replicas reject schema-2 snapshots. Upgrade host agents and their auth services
+first, then upgrade the cluster.
+
 ## Run it
 
 ```bash

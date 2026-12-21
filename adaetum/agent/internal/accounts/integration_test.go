@@ -46,8 +46,27 @@ func TestSigningInThroughTheAgent(t *testing.T) {
 	}
 	var me Identity
 	response := owner.do("GET", "/api/v1/me", nil)
-	if err := json.Unmarshal(response.Body.Bytes(), &me); err != nil || me.Role != "owner" || me.Email != "owner@example.test" || me.Token {
+	if err := json.Unmarshal(response.Body.Bytes(), &me); err != nil || me.Role != "owner" || me.Email != "owner@example.test" || me.Token || me.ViewMode != nil || !strings.Contains(response.Body.String(), `"viewMode":null`) {
 		t.Fatalf("who am I: %d %s", response.Code, response.Body.String())
+	}
+	if code := owner.do("PUT", "/api/v1/me/preferences", map[string]any{"viewMode": "advanced"}).Code; code != 200 {
+		t.Fatalf("saving own view: %d", code)
+	}
+	if body := owner.do("GET", "/api/v1/me", nil).Body.String(); !strings.Contains(body, `"viewMode":"advanced"`) {
+		t.Fatalf("account /me preference: %s", body)
+	}
+	tokenReq := httptest.NewRequest("GET", "/api/v1/me", nil)
+	tokenReq.Header.Set("Authorization", "Bearer an-emergency-access-token-0123456789")
+	tokenRec := httptest.NewRecorder()
+	mux.ServeHTTP(tokenRec, tokenReq)
+	if strings.Contains(tokenRec.Body.String(), "viewMode") {
+		t.Fatalf("token /me must omit viewMode: %s", tokenRec.Body.String())
+	}
+	if code := owner.do("PUT", "/api/v1/me/preferences", map[string]any{"viewMode": "other"}).Code; code != 400 {
+		t.Errorf("invalid view choice: %d", code)
+	}
+	if code := owner.do("PUT", "/api/v1/me/preferences", map[string]any{"viewMode": "basic", "id": "someone-else"}).Code; code != 400 {
+		t.Errorf("unknown preference field: %d", code)
 	}
 
 	// The owner adds an admin and a member through the page's API.
@@ -65,6 +84,9 @@ func TestSigningInThroughTheAgent(t *testing.T) {
 	admin := &browser{t: t, handler: mux}
 	if member.signIn("member@example.test", password) != 200 || admin.signIn("admin@example.test", password) != 200 {
 		t.Fatal("the new people cannot sign in")
+	}
+	if response := member.do("PUT", "/api/v1/me/preferences", map[string]any{"viewMode": "basic"}); response.Code != 200 || !strings.Contains(response.Body.String(), `"viewMode":"basic"`) {
+		t.Errorf("a member saves their own choice: %d %s", response.Code, response.Body.String())
 	}
 	// A member can look but not change; an admin can change but not manage people; the
 	// owner does both.
@@ -254,6 +276,9 @@ func TestTheRecoveryScenario(t *testing.T) {
 	// The host does not let anyone change the account list itself while it is a replica.
 	if code := owner.do("POST", "/api/v1/people", NewPerson{"Z", "z@example.test", password, "member"}).Code; code != 409 {
 		t.Fatalf("changing people at a replica: %d", code)
+	}
+	if response := owner.do("PUT", "/api/v1/me/preferences", map[string]any{"viewMode": nil}); response.Code != 409 || !strings.Contains(response.Body.String(), "This server can't save the view choice. It is kept in your browser instead.") {
+		t.Fatalf("replica preference: %d %s", response.Code, response.Body.String())
 	}
 }
 

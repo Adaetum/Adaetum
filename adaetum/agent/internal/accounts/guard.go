@@ -75,12 +75,17 @@ func (g *Guard) Authenticate(r *http.Request) (Identity, bool) {
 	}
 	key := sha256.Sum256([]byte(cookie))
 	now := g.now()
-	g.mu.Lock()
-	if hit, found := g.cache[key]; found && now.Before(hit.until) {
+	// /me carries a mutable account preference; read it fresh so a successful save is
+	// immediately visible instead of waiting out the ordinary identity cache.
+	refreshMe := r.Method == http.MethodGet && r.URL.Path == "/api/v1/me"
+	if !refreshMe {
+		g.mu.Lock()
+		if hit, found := g.cache[key]; found && now.Before(hit.until) {
+			g.mu.Unlock()
+			return hit.who, hit.ok
+		}
 		g.mu.Unlock()
-		return hit.who, hit.ok
 	}
-	g.mu.Unlock()
 
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
@@ -116,7 +121,12 @@ func (g *Guard) Middleware(next http.Handler) http.Handler {
 			http.Error(w, "sign in, or present the access token", http.StatusUnauthorized)
 			return
 		}
-		if !safe(r.Method) && !who.Token && who.Role != "owner" && who.Role != "admin" {
+		preferenceWrite := r.Method == http.MethodPut && r.URL.Path == "/api/v1/me/preferences"
+		if preferenceWrite && who.Token {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "sign in with an account to save this"})
+			return
+		}
+		if !safe(r.Method) && !preferenceWrite && !who.Token && who.Role != "owner" && who.Role != "admin" {
 			http.Error(w, "your role can look but not change anything", http.StatusForbidden)
 			return
 		}

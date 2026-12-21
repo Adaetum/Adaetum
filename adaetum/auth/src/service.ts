@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { timingSafeEqual } from "node:crypto";
 import { AccountStore, ROLES, type Mode, type Role } from "./accounts";
-import { createAuth, createPerson, deletePerson, listPeople, PeopleError, revokeSessions, setRole } from "./auth";
+import { createAuth, createPerson, deletePerson, listPeople, PeopleError, revokeSessions, setRole, setViewMode } from "./auth";
 import { SetupCode } from "./setup";
 
 // The HTTP face of the auth service. Two audiences, kept apart:
@@ -113,6 +113,22 @@ export async function createService(options: ServiceOptions) {
       return json(200, { mode: input.mode });
     }
     if (path === "/internal/people" && method === "GET") return json(200, { mode: readMode(), people: listPeople(db) });
+    if (path === "/internal/me/preferences" && method === "PUT") {
+      const input = await body(request);
+      if (input instanceof Response) return input;
+      if (readMode() === "replica") return json(409, { error: "replica_read_only" });
+      if (!input || typeof input !== "object" || Array.isArray(input) ||
+          Object.keys(input).some((key) => key !== "id" && key !== "viewMode") ||
+          typeof (input as Record<string, unknown>).id !== "string" ||
+          !("viewMode" in input)) return json(400, { error: "invalid" });
+      try {
+        const viewMode = setViewMode(db, (input as { id: string }).id, (input as { viewMode: unknown }).viewMode);
+        return json(200, { viewMode });
+      } catch (error) {
+        if (error instanceof PeopleError) return json(error.code === "not_found" ? 404 : 400, { error: error.code });
+        throw error;
+      }
+    }
 
     // Everything below changes accounts, which only the primary does.
     if (path.startsWith("/internal/people")) {

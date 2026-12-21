@@ -1,8 +1,10 @@
 package accounts
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -151,6 +153,38 @@ func TestRolesDecideWhoCanChange(t *testing.T) {
 			t.Errorf("%q %s: got %d, want %d", c.role, c.method, got, c.want)
 		}
 		server.Close()
+	}
+}
+
+func TestMemberPreferenceExceptionIsNarrowAndTokenCannotUseIt(t *testing.T) {
+	fake := &fakeSessions{user: `{"id":"u-member","email":"m@example.test","name":"M","role":"member","viewMode":null}`}
+	server := httptest.NewServer(fake)
+	defer server.Close()
+	g := &Guard{Token: "a-long-enough-access-token-value", Client: NewClient(server.URL, "s", nil)}
+	handler := g.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		who, _ := FromContext(r.Context())
+		_ = json.NewEncoder(w).Encode(who)
+	}))
+	request := httptest.NewRequest(http.MethodPut, "/api/v1/me/preferences", nil)
+	request.Header.Set("Cookie", cookie)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("member preference: %d", recorder.Code)
+	}
+	request = httptest.NewRequest(http.MethodPut, "/api/v1/other", nil)
+	request.Header.Set("Cookie", cookie)
+	recorder = httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusForbidden {
+		t.Fatalf("member other write: %d", recorder.Code)
+	}
+	request = httptest.NewRequest(http.MethodPut, "/api/v1/me/preferences", nil)
+	request.Header.Set("Authorization", "Bearer a-long-enough-access-token-value")
+	recorder = httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusBadRequest || !strings.Contains(recorder.Body.String(), "sign in with an account") {
+		t.Fatalf("token preference: %d %s", recorder.Code, recorder.Body.String())
 	}
 }
 

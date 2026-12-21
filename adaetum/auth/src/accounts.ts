@@ -22,9 +22,10 @@ import type { Database } from "bun:sqlite";
 //     could overwrite every account.
 
 // Bump when the column lists below change: machines on different layouts refuse each other.
-export const SCHEMA = 1;
+export const SCHEMA = 2;
 
-export const USER_COLUMNS = ["id", "name", "email", "emailVerified", "image", "createdAt", "updatedAt", "role", "sessionsValidAfter"] as const;
+export const USER_COLUMNS = ["id", "name", "email", "emailVerified", "image", "createdAt", "updatedAt", "role", "sessionsValidAfter", "viewMode"] as const;
+const LEGACY_USER_COLUMNS = USER_COLUMNS.filter((column) => column !== "viewMode");
 export const ACCOUNT_COLUMNS = [
   "id", "accountId", "providerId", "userId", "accessToken", "refreshToken", "idToken",
   "accessTokenExpiresAt", "refreshTokenExpiresAt", "scope", "password", "createdAt", "updatedAt",
@@ -247,7 +248,7 @@ export class AccountStore {
 function parse(value: unknown): Snapshot | ApplyResult {
   if (typeof value !== "object" || value === null) return reject("invalid", "the copy is not an object");
   const s = value as Record<string, unknown>;
-  if (s.schema !== SCHEMA) return reject("schema_mismatch", `the copy uses account layout ${String(s.schema)}, this machine uses ${SCHEMA}`);
+  if (s.schema !== SCHEMA && s.schema !== 1) return reject("schema_mismatch", `the copy uses account layout ${String(s.schema)}, this machine uses ${SCHEMA}`);
   if (typeof s.epoch !== "string" || s.epoch === "" || !Number.isSafeInteger(s.version) || (s.version as number) < 0) {
     return reject("invalid", "the copy has no usable history id or version");
   }
@@ -268,6 +269,19 @@ function parse(value: unknown): Snapshot | ApplyResult {
     }
     return null;
   };
+  // New replicas can still consume old primaries during the staged upgrade; absent
+  // preferences become null. New primaries always emit schema 2 with the column.
+  if (s.schema === 1) {
+    for (const row of s.users) {
+      if (typeof row !== "object" || row === null) continue;
+      const keys = Object.keys(row);
+      if (keys.length === LEGACY_USER_COLUMNS.length && LEGACY_USER_COLUMNS.every((c) => keys.includes(c))) {
+        (row as Row).viewMode = null;
+      } else {
+        return reject("schema_mismatch", "a person row does not have the legacy columns");
+      }
+    }
+  }
   const bad = checkRows(s.users, USER_COLUMNS, "person") ?? checkRows(s.accounts, ACCOUNT_COLUMNS, "credential");
   if (bad) return bad;
 
@@ -279,6 +293,7 @@ function parse(value: unknown): Snapshot | ApplyResult {
     const id = user.id, email = user.email;
     if (typeof id !== "string" || id === "" || typeof email !== "string" || email === "") return reject("invalid", "a person has no id or email");
     if (!ROLES.includes(user.role as Role)) return reject("invalid", `a person has the unknown role ${String(user.role)}`);
+    if (user.viewMode !== null && user.viewMode !== "basic" && user.viewMode !== "advanced") return reject("invalid", "a person has an unknown view mode");
     if (ids.has(id)) return reject("invalid", "two people share an id");
     if (emails.has(email.toLowerCase())) return reject("invalid", "two people share an email");
     ids.add(id);

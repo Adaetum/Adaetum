@@ -105,6 +105,12 @@ per-person settings, so a simple rule beats an election:
   previously standalone host come back correct with no manual step.
 - **Hosts are read-only for accounts** after the handover. There is nothing to merge and nothing
   to lose, so no election, term numbers or write queue.
+- **A person can save only their own Basic/Advanced view choice** through the narrow
+  `PUT /api/v1/me/preferences` route. On a replica the write is refused; the browser keeps
+  the choice locally instead.
+- **Snapshot schema upgrade order:** schema 2 adds nullable `viewMode`. New replicas accept
+  schema-1 snapshots and treat the missing value as null; old replicas reject schema 2.
+  Upgrade host agents and their auth services first, then the cluster.
 - **Accepted cost:** if the cluster's own volume is restored from an old backup, people added after
   that backup disappear from every host, and removed people return. The sign-in itself keeps
   working, because a copy with nobody in it or with no owner is still refused.

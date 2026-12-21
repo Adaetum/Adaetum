@@ -36,6 +36,9 @@ export async function createAuth({ db, secret, baseURL }: AuthOptions) {
         // Sessions created before this moment (milliseconds) are signed out, on every
         // machine, when the next copy of the accounts arrives.
         sessionsValidAfter: { type: "number", defaultValue: 0, input: false },
+        // A person's UI preference is replicated with their account, but not writable
+        // through Better Auth's generic update-user endpoint.
+        viewMode: { type: "string", defaultValue: null, required: false, input: false },
       },
     },
     // The page is served by whichever machine the person opened, so the only origin to
@@ -134,4 +137,17 @@ export function revokeSessions(db: Database, id: string): void {
     db.run('UPDATE "user" SET sessionsValidAfter = ?, updatedAt = ? WHERE id = ?', [Date.now(), new Date().toISOString(), id]);
     db.run("DELETE FROM session WHERE userId = ?", [id]);
   })();
+}
+
+export type ViewMode = "basic" | "advanced" | null;
+
+// The trusted agent supplies the session's resolved user id; browser input never names
+// the target account. This setting is intentionally not an account-management operation.
+export function setViewMode(db: Database, id: string, viewMode: unknown): ViewMode {
+  if (viewMode !== null && viewMode !== "basic" && viewMode !== "advanced") {
+    throw new PeopleError("invalid", "viewMode must be basic, advanced, or null");
+  }
+  requireUser(db, id);
+  db.run('UPDATE "user" SET viewMode = ?, updatedAt = ? WHERE id = ?', [viewMode, new Date().toISOString(), id]);
+  return viewMode;
 }

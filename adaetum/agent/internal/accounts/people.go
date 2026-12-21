@@ -19,6 +19,7 @@ const maxPersonBody = 8 << 10
 
 func (a *PeopleAPI) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/me", a.Guard(http.HandlerFunc(a.me)))
+	mux.Handle("PUT /api/v1/me/preferences", a.Guard(http.HandlerFunc(a.preferences)))
 	mux.Handle("GET /api/v1/people", a.Guard(http.HandlerFunc(a.list)))
 	owner := func(h http.HandlerFunc) http.Handler { return a.Guard(OwnerOnly(h)) }
 	mux.Handle("POST /api/v1/people", owner(a.add))
@@ -51,7 +52,61 @@ func relay(w http.ResponseWriter, err error) {
 
 func (a *PeopleAPI) me(w http.ResponseWriter, r *http.Request) {
 	who, _ := FromContext(r.Context())
-	writeJSON(w, http.StatusOK, who)
+	if who.Token {
+		writeJSON(w, http.StatusOK, who)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"id": who.ID, "email": who.Email, "name": who.Name, "role": who.Role, "viewMode": who.ViewMode})
+}
+
+func (a *PeopleAPI) preferences(w http.ResponseWriter, r *http.Request) {
+	who, ok := FromContext(r.Context())
+	if !ok || who.Token {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "sign in with an account to save this"})
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 512)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	var fields map[string]json.RawMessage
+	if err := decoder.Decode(&fields); err != nil || fields == nil || len(fields) != 1 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid"})
+		return
+	}
+	raw, exists := fields["viewMode"]
+	if !exists {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid"})
+		return
+	}
+	var mode string
+	var viewMode *string
+	if string(raw) != "null" {
+		if err := json.Unmarshal(raw, &mode); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid"})
+			return
+		}
+		viewMode = &mode
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid"})
+		return
+	}
+	if viewMode != nil && *viewMode != "basic" && *viewMode != "advanced" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid"})
+		return
+	}
+	savedMode, err := a.Client.SetViewMode(r.Context(), who.ID, viewMode)
+	if err != nil {
+		var status *StatusError
+		if errors.As(err, &status) && status.Code == http.StatusConflict {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "This server can't save the view choice. It is kept in your browser instead."})
+			return
+		}
+		relay(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"viewMode": savedMode})
 }
 
 func (a *PeopleAPI) list(w http.ResponseWriter, r *http.Request) {
