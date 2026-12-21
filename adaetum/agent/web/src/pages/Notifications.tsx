@@ -1,6 +1,7 @@
 import { Badge, Button, Callout, Card, Code, Flex, Text, TextField } from "@radix-ui/themes";
 import { CircleAlert, Send, Trash2 } from "lucide-react";
 import { FormEvent, useState } from "react";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { addDestination, removeDestination, sendTest, useNotifications } from "../lib/notificationsApi";
 
 type NotificationsState = NonNullable<ReturnType<typeof useNotifications>["state"]>;
@@ -17,13 +18,15 @@ export function Notifications() {
 
   if (state === null) return <Text size="2" color="gray">The server has no alert settings because this is not the main server helper, or it cannot reach the secret store (OpenBao).</Text>;
 
-  const run = async (what: string, action: () => Promise<NotificationsState>) => {
+  const run = async (what: string, action: () => Promise<NotificationsState>): Promise<boolean> => {
     setBusy(what);
     setFailure(null);
     try {
       setState(await action());
+      return true;
     } catch (err) {
       setFailure(err instanceof Error ? err.message : String(err));
+      return false;
     } finally {
       setBusy(null);
     }
@@ -63,7 +66,7 @@ function PhoneCard({ ntfyHost }: { ntfyHost?: string }) {
   );
 }
 
-type Run = (what: string, action: () => Promise<NotificationsState>) => Promise<void>;
+type Run = (what: string, action: () => Promise<NotificationsState>) => Promise<boolean>;
 
 function DestinationsCard({ state, loading, busy, run }: { state: NotificationsState | undefined; loading: boolean; busy: string | null; run: Run }) {
   return (
@@ -84,9 +87,9 @@ function DestinationsCard({ state, loading, busy, run }: { state: NotificationsS
               {destination.builtIn && <Badge color="gray" variant="soft">Server ntfy</Badge>}
             </Flex>
             {!destination.builtIn && !destination.custom && state.editable && (
-              <Button size="1" variant="ghost" color="red" disabled={busy !== null} aria-label={`Remove ${destination.label}`} onClick={() => run(destination.id, () => removeDestination(destination.id))}>
-                <Trash2 size={14} aria-hidden /> Remove
-              </Button>
+          <RemoveDestination destination={destination} busy={busy !== null} onRemove={async () => {
+            if (!await run(destination.id, () => removeDestination(destination.id))) throw new Error("The destination could not be removed.");
+          }} />
             )}
           </Flex>
         ))}
@@ -99,6 +102,16 @@ function DestinationsCard({ state, loading, busy, run }: { state: NotificationsS
       </Flex>
     </Card>
   );
+}
+
+function RemoveDestination({ destination, busy, onRemove }: { destination: NotificationsState["destinations"][number]; busy: boolean; onRemove: () => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <Button size="1" variant="ghost" color="red" disabled={busy} aria-label={`Remove ${destination.label}`} onClick={() => setOpen(true)}>
+      <Trash2 size={14} aria-hidden /> Remove
+    </Button>
+    <ConfirmDialog open={open} onOpenChange={setOpen} title={`Remove ${destination.label}?`} description={`Alerts will stop going to ${destination.label}.`} confirmLabel="Remove destination" tone="danger" busy={busy} onConfirm={onRemove} />
+  </>;
 }
 
 function AddDestinationCard({ address, setAddress, busy, onSubmit }: { address: string; setAddress: (value: string) => void; busy: string | null; onSubmit: (event: FormEvent) => void }) {

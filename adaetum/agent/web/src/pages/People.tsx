@@ -1,7 +1,8 @@
-import { Badge, Button, Callout, Card, Dialog, Flex, Select, Skeleton, Text, TextField } from "@radix-ui/themes";
+import { Badge, Button, Callout, Card, Flex, Select, Skeleton, Text, TextField } from "@radix-ui/themes";
 import { CircleAlert, Info, UserPlus } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { PageHeader } from "../components/PageHeader";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { AuthRequiredError } from "../lib/auth";
 import { AuthState, Person, addPerson, fetchAuthState, fetchPeople, removePerson, setPersonRole, signPersonOut, useMe } from "../lib/session";
 
@@ -39,6 +40,7 @@ export function People() {
       await load();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
+      throw failure;
     }
   };
 
@@ -95,13 +97,26 @@ function PeopleTable({ people, meId, editable, change }: { people: Person[]; meI
 }
 
 function PersonRow({ person, isMe, editable, change }: { person: Person; isMe: boolean; editable: boolean; change: Change }) {
+  const [open, setOpen] = useState<"role" | "signout" | null>(null);
+  // The role a person has chosen in the dropdown but not yet confirmed. The dropdown itself
+  // always shows the saved role, so cancelling or failing leaves it unchanged.
+  const [pendingRole, setPendingRole] = useState<string | null>(null);
+  const [actionBusy, setActionBusy] = useState(false);
+  const currentRole = person.role;
+  const nextRole = pendingRole ?? currentRole;
+  const roleText = (role: string) => role === "owner" ? "manage people and all settings" : role === "admin" ? "change settings but not manage people" : "look only, without changing settings";
+  const roleDescription = `${person.name}'s role will change from ${currentRole} to ${nextRole}. A ${nextRole} can ${roleText(nextRole)}.`;
+  const runChange = async (action: () => Promise<void>, done: string) => {
+    setActionBusy(true);
+    try { await change(action, done); } finally { setActionBusy(false); }
+  };
   return (
     <tr>
       <td>{person.name}{isMe && <> <Badge variant="outline" color="gray">you</Badge></>}</td>
       <td>{person.email}</td>
       <td>
         {editable ? (
-          <Select.Root size="1" value={person.role} onValueChange={(role) => void change(() => setPersonRole(person.id, role), `${person.name} is now ${roleSentence(role)}.`)}>
+          <Select.Root size="1" value={person.role} onValueChange={(role) => { setPendingRole(role); setOpen("role"); }}>
             <Select.Trigger aria-label={`Role for ${person.name}`} />
             <Select.Content>
               <Select.Item value="owner">owner</Select.Item>
@@ -114,11 +129,15 @@ function PersonRow({ person, isMe, editable, change }: { person: Person; isMe: b
       {editable && (
         <td>
           <Flex gap="2" justify="end">
-            <Button size="1" variant="ghost" color="gray" onClick={() => void change(() => signPersonOut(person.id), `${person.name} was signed out everywhere.`)}>Sign out everywhere</Button>
-            <Remove person={person} onConfirm={() => change(() => removePerson(person.id), `${person.name} was removed.`)} />
+            <Button size="1" variant="ghost" color="gray" onClick={() => setOpen("signout")}>Sign out everywhere</Button>
+            <Remove person={person} onConfirm={() => runChange(() => removePerson(person.id), `${person.name} was removed.`)} />
           </Flex>
         </td>
       )}
+      <ConfirmDialog open={open === "role"} onOpenChange={(value) => setOpen(value ? "role" : null)} title={`Change ${person.name}'s role?`} description={roleDescription} confirmLabel="Change role" busy={actionBusy} onConfirm={async () => {
+        await runChange(() => setPersonRole(person.id, nextRole), `${person.name} is now ${roleSentence(nextRole)}.`);
+      }} />
+      <ConfirmDialog open={open === "signout"} onOpenChange={(value) => setOpen(value ? "signout" : null)} title={`Sign ${person.name} out everywhere?`} description={`${person.name} will be signed out of every device and will have to sign in again.`} confirmLabel="Sign out everywhere" busy={actionBusy} onConfirm={() => runChange(() => signPersonOut(person.id), `${person.name} was signed out everywhere.`)} />
     </tr>
   );
 }
@@ -126,17 +145,10 @@ function PersonRow({ person, isMe, editable, change }: { person: Person; isMe: b
 function Remove({ person, onConfirm }: { person: Person; onConfirm: () => Promise<void> }) {
   const [open, setOpen] = useState(false);
   return (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
-      <Dialog.Trigger><Button size="1" variant="ghost" color="red">Remove</Button></Dialog.Trigger>
-      <Dialog.Content maxWidth="420px">
-        <Dialog.Title>Remove {person.name}?</Dialog.Title>
-        <Dialog.Description size="2">They will no longer be able to sign in, and will be signed out everywhere. This reaches every server within a few seconds.</Dialog.Description>
-        <Flex gap="3" justify="end" mt="4">
-          <Dialog.Close><Button variant="soft" color="gray">Keep them</Button></Dialog.Close>
-          <Button color="red" onClick={() => void onConfirm().then(() => setOpen(false))}>Remove</Button>
-        </Flex>
-      </Dialog.Content>
-    </Dialog.Root>
+    <>
+      <Button size="1" variant="ghost" color="red" onClick={() => setOpen(true)}>Remove</Button>
+      <ConfirmDialog open={open} onOpenChange={setOpen} tone="danger" title={`Remove ${person.name}?`} description={`They will no longer be able to sign in, and will be signed out everywhere. This reaches every server within a few seconds. If a server is offline when you remove someone, it keeps accepting their sign-in until it reconnects.`} confirmLabel="Remove" onConfirm={onConfirm} />
+    </>
   );
 }
 

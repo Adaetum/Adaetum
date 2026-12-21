@@ -1,6 +1,7 @@
 import { Button, Card, Code, Flex, Select, Tabs, Text, TextField } from "@radix-ui/themes";
 import { useEffect, useId, useState } from "react";
 import { PageHeader } from "../components/PageHeader";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { StatusBadge } from "../components/StatusBadge";
 import { BackupVolume, BackupsState, DEFAULT_SYNC_SETTINGS, SYNC_INTERVALS, Schedule, SyncSettings, getDefaultRule, saveSchedules, saveSyncSettings, setDefaultRule, setVolumeMode, useBackups } from "../lib/backupsApi";
 import { formatBytes } from "../lib/format";
@@ -121,18 +122,31 @@ function VolumesTab({ state, refresh }: { state: BackupsState; refresh: () => vo
 function VolumeRow({ volume, schedules, onChanged }: { volume: BackupVolume; schedules: Schedule[]; onChanged: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [proposal, setProposal] = useState<string | null>(null);
+  const [pendingMode, setPendingMode] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   // A volume mid-change (both modes at once) shows where it is going: sync.
   const current = volume.sync ? "sync" : volume.schedule ? `schedule:${volume.schedule}` : "off";
   async function choose(mode: string) {
+    setPendingMode(mode);
+  }
+  async function confirmMode() {
+    if (!pendingMode) return;
     setError(null);
+    setBusy(true);
     try {
-      const result = await setVolumeMode(volume.name, mode);
+      const result = await setVolumeMode(volume.name, pendingMode);
       setProposal(result.proposalUrl ?? null);
       onChanged();
+      setPendingMode(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      const message = err instanceof Error ? err.message : String(err);
+      setError(message);
+      throw err;
+    } finally {
+      setBusy(false);
     }
   }
+  const modeName = (mode: string) => mode === "off" ? "Not backed up" : mode === "sync" ? "Sync: keeps copying changes automatically" : `Schedule: ${mode.slice("schedule:".length)}`;
   return (
     <tr>
       <td>{claimName(volume)}</td>
@@ -145,6 +159,7 @@ function VolumeRow({ volume, schedules, onChanged }: { volume: BackupVolume; sch
         {proposal && <Text as="div" size="1"><a href={proposal} target="_blank" rel="noreferrer">Review the proposed change</a> and approve it before it takes effect (pull request).</Text>}
         {volume.mode === "both" && <Text as="div" size="1" color="gray">Changing method: waiting for the proposed change to be approved.</Text>}
         {error && <Text as="div" size="1" color="red">{error}</Text>}
+        <ConfirmDialog open={pendingMode !== null} onOpenChange={(open) => { if (!open) setPendingMode(null); }} title={`Change the copy method for ${claimName(volume)}?`} description={`The method will change from ${modeName(current)} to ${pendingMode ? modeName(pendingMode) : ""}.${pendingMode === "sync" ? " This change needs approval before it takes effect." : ""}`} confirmLabel="Change method" busy={busy} onConfirm={confirmMode} />
       </td>
       <td><StatusBadge tone={VOLUME_TONE[volume.state]}>{VOLUME_LABEL[volume.state]}</StatusBadge></td>
       <td style={{ whiteSpace: "nowrap" }}>{volume.state === "unprotected" ? "—" : age(volume.sync ? volume.lastSyncAt : volume.lastBackupAt)}</td>
