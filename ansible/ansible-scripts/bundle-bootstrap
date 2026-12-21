@@ -105,6 +105,7 @@ export BOOTSTRAP_PHASE_LOG_DIR="${phase_log_dir}"
 BOOTSTRAP_PHASE_STATUS_FILE="${BOOTSTRAP_PHASE_STATUS_FILE:-/run/bootstrap-phase-status.env}"
 export BOOTSTRAP_PHASE_STATUS_FILE
 BOOTSTRAP_PROGRESS_RUN_STARTED_AT="$(date +%s)"
+BOOTSTRAP_PHASE_TIMINGS=()
 BOOTSTRAP_PROGRESS_CURRENT_PHASE_KEY=""
 BOOTSTRAP_PROGRESS_CURRENT_PHASE_STARTED_AT=""
 BOOTSTRAP_STATUS_LOG_MONITOR_PID=""
@@ -130,6 +131,58 @@ phase_log_path() {
   local key="${1:?key}"
   printf '%s/%s.log\n' "${phase_log_dir}" "${key}"
 }
+
+# Measurement is deliberately isolated from phase commands: failures in the
+# probes or log writes are ignored and must not change bootstrap outcomes.
+bootstrap_phase_event() {
+  local event="$1" key="$2" rc="${3:-0}" elapsed="${4:-0}"
+  local stamp
+  stamp="$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || true)"
+  printf '%s %s phase=%s exit_status=%s elapsed_seconds=%s\n' \
+    "${stamp:-unknown-time}" "${event}" "${key}" "${rc}" "${elapsed}" \
+    >>"${log_file}" 2>/dev/null || true
+  printf '%s %s phase=%s exit_status=%s elapsed_seconds=%s\n' \
+    "${stamp:-unknown-time}" "${event}" "${key}" "${rc}" "${elapsed}" || true
+  if [ -n "${phase_log_dir:-}" ] && [ -f "${phase_log_dir}/${key}.log" ]; then
+    printf '%s %s phase=%s exit_status=%s elapsed_seconds=%s\n' \
+      "${stamp:-unknown-time}" "${event}" "${key}" "${rc}" "${elapsed}" \
+      >>"${phase_log_dir}/${key}.log" 2>/dev/null || true
+  fi
+}
+
+bootstrap_disk_record() {
+  local boundary="$1" disk_log="${BOOTSTRAP_DISK_LOG_FILE:-${phase_log_dir}/disk-usage.log}"
+  {
+    printf '%s boundary=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo unknown-time)" "${boundary}"
+    df -B1 / 2>/dev/null || true
+    if command -v lvs >/dev/null 2>&1; then lvs --units b -o lv_name,lv_size,data_percent,vg_free 2>/dev/null || true; fi
+    root_source="$(df / 2>/dev/null | awk 'NR==2 {print $1}')"
+    root_name="${root_source##*/}"
+    if [ -r /proc/diskstats ] && [ -n "${root_name}" ]; then
+      awk -v dev="${root_name}" '$3==dev {print "diskstats_device=" dev " sectors_written=" $10}' /proc/diskstats
+    fi
+    for path in /var/lib/rancher /var/lib/containerd; do
+      if [ -e "${path}" ]; then
+        if command -v timeout >/dev/null 2>&1; then timeout 5 du -sb "${path}" 2>/dev/null || true
+        else du -sb "${path}" 2>/dev/null || true; fi
+      fi
+    done
+  } >>"${disk_log}" 2>/dev/null || true
+}
+
+bootstrap_phase_summary() {
+  local item
+  printf '[BOOTSTRAP] Phase summary (phase seconds status)\n'
+  for item in "${BOOTSTRAP_PHASE_TIMINGS[@]}"; do printf '[BOOTSTRAP] %s\n' "${item}"; done
+}
+
+bootstrap_run_finish() {
+  local rc=$?
+  bootstrap_phase_summary
+  bootstrap_disk_record "END"
+  return "${rc}"
+}
+trap bootstrap_run_finish EXIT
 
 phase_position_for_id() {
   case "${1:-}" in
@@ -524,10 +577,15 @@ run_bootstrap_phase() {
   shift 2
   local label="${1:?label}"
   shift
+  local start_ts end_ts dur rc=0
+  start_ts="$(date +%s)"
+  bootstrap_phase_event START "${key}" 0 0
   bootstrap_phase_status_write "${phase_id}" "${key}" "RUNNING" "$(phase_label_for_id "${phase_id}")"
   bootstrap_phase_status_start_log_monitor "$(phase_log_path "${key}")"
-  local rc=0
   if run_step "${key}" "${label}" "$@"; then
+    end_ts="$(date +%s)"; dur="$((end_ts-start_ts))"
+    bootstrap_phase_event END "${key}" 0 "${dur}"
+    BOOTSTRAP_PHASE_TIMINGS+=("${key} ${dur} success")
     bootstrap_phase_status_stop_log_monitor
     bootstrap_phase_status_write "${phase_id}" "${key}" "SUCCESS" "$(phase_label_for_id "${phase_id}")"
     return 0
@@ -537,6 +595,9 @@ run_bootstrap_phase() {
     # into later phases and report a false-successful installation.
     rc=$?
   fi
+  end_ts="$(date +%s)"; dur="$((end_ts-start_ts))"
+  bootstrap_phase_event END "${key}" "${rc}" "${dur}"
+  BOOTSTRAP_PHASE_TIMINGS+=("${key} ${dur} failed(rc=${rc})")
   bootstrap_phase_status_stop_log_monitor
   bootstrap_phase_status_write "${phase_id}" "${key}" "FAILED" "$(phase_label_for_id "${phase_id}")"
   return "${rc}"
@@ -877,6 +938,7 @@ PY
 }
 
 echo "[BOOTSTRAP] bundle-bootstrap starting"
+bootstrap_disk_record "START"
 bootstrap_phase_status_reset
 bootstrap_diag_record \
   "phase=bundle-bootstrap" \
