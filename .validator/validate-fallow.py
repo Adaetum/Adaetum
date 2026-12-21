@@ -28,19 +28,27 @@ FALLOW_VERSION = "3.59.1"
 DUPLICATION_CEILING_PERCENT = "5"
 
 # The setup window (Wails) and the agent's web UI: each is its own project.
-TARGETS = [
-    ROOT / "installer" / "app" / "frontend",
-    ROOT / "adaetum" / "agent" / "web",
-]
+SETUP_WINDOW = ROOT / "installer" / "app" / "frontend"
+TARGETS = [SETUP_WINDOW, ROOT / "adaetum" / "agent" / "web"]
 
-CHECKS = [
-    ("import cycles and boundaries", ["architecture"]),
-    (
-        "unused files, unresolved imports and unlisted dependencies",
-        ["dead-code", "--only-rules", "unused-file,unresolved-import,unlisted-dependency"],
-    ),
-    (f"duplication above {DUPLICATION_CEILING_PERCENT}%", ["dupes", "--threshold", DUPLICATION_CEILING_PERCENT]),
-]
+# The setup window imports ../wailsjs/..., bindings Wails generates at build time and
+# the repository does not track. They cannot resolve in a clean checkout, so that one
+# project skips the unresolved-import rule; everything else is still checked.
+DEAD_CODE_RULES = {
+    SETUP_WINDOW: "unused-file,unlisted-dependency",
+}
+DEFAULT_DEAD_CODE_RULES = "unused-file,unresolved-import,unlisted-dependency"
+
+
+def checks_for(target: Path) -> list[tuple[str, list[str]]]:
+    return [
+        ("import cycles and boundaries", ["architecture"]),
+        (
+            f"dead code ({DEAD_CODE_RULES.get(target, DEFAULT_DEAD_CODE_RULES).replace(',', ', ')})",
+            ["dead-code", "--only-rules", DEAD_CODE_RULES.get(target, DEFAULT_DEAD_CODE_RULES)],
+        ),
+        (f"duplication above {DUPLICATION_CEILING_PERCENT}%", ["dupes", "--threshold", DUPLICATION_CEILING_PERCENT]),
+    ]
 
 
 def fail(message: str) -> None:
@@ -53,7 +61,11 @@ def main() -> None:
     problems: list[str] = []
     for target in TARGETS:
         label = target.relative_to(ROOT)
-        for name, args in CHECKS:
+        # Without installed packages Fallow cannot read package exports or classify
+        # dependencies, and reports misleading findings instead of failing.
+        if not (target / "node_modules").is_dir():
+            fail(f"{label}/node_modules is missing; run `npm ci` in {label} first")
+        for name, args in checks_for(target):
             result = subprocess.run(
                 ["npx", "--yes", f"fallow@{FALLOW_VERSION}", *args, "--no-cache"],
                 cwd=target, capture_output=True, text=True, check=False,
@@ -66,7 +78,7 @@ def main() -> None:
             problems.append(f"{label}: {name}\n{output}")
     if problems:
         fail(f"{len(problems)} problem(s):\n\n" + "\n\n".join(problems))
-    print(f"fallow passed for {len(TARGETS)} app(s): {', '.join(name for name, _ in CHECKS)}")
+    print(f"fallow passed for {len(TARGETS)} app(s)")
 
 
 if __name__ == "__main__":

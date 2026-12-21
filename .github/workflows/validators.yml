@@ -42,5 +42,16 @@ jobs:
         run: |
           python3 ./tasks/scripts/compile-kickstarts.py --validate-all --check --self-test
 
+      - name: Set up Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.11.1'
+
+      # The React Doctor and Fallow checks read the apps' installed packages.
+      - name: Install React app dependencies
+        run: |
+          npm ci --prefix installer/app/frontend
+          npm ci --prefix adaetum/agent/web
+
       - name: Run checks
         run: pre-commit run --all-files
