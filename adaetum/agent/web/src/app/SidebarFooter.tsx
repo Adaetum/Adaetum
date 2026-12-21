@@ -5,6 +5,7 @@ import { useToken } from "../lib/auth";
 import { signOutEverything, useMe } from "../lib/session";
 import type { ConnectionSummary } from "./connectionSummary";
 import { ThemeMode, useThemeMode } from "./theme";
+import { clearViewModeSaveFailed, setViewMode, useViewMode, useViewModeSaveFailed } from "../lib/preferences";
 
 export function ConnectionStatus({
   connection,
@@ -84,5 +85,20 @@ export function ThemeSwitcher() {
       <SegmentedControl.Item value="system" aria-label="System theme"><Monitor size={14} /></SegmentedControl.Item>
       <SegmentedControl.Item value="dark" aria-label="Dark theme"><Moon size={14} /></SegmentedControl.Item>
     </SegmentedControl.Root>
+  );
+}
+
+export function ViewModeSwitcher() {
+  const mode = useViewMode();
+  const failed = useViewModeSaveFailed("sidebar");
+  return (
+    <>
+      <SegmentedControl.Root size="1" value={mode} onValueChange={(next) => setViewMode(next as "basic" | "advanced")} aria-label="Choose Basic or Advanced view">
+        <SegmentedControl.Item value="basic">Basic view</SegmentedControl.Item>
+        <SegmentedControl.Item value="advanced">Advanced view</SegmentedControl.Item>
+      </SegmentedControl.Root>
+      {failed && <Text size="1" color="gray" role="status" aria-live="polite">Could not save this to your account. It is kept in this browser. <button type="button" onClick={clearViewModeSaveFailed}>Dismiss</button></Text>}
+      <span className="visually-hidden" role="status" aria-live="polite">{mode === "basic" ? "Basic view selected." : "Advanced view selected."}</span>
+    </>
   );
 }

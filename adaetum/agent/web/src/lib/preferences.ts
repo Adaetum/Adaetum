@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from "react";
+import { ViewMode, defaultViewMode, resolveViewMode, shouldMigrateViewMode } from "./viewMode";
+import { saveViewMode } from "./viewModeApi";
 
 // Interface preferences kept in this browser, like the colour theme. They shape how the
 // dashboard looks and never change what the agent does, so they need no sign-in and no
@@ -35,16 +37,98 @@ function preference<T extends string>(key: string, fallback: T, allowed: readonl
   };
 }
 
-const advanced = preference("adaetum.advancedUser", "0", ["0", "1"] as const);
+const viewListeners = new Set<() => void>();
+let viewMode: ViewMode | null = null;
+let viewRole: string | null = null;
+let viewViaToken = false;
+let viewHasChoice = false;
+let accountViewMode: ViewMode | null | undefined;
+let saveFailedAt: "sidebar" | "settings" | null = null;
+let migrationAttempted = false;
 
-export function setAdvancedUser(next: boolean): void {
-  advanced.set(next ? "1" : "0");
+function readViewMode(): ViewMode | null {
+  try {
+    const saved = window.localStorage.getItem("adaetum.viewMode");
+    const legacy = window.localStorage.getItem("adaetum.advancedUser");
+    viewHasChoice = saved === "basic" || saved === "advanced" || legacy === "1";
+    const mode = saved === "basic" || saved === "advanced" ? saved : legacy === "1" ? "advanced" : null;
+    if (saved === null && legacy === "1") {
+      window.localStorage.setItem("adaetum.viewMode", "advanced");
+    }
+    return mode;
+  } catch {
+    return null;
+  }
+}
+
+function writeBrowserMode(mode: ViewMode): void {
+  viewMode = mode;
+  viewHasChoice = true;
+  try { window.localStorage.setItem("adaetum.viewMode", mode); } catch { /* session-only */ }
+  viewListeners.forEach((listener) => listener());
+}
+
+export function setViewIdentity(role?: string | null, viaToken = false, accountMode?: ViewMode | null): void {
+  const changed = viewRole !== (role ?? null) || viewViaToken !== viaToken || accountViewMode !== accountMode;
+  if (!changed) return;
+  viewRole = role ?? null;
+  viewViaToken = viaToken;
+  accountViewMode = accountMode;
+  if (accountMode === undefined || viaToken) migrationAttempted = false;
+  if (accountMode !== undefined && accountMode !== null && !viaToken) {
+    if (viewMode !== accountMode || readViewMode() !== accountMode) writeBrowserMode(accountMode);
+  } else {
+    const browser = readViewMode();
+    viewHasChoice = browser !== null;
+    viewMode = resolveViewMode(accountMode === null && !viaToken ? { viewMode: null } : viaToken ? { viaToken: true } : null, browser, viewRole);
+    if (accountMode === null && !viaToken && !migrationAttempted && shouldMigrateViewMode({ viewMode: null }, browser) && browser) {
+      migrationAttempted = true;
+      void saveViewMode(browser).then((result) => {
+        if (result === "saved") accountViewMode = browser;
+        saveFailedAt = result === "failed" ? "sidebar" : null;
+        viewListeners.forEach((listener) => listener());
+      });
+    }
+    viewListeners.forEach((listener) => listener());
+  }
+}
+
+export async function chooseViewMode(next: ViewMode, source: "sidebar" | "settings" = "sidebar"): Promise<void> {
+  writeBrowserMode(next);
+  if (accountViewMode === undefined || viewViaToken) return;
+  const result = await saveViewMode(next);
+  saveFailedAt = result === "failed" ? source : null;
+  viewListeners.forEach((listener) => listener());
+}
+
+export function setViewMode(next: ViewMode, source: "sidebar" | "settings" = "sidebar"): void {
+  void chooseViewMode(next, source);
+}
+
+export function useViewMode(): ViewMode {
+  return useSyncExternalStore(
+    (listener) => { viewListeners.add(listener); return () => viewListeners.delete(listener); },
+    () => viewMode ?? (viewMode = readViewMode() ?? defaultViewMode(viewRole, viewViaToken)),
+    () => "advanced",
+  );
+}
+
+export function useViewModeSaveFailed(source: "sidebar" | "settings"): boolean {
+  return useSyncExternalStore(
+    (listener) => { viewListeners.add(listener); return () => viewListeners.delete(listener); },
+    () => saveFailedAt === source,
+    () => false,
+  );
+}
+export function clearViewModeSaveFailed(): void {
+  saveFailedAt = null;
+  viewListeners.forEach((listener) => listener());
 }
 
 // Advanced user mode: the "Advanced" sections stay open instead of tucked away. Other
 // things meant only for people who want every detail can key off the same switch.
 export function useAdvancedUser(): boolean {
-  return advanced.use() === "1";
+  return useViewMode() === "advanced";
 }
 
 // Whether an app's page shows its "About this app" card (text from the cluster repository).

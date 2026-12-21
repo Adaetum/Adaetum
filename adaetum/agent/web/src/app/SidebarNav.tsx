@@ -1,8 +1,10 @@
-import { Bell, Compass, DatabaseBackup, LayoutDashboard, LayoutGrid, Network, Settings, UserRound, Workflow } from "lucide-react";
+import { Bell, Compass, DatabaseBackup, House, LayoutDashboard, LayoutGrid, Network, Settings, UserRound, Workflow } from "lucide-react";
 import { ReactNode } from "react";
 import { AppLocation, hrefFor, ROUTES, RouteId } from "./routes";
+import { useAdvancedUser } from "../lib/preferences";
 
 const ICONS: Record<RouteId, ReactNode> = {
+  home: <House size={18} />,
   overview: <LayoutDashboard size={18} />,
   workloads: <LayoutGrid size={18} />,
   automation: <Workflow size={18} />,
@@ -15,9 +17,13 @@ const ICONS: Record<RouteId, ReactNode> = {
 };
 
 export function SidebarNav({ location, collapsed }: { location: AppLocation; collapsed: boolean }) {
+  const advanced = useAdvancedUser();
+  const basicPaths: RouteId[] = ["home", "workloads", "backups", "notifications", "people"];
+  const routes = ROUTES.filter((route) => advanced || basicPaths.includes(route.id) || route.id === location.path);
+  const currentIsHidden = !advanced && !basicPaths.includes(location.path);
   return (
     <nav aria-label="Primary" className="nav">
-      {ROUTES.map((route) => {
+      {routes.map((route) => {
         const settingsTab = location.path === "settings" ? location.params.get("tab") : null;
         const currentSettingsDestination = settingsTab === "people"
           ? "people"
@@ -41,6 +47,7 @@ export function SidebarNav({ location, collapsed }: { location: AppLocation; col
         </a>
         );
       })}
+      {currentIsHidden && <span className="visually-hidden" role="status">You are in a page the Basic menu hides.</span>}
     </nav>
   );
 }

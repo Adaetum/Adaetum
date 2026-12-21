@@ -1,4 +1,5 @@
 import { Button, Callout, Card, Code, Flex, Heading, Skeleton, Text } from "@radix-ui/themes";
+import { useLayoutEffect } from "react";
 import { CircleAlert, RefreshCw, ServerOff } from "lucide-react";
 import { Report, SUPPORTED_SCHEMA_VERSION } from "../api";
 import { Automation } from "../pages/Automation";
@@ -10,7 +11,11 @@ import { Notifications } from "../pages/Notifications";
 import { People } from "../pages/People";
 import { Settings } from "../pages/Settings";
 import { Workloads } from "../pages/Workloads";
+import { Home } from "../pages/Home";
 import { AppLocation } from "./routes";
+import { useMe } from "../lib/session";
+import { setViewIdentity, useViewMode } from "../lib/preferences";
+import { landingPath } from "./routes";
 
 interface RouteContentProps {
   report: Report | null;
@@ -23,7 +28,14 @@ interface RouteContentProps {
 // RouteContent picks what fills the shell: the pages that do not need a host report
 // first, then the report-backed pages, then the loading and failure states.
 export function RouteContent({ report, error, clusterOnly, location, refresh }: RouteContentProps) {
-  switch (location.path) {
+  const { me, loading: meLoading } = useMe();
+  useLayoutEffect(() => setViewIdentity(me?.role, me?.viaToken ?? false, me && !me.viaToken ? me.viewMode ?? null : undefined), [me?.role, me?.viaToken, me?.viewMode]);
+  const mode = useViewMode();
+  const landing = landingPath(location.hasExplicitHash, mode);
+  if (!location.hasExplicitHash && meLoading) return <Loading />;
+  const path = landing ?? location.path;
+  if (path === "home") return report ? <Home report={report} /> : error ? <Unreachable error={error} onRetry={refresh} /> : <Loading />;
+  switch (path) {
     case "cluster":
       // The cluster view comes from the cluster agent, which has no host report, so
       // it must not wait for one. A host report, when there is one, adds "This server".

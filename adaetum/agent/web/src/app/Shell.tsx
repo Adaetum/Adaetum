@@ -7,10 +7,13 @@ import { useConnection } from "../lib/connection";
 import { useAssistant } from "../components/assistant/AssistantProvider";
 import { AppLocation } from "./routes";
 import { summarizeConnection } from "./connectionSummary";
-import { AssistantToggle, ConnectionStatus, SidebarToggle, SignOutButton, ThemeSwitcher } from "./SidebarFooter";
+import { AssistantToggle, ConnectionStatus, SidebarToggle, SignOutButton, ThemeSwitcher, ViewModeSwitcher } from "./SidebarFooter";
 import { SidebarNav } from "./SidebarNav";
 import { useSidebarCollapsed } from "./useSidebarCollapsed";
 import { useNow } from "./useReport";
+import { landingPath } from "./routes";
+import { useViewMode } from "../lib/preferences";
+import { useMe } from "../lib/session";
 
 interface ShellProps {
   report: Report | null;
@@ -31,6 +34,10 @@ interface ShellProps {
 
 export function Shell({ report, error, refreshing, updatedAt, refresh, location, intervalMs, locked = false, clusterOnly = false, children }: ShellProps) {
   const now = useNow();
+  const mode = useViewMode();
+  const { loading: meLoading } = useMe();
+  const navPath = landingPath(location.hasExplicitHash, mode) ?? location.path;
+  const navLocation = navPath === location.path ? location : { ...location, path: navPath };
   const assistant = useAssistant();
   const link = useConnection(intervalMs);
   const updated = clusterOnly ? link.checkedAt : updatedAt;
@@ -71,11 +78,12 @@ export function Shell({ report, error, refreshing, updatedAt, refresh, location,
           <Text size="4" weight="bold" className="label">Adaetum</Text>
         </Flex>
 
-        {!locked && <SidebarNav location={location} collapsed={collapsed} />}
+        {!locked && !(meLoading && !location.hasExplicitHash) && <SidebarNav location={navLocation} collapsed={collapsed} />}
 
         <Flex direction="column" gap="3" className="sidebar-footer">
           {!locked && <ConnectionStatus connection={connection} collapsed={collapsed} refreshing={refreshing} onRefresh={refreshAll} />}
           {!locked && <AssistantToggle collapsed={collapsed} />}
+          {!locked && <div className="label"><ViewModeSwitcher /></div>}
           <div className="label"><ThemeSwitcher /></div>
           <SignOutButton />
           <SidebarToggle collapsed={collapsed} onToggle={toggleSidebar} />

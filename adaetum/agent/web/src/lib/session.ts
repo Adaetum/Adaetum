@@ -1,6 +1,7 @@
 import { trackBusy } from "./busy";
 import { useCallback, useEffect, useState } from "react";
 import { authedFetch, tokenStore, useToken } from "./auth";
+import type { ViewMode } from "./viewMode";
 
 // Signing in with an account. The accounts live in the auth service (auth/), reached
 // through the agent; these calls go to the agent's own address, so they work on any host
@@ -78,20 +79,22 @@ async function signOutAccount(): Promise<void> {
   }
 }
 
-interface Me {
+export interface Me {
   id?: string;
   email?: string;
   name?: string;
   // owner, admin or member. The access token counts as an owner.
   role: string;
   viaToken?: boolean;
+  viewMode?: ViewMode | null;
 }
 
 // useMe says who the agent thinks you are, or null when it has no accounts (then there is
 // no one to name). `refresh` re-reads it after signing in or out.
-export function useMe(): { me: Me | null; refresh: () => void } {
+export function useMe(): { me: Me | null; loading: boolean; refresh: () => void } {
   const token = useToken();
   const [me, setMe] = useState<Me | null>(null);
+  const [loading, setLoading] = useState(true);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let current = true;
@@ -99,20 +102,20 @@ export function useMe(): { me: Me | null; refresh: () => void } {
       try {
         const response = await authedFetch("/api/v1/me");
         if (!response.ok || !(response.headers.get("content-type") ?? "").includes("json")) {
-          if (current) setMe(null);
+          if (current) { setMe(null); setLoading(false); }
           return;
         }
         const body = (await response.json()) as Me;
-        if (current) setMe(body.role ? body : null);
+        if (current) { setMe(body.role ? body : null); setLoading(false); }
       } catch {
-        if (current) setMe(null);
+        if (current) { setMe(null); setLoading(false); }
       }
     })();
     return () => {
       current = false;
     };
   }, [token, tick]);
-  return { me, refresh: useCallback(() => setTick((n) => n + 1), []) };
+  return { me, loading, refresh: useCallback(() => { setLoading(true); setTick((n) => n + 1); }, []) };
 }
 
 // signOut ends whichever way you are signed in, then reloads so nothing from the old

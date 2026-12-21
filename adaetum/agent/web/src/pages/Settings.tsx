@@ -3,7 +3,7 @@ import { Info } from "lucide-react";
 import { AppLocation, hrefFor } from "../app/routes";
 import { PageHeader } from "../components/PageHeader";
 import { SettingsSection } from "../components/settingsSection";
-import { AssistantMode, setAdvancedUser, setAssistantMode, setShowAbout, useAdvancedUser, useAssistantMode, useShowAbout } from "../lib/preferences";
+import { AssistantMode, clearViewModeSaveFailed, setAssistantMode, setShowAbout, setViewMode, useAssistantMode, useShowAbout, useViewMode, useViewModeSaveFailed } from "../lib/preferences";
 import { AiModel } from "./AiModel";
 import { Embedding } from "./Embedding";
 import { Memory } from "./Memory";
@@ -56,24 +56,25 @@ export function Settings({ location }: { location: AppLocation }) {
 }
 
 function General() {
-  const advanced = useAdvancedUser();
+  const viewMode = useViewMode();
   const mode = useAssistantMode();
   const showAbout = useShowAbout();
+  const viewSaveFailed = useViewModeSaveFailed("settings");
   return (
     <Flex direction="column" gap="4" style={{ maxWidth: 640 }}>
       <Card size="3">
         <Flex justify="between" align="start" gap="4">
           <Flex direction="column" gap="1">
-            <Text size="3" weight="medium" as="label" htmlFor="advanced-user">Advanced user mode</Text>
-            <Text size="2" color="gray">
-              Keeps the full detail open on every page instead of tucked away under an Advanced line: the tables of volumes,
-              services, deployments and copies. Nothing is hidden from anyone either way. This only decides whether it is
-              open when you arrive.
-            </Text>
+            <Text size="3" weight="medium" id="view-mode-label">View</Text>
+            <Text size="2" color="gray">Basic keeps the menu simple. Advanced shows every page and section.</Text>
           </Flex>
-          <Switch id="advanced-user" checked={advanced} onCheckedChange={setAdvancedUser} aria-label="Advanced user mode" />
+          <SegmentedControl.Root value={viewMode} onValueChange={(next) => setViewMode(next as "basic" | "advanced", "settings")} aria-labelledby="view-mode-label">
+            <SegmentedControl.Item value="basic">Basic</SegmentedControl.Item>
+            <SegmentedControl.Item value="advanced">Advanced</SegmentedControl.Item>
+          </SegmentedControl.Root>
         </Flex>
       </Card>
+      {viewSaveFailed && <Text size="2" color="gray" role="status" aria-live="polite">Could not save this to your account. It is kept in this browser. <button type="button" onClick={clearViewModeSaveFailed}>Dismiss</button></Text>}
       <Card size="3">
         <Flex justify="between" align="start" gap="4">
           <Flex direction="column" gap="1">
@@ -104,7 +105,7 @@ function General() {
       </Card>
       <Callout.Root color="gray" size="1">
         <Callout.Icon><Info size={14} /></Callout.Icon>
-        <Callout.Text>These are remembered in this browser only. It changes how the dashboard looks, not what the agent does.</Callout.Text>
+        <Callout.Text>Your view choice follows your account when available; other display settings stay in this browser. These settings change how the dashboard looks, not what the agent does.</Callout.Text>
       </Callout.Root>
     </Flex>
   );
