@@ -33,9 +33,13 @@ of this file up to date so nothing is forgotten.
     Copy a message, a one-line backup summary (recent copies exist, restore untested), links to open each app,
     and a link to the full Overview. It uses only data that exists today.
   - **Default:** members start in Basic, admins and owners in Advanced; the choice is remembered.
-  - **Saved on the person's account** so it follows them across devices. Shared-token sessions have no account,
-    so they keep the choice in the browser. Until the account field exists, the browser holds it for everyone,
-    behind one hook so only the storage changes later.
+  - **Saved on the person's account** so it follows them across devices, as a nullable `viewMode` field on the
+    account row (so it replicates to host replicas with the account). Shared-token sessions have no account, so
+    they keep the choice in the browser, and so does any server that cannot save it. A look-only member may change
+    only their own choice, through one narrow route (`PUT /api/v1/me/preferences`); the member block elsewhere is
+    unchanged. The account storage and the UI ship together.
+  - **Upgrade order (the snapshot schema is bumped):** a new replica accepts an old primary's snapshot, but an old
+    replica rejects a new one. Upgrade the host agents and their sign-in service first, then the cluster.
   - **Replaces the "Advanced user mode" toggle** in Settings. A saved "on" becomes Advanced; "off" gets the role
     default.
 - **Copy a message** is generic ("Hi, something needs attention"), with no names and no new setting.
