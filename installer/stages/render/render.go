@@ -129,7 +129,7 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env, ui engine.UI) error {
 		{"secret", "cloudflare_token"}, {"secret", "github_token"},
 		{"secret", "tailscale_oauth_client_id"}, {"secret", "tailscale_oauth_client_secret"},
 		{"secret", "tailscale_operator_oauth_client_id"}, {"secret", "tailscale_operator_oauth_client_secret"},
-		{"value", "ks_base_url"}, {"value", "tailscale_domain"}, {"value", "iso_path"},
+		{"value", "ks_base_url"}, {"value", "tailscale_domain"},
 	} {
 		var have string
 		if need.kind == "secret" {
@@ -229,10 +229,6 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env, ui engine.UI) error {
 		return err
 	}
 
-	iso := env.Value("iso_path")
-	if rel, err := filepath.Rel(s.Root, iso); err == nil && !strings.HasPrefix(rel, "..") {
-		iso = rel
-	}
 	githubEnv := os.Getenv("GITHUB_ENVIRONMENT")
 	if githubEnv == "" {
 		githubEnv = "Prod"
@@ -243,7 +239,7 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env, ui engine.UI) error {
 	}
 	say("Rendering environment values and syncing the required secrets to GitHub...")
 	if err := r.do(ctx, "Environment rendering", []string{
-		"ADAETUM_LOCAL_ISO_PATH=" + iso, "WRITE_VM_ENV=0", "NON_INTERACTIVE=1", "OPINIONATED_GITHUB_TOKEN_MODE=1",
+		"WRITE_VM_ENV=0", "NON_INTERACTIVE=1", "OPINIONATED_GITHUB_TOKEN_MODE=1",
 		"REQUIRE_CLOUDFLARE_BOOTSTRAP=1", "REQUIRE_TAILSCALE_BOOTSTRAP=1", "TAILSCALE_BOOTSTRAP_VALIDATED=1",
 		"GITHUB_SYNC=1", "GITHUB_SYNC_REQUIRED=1", "GITHUB_ENVIRONMENT=" + githubEnv, "ADAETUM_IGNORE_EXISTING_ENV=" + ignore,
 	}, "bash", "./tasks/scripts/generate-env-files.sh", ".env", tmpPath); err != nil {

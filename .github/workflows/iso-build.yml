@@ -7,6 +7,10 @@ on:
         description: "Optional kickstart template file name (leave empty to build all enabled kickstarts from ks-src manifests)"
         type: string
         default: ""
+      arches:
+        description: "Comma-separated architectures to build: x86_64, aarch64"
+        type: string
+        default: "x86_64,aarch64"
   pull_request:
     types: [closed]
     branches: [main]
@@ -58,13 +62,14 @@ jobs:
           fi
 
           variants_json="$(python3 -c 'import json; variants=[{"name":"embedded-selector","embed_repo":"1","breakglass":"0","role":"server"}]; print(json.dumps(variants))')"
-          arches_json="$(python3 -c 'import json; print(json.dumps([{"arch":"aarch64"},{"arch":"x86_64"}]))')"
+          arches_json="$(python3 -c 'import json,os; allowed={"x86_64","aarch64"}; picked=[a.strip() for a in os.environ["INPUT_ARCHES"].split(",") if a.strip()] or ["x86_64","aarch64"]; bad=[a for a in picked if a not in allowed]; assert not bad, "unsupported architecture: %s" % bad; print(json.dumps([{"arch":a} for a in dict.fromkeys(picked)]))')"
 
           echo "templates=${templates_json}" >> "$GITHUB_OUTPUT"
           echo "variants=${variants_json}" >> "$GITHUB_OUTPUT"
           echo "arches=${arches_json}" >> "$GITHUB_OUTPUT"
         env:
           INPUT_KS: ${{ inputs.ks_template_file_name }}
+          INPUT_ARCHES: ${{ inputs.arches }}
 
   build-iso:
     if: vars.ADAETUM_DISABLE_ACTIONS != 'true' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true)
@@ -254,30 +259,40 @@ jobs:
           echo "R2_ENDPOINT=${endpoint}" >> "$GITHUB_ENV"
           echo "R2_BUCKET=${bucket}" >> "$GITHUB_ENV"
           mkdir -p .cache/iso-cache
-          if [ -f "${ISO_PATH}" ]; then
-            echo "Using cached golden ISO at ${ISO_PATH}"
+          # The Rocky source image is verified against Rocky's published SHA-256
+          # every time. An R2 or cached copy is reused only when it matches; a size
+          # check alone would accept a truncated or substituted object.
+          iso_arch="${{ matrix.arch.arch }}"
+          mirror="https://download.rockylinux.org/pub/rocky/10/isos/${iso_arch}"
+          curl --fail --location --retry 3 --retry-all-errors --silent --show-error \
+            --output ".cache/iso-cache/${ISO_NAME}.CHECKSUM" "${mirror}/${ISO_NAME}.CHECKSUM"
+          want_sha="$(sed -nE "s/^SHA256 \(${ISO_NAME//./\\.}\) = ([0-9a-f]{64})\$/\1/p" ".cache/iso-cache/${ISO_NAME}.CHECKSUM" | head -n1)"
+          if [ -z "${want_sha}" ]; then
+            echo "Rocky published no SHA-256 for ${ISO_NAME} at ${mirror}; the release may have moved." >&2
+            exit 1
+          fi
+          verified() { [ -f "${ISO_PATH}" ] && [ "$(sha256sum "${ISO_PATH}" | cut -d' ' -f1)" = "${want_sha}" ]; }
+          if verified; then
+            echo "Using cached source ISO ${ISO_PATH} (checksum verified)"
           else
-            set +e
-            cp_output="$(aws s3 cp \
-              "s3://${bucket}/${R2_GOLDEN_ISO_KEY}" \
-              "${ISO_PATH}" \
-              --endpoint-url "${endpoint}" 2>&1)"
-            cp_rc=$?
-            set -e
-            if [ "${cp_rc}" -ne 0 ]; then
-              echo "${cp_output}"
-              if printf '%s' "${cp_output}" | grep -Eqi 'NoSuchKey|404|Not Found|not exist'; then
-                echo "Warning: golden ISO object missing: s3://${bucket}/${R2_GOLDEN_ISO_KEY}"
-                echo "ISO_MISSING=1" >> "$GITHUB_ENV"
-              else
-                echo "Failed to download golden ISO for reasons other than missing object."
-                exit "${cp_rc}"
+            rm -f "${ISO_PATH}"
+            if aws s3 cp "s3://${bucket}/${R2_GOLDEN_ISO_KEY}" "${ISO_PATH}" --endpoint-url "${endpoint}" >/dev/null 2>&1 && verified; then
+              echo "Using source ISO from R2 (checksum verified)"
+            else
+              rm -f "${ISO_PATH}"
+              echo "Source ISO is not in R2 or does not verify; downloading from Rocky."
+              curl --fail --location --retry 3 --retry-all-errors --silent --show-error \
+                --output "${ISO_PATH}" "${mirror}/${ISO_NAME}"
+              if ! verified; then
+                rm -f "${ISO_PATH}"
+                echo "Downloaded ${ISO_NAME} does not match Rocky's published SHA-256." >&2
+                exit 1
               fi
+              aws s3 cp "${ISO_PATH}" "s3://${bucket}/${R2_GOLDEN_ISO_KEY}" --endpoint-url "${endpoint}"
             fi
           fi
 
       - name: Build ISO variant
-        if: env.ISO_MISSING != '1'
         run: |
           set -u
           mkdir -p dist/iso-out dist/ks-out .cache/ks-env
@@ -360,7 +375,12 @@ jobs:
             "s3://${R2_BUCKET}/${os_prefix}/${ISO_NAME%.iso}-${variant_name}.iso" \
             --endpoint-url "${R2_ENDPOINT}"
 
-      - name: Skip matrix leg when golden ISO is unavailable
-        if: env.ISO_MISSING == '1'
-        run: |
-          echo "Skipping build for ${R2_GOLDEN_ISO_KEY}; source golden ISO is unavailable."
+          # Setup proves this run produced the ISO by reading this marker, so an
+          # old object or a skipped architecture can never pass for a fresh build.
+          printf '{"key":"%s","size":%s,"sha256":"%s"}\n' \
+            "${os_prefix}/${ISO_NAME%.iso}-${variant_name}.iso" \
+            "$(stat -c %s "${iso_out}")" "$(sha256sum "${iso_out}" | cut -d' ' -f1)" \
+            > "dist/build-marker.json"
+          aws s3 cp dist/build-marker.json \
+            "s3://${R2_BUCKET}/builds/${GITHUB_RUN_ID}/${{ matrix.arch.arch }}.json" \
+            --endpoint-url "${R2_ENDPOINT}"

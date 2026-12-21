@@ -18,14 +18,15 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Adaetum/Adaetum/installer/diagnostics"
@@ -33,6 +34,7 @@ import (
 	"github.com/Adaetum/Adaetum/installer/envfile"
 	"github.com/Adaetum/Adaetum/installer/github"
 	"github.com/Adaetum/Adaetum/installer/githubapi"
+	"github.com/Adaetum/Adaetum/installer/stages/media"
 	"github.com/Adaetum/Adaetum/installer/sys"
 )
 
@@ -183,9 +185,9 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env, ui engine.UI) error {
 	if token == "" {
 		return errors.New("the GitHub credential is missing; run setup from the start")
 	}
-	iso := env.Value("iso_path")
-	if iso == "" {
-		return errors.New("the source installer ISO is unknown; run setup from the start")
+	arches := media.Targets(env.Value("media_arch"))
+	if env.Value("media_arch") == "" {
+		return errors.New("the installer architecture is unknown; run setup from the start")
 	}
 	envPath := filepath.Join(s.Root, ".env")
 	values := envfile.Read(envPath)
@@ -224,14 +226,7 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env, ui engine.UI) error {
 		return err
 	}
 
-	// 1. Installer media. A failed upload is a warning: the workflows and a rerun can
-	// still publish it.
-	say("Uploading installer images to R2...")
-	if err := r.goldenISOs(ctx); err != nil {
-		say("Warning: installer upload failed; continuing. " + err.Error())
-	}
-
-	// 2. Repository credentials must work before anything is published.
+	// 1. Repository credentials must work before anything is published.
 	if err := r.validateSourceAuth(ctx); err != nil {
 		return err
 	}
@@ -239,7 +234,7 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env, ui engine.UI) error {
 		return err
 	}
 
-	// 3. The break-glass bundle.
+	// 2. The break-glass bundle.
 	bundleUploaded := false
 	say("Building and publishing the break-glass bundle...")
 	if err := r.task(ctx, nil, "bundle:publish:external"); err != nil {
@@ -254,7 +249,7 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env, ui engine.UI) error {
 		}
 	}
 
-	// 4. Secrets.
+	// 3. Secrets.
 	say("Syncing secrets to GitHub...")
 	fresh := envfile.Read(envPath)
 	if summary, err := syncSecrets(ctx, gh, repo, ghEnv, fresh); err != nil {
@@ -264,11 +259,28 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env, ui engine.UI) error {
 		say(summary)
 	}
 
+	// 4. Start the installer build. It needs only the synced secrets, not the Worker,
+	// so it runs on GitHub while the Worker deploys. The runner fetches and verifies
+	// Rocky's image and publishes the finished ISO to R2; nothing is built here.
+	var errs []string
+	var runs []dispatched
+	r.warnIfUncommitted(ctx, "iso-build.yml")
+	isoInputs := map[string]string{"arches": strings.Join(arches, ",")}
+	if name := env.Value("ks_template_file_name"); name != "" {
+		isoInputs["ks_template_file_name"] = name
+	}
+	isoRun := dispatched{file: "iso-build.yml"}
+	if id, err := s.dispatch(ctx, gh, repo, branch, "iso-build.yml", isoInputs, say); err != nil {
+		errs = append(errs, "iso-build.yml: "+err.Error())
+	} else {
+		isoRun.id = id
+		runs = append(runs, isoRun)
+		say(fmt.Sprintf("iso-build.yml triggered (run %d) for %s.", id, strings.Join(arches, ", ")))
+	}
+
 	// 5. Deploy the Worker before publishing runtime files through its custom
 	// domain. A parallel ks-publish run can otherwise reach the new URL before
 	// the Worker workflow has attached the DNS record.
-	var errs []string
-	var runs []dispatched
 	r.warnIfUncommitted(ctx, "ks-worker.yml")
 	workerID, workerDispatchErr := s.dispatch(ctx, gh, repo, branch, "ks-worker.yml", map[string]string{}, say)
 	if workerDispatchErr != nil {
@@ -289,43 +301,23 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env, ui engine.UI) error {
 		}
 	}
 
-	// Keep local media creation concurrent with the remaining remote workflows.
-	var wg sync.WaitGroup
-	var isoErr error
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		rel := iso
-		if p, err := filepath.Rel(s.Root, iso); err == nil && !strings.HasPrefix(p, "..") {
-			rel = p
-		}
-		say("Building the local installer ISO...")
-		isoErr = r.task(ctx, []string{"ISO_PATH=" + rel}, "build-iso")
-	}()
-
-	for _, wf := range []struct{ file, input string }{
-		{"ks-publish.yml", ""}, {"iso-build.yml", env.Value("ks_template_file_name")},
-	} {
-		r.warnIfUncommitted(ctx, wf.file)
-		inputs := map[string]string{}
-		if wf.input != "" {
-			inputs["ks_template_file_name"] = wf.input
-		}
-		id, err := s.dispatch(ctx, gh, repo, branch, wf.file, inputs, say)
-		if err != nil {
-			errs = append(errs, wf.file+": "+err.Error())
-			continue
-		}
-		runs = append(runs, dispatched{wf.file, id})
-		say(fmt.Sprintf("%s triggered (run %d).", wf.file, id))
+	r.warnIfUncommitted(ctx, "ks-publish.yml")
+	if id, err := s.dispatch(ctx, gh, repo, branch, "ks-publish.yml", map[string]string{}, say); err != nil {
+		errs = append(errs, "ks-publish.yml: "+err.Error())
+	} else {
+		runs = append(runs, dispatched{"ks-publish.yml", id})
+		say(fmt.Sprintf("ks-publish.yml triggered (run %d).", id))
 	}
 
+	isoOK := true
 	for _, d := range runs {
 		if err := s.wait(ctx, gh, repo, d, say); err != nil {
 			errs = append(errs, err.Error())
+			if d.file == "iso-build.yml" {
+				isoOK = false
+			}
 		}
 	}
-	wg.Wait()
 
 	// A workflow conclusion only says that deployment reported success. Exercise
 	// the exact authenticated Worker-to-R2 log path before handing the ISO to the
@@ -336,10 +328,15 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env, ui engine.UI) error {
 	} else {
 		say("Worker/R2 log delivery verified.")
 	}
-	if isoErr != nil {
-		say("Warning: the local ISO build failed: " + isoErr.Error())
-	} else {
-		say("Local ISO build completed.")
+	// A successful workflow is not proof of an ISO: a leg that skipped or an old
+	// object would look the same. Only this run's marker, matched to the object in
+	// R2, counts.
+	if isoOK && isoRun.id != 0 {
+		if err := r.verifyISOs(ctx, env, isoRun.id, arches); err != nil {
+			errs = append(errs, "installer ISO: "+err.Error())
+		} else {
+			say("Installer ISO built by GitHub Actions and verified in R2.")
+		}
 	}
 
 	// The recovery copy is intentionally readable by the bucket owner. Keep it
@@ -385,72 +382,33 @@ func currentBranch(ctx context.Context, s *Step) string {
 
 // ---- installer media ---------------------------------------------------------------
 
-func (r *run) goldenISOs(ctx context.Context) error {
+// verifyISOs proves each requested architecture was built by this workflow run: the
+// run writes builds/<run id>/<arch>.json naming the ISO key, size and checksum, and
+// the object at that key must still match. The result is kept for the final stage.
+func (r *run) verifyISOs(ctx context.Context, env *engine.Env, runID int64, arches []string) error {
 	v := r.values
-	for _, k := range []string{"R2_ENDPOINT", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"} {
-		if v[k] == "" {
-			return fmt.Errorf("missing %s in .env", k)
-		}
-	}
-	// The kickstart templates declare where each image belongs in the bucket, so they
-	// are compiled first.
-	if err := r.compileKickstarts(ctx); err != nil {
-		return err
-	}
-	isos := rootISOs(r.s.Root)
-	if len(isos) == 0 {
-		return errors.New("no *.iso files found in the checkout")
-	}
 	bucket := r2{run: r.s.Run, dir: r.s.Root, endpoint: v["R2_ENDPOINT"], bucket: v["R2_BUCKET"], key: v["R2_ACCESS_KEY_ID"], secret: v["R2_SECRET_ACCESS_KEY"]}
-	golden := goldenKeys(r.s.Root)
-	uploaded, skipped, failed := 0, 0, 0
-	for _, path := range isos {
-		file := filepath.Base(path)
-		var keys []string
-		for _, k := range golden {
-			if filepath.Base(k) == file {
-				keys = append(keys, k)
-			}
+	for _, arch := range arches {
+		marker, err := bucket.cat(ctx, fmt.Sprintf("builds/%d/%s.json", runID, arch))
+		if err != nil {
+			return fmt.Errorf("%s: this run did not publish an installer (%w)", arch, err)
 		}
-		if len(keys) == 0 {
-			keys = []string{defaultKey(file)}
+		var m struct {
+			Key    string `json:"key"`
+			Size   int64  `json:"size"`
+			SHA256 string `json:"sha256"`
 		}
-		for _, key := range keys {
-			result, err := bucket.upload(ctx, path, key)
-			switch {
-			case err != nil:
-				failed++
-				r.say("Could not upload " + file + ": " + err.Error())
-			case result == "skipped":
-				skipped++
-			default:
-				uploaded++
-			}
+		if json.Unmarshal([]byte(marker), &m) != nil || m.Key == "" || m.Size <= 0 {
+			return fmt.Errorf("%s: the build marker is unreadable", arch)
 		}
-	}
-	r.say(fmt.Sprintf("Installer media: %d uploaded, %d already in R2, %d failed.", uploaded, skipped, failed))
-	if failed > 0 {
-		return fmt.Errorf("%d upload(s) failed", failed)
+		if size, ok := bucket.remoteSize(ctx, m.Key); !ok || size != m.Size {
+			return fmt.Errorf("%s: %s is missing from R2 or does not match this run's build", arch, m.Key)
+		}
+		env.SetValue("installer_key_"+arch, m.Key)
+		env.SetValue("installer_size_"+arch, strconv.FormatInt(m.Size, 10))
+		env.SetValue("installer_sha256_"+arch, m.SHA256)
 	}
 	return nil
-}
-
-func (r *run) compileKickstarts(ctx context.Context) error {
-	if res, err := r.s.Run.Run(ctx, r.s.Root, "uv", "--version"); err == nil && res.OK() {
-		res, err := r.logged(ctx, nil, "uv", "run", "--with", "jinja2", "python", "./tasks/scripts/compile-kickstarts.py", "--sync", "--self-test")
-		if err != nil || !res.OK() {
-			return fmt.Errorf("kickstart compilation failed. Details: %s", r.log)
-		}
-		return nil
-	}
-	if res, err := r.s.Run.Run(ctx, r.s.Root, python(), "-c", "import jinja2"); err == nil && res.OK() {
-		res, err := r.logged(ctx, nil, python(), "./tasks/scripts/compile-kickstarts.py", "--sync", "--self-test")
-		if err != nil || !res.OK() {
-			return fmt.Errorf("kickstart compilation failed. Details: %s", r.log)
-		}
-		return nil
-	}
-	return errors.New("kickstart compilation requires uv or the Python jinja2 package")
 }
 
 // ---- repository credentials ------------------------------------------------------------

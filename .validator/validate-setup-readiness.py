@@ -12,7 +12,6 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PROFILE_PATH = REPO_ROOT / "platform.yaml"
 PROFILE_VALIDATOR = REPO_ROOT / "tasks" / "scripts" / "validate-platform-profile.py"
-ROCKY_INSTALLER_ISO = re.compile(r"^Rocky-10(?:\.\d+)?-(?:x86_64|aarch64)-(?:minimal|dvd1|dvd)\.iso$")
 
 
 def load_profile_validator():
@@ -75,8 +74,6 @@ def main() -> int:
         except (OSError, RuntimeError, ValueError) as exc:
             blockers.append(f"cannot validate platform.yaml: {exc}")
 
-    if not any(ROCKY_INSTALLER_ISO.match(path.name) for path in REPO_ROOT.glob("*.iso")):
-        blockers.append("no supported Rocky Linux 10 Minimal or DVD installer ISO is present in the repository root")
     if not has_command("uv"):
         notes.append("uv is absent; task initialize can install it automatically")
     if not has_command("go"):

@@ -2,45 +2,64 @@ package finalize
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Adaetum/Adaetum/installer/engine"
+	"github.com/Adaetum/Adaetum/installer/envfile"
+	"github.com/Adaetum/Adaetum/installer/sys"
 )
 
-const iso = "Rocky-10.2-x86_64-minimal.iso"
+const key = "rocky10/Rocky-10.2-x86_64-minimal-embedded-selector-rocky10.iso"
 
-func setup(t *testing.T) (*Step, *engine.Env, string) {
-	root := t.TempDir()
-	os.MkdirAll(filepath.Join(root, "dist"), 0o755)
-	for _, f := range []string{"platform.yaml", ".env"} {
-		os.WriteFile(filepath.Join(root, f), []byte("x"), 0o644)
-	}
-	out := filepath.Join(root, "dist", "Rocky-10.2-x86_64-minimal-ks.iso")
-	os.WriteFile(out, []byte("installer-bytes"), 0o644)
-	old := time.Now().Add(-time.Hour)
-	os.Chtimes(filepath.Join(root, "platform.yaml"), old, old)
-	os.Chtimes(filepath.Join(root, ".env"), old, old)
+var payload = []byte("installer-bytes")
 
-	s := &Step{Root: root, DownloadDir: filepath.Join(t.TempDir(), "Downloads")}
-	env := &engine.Env{}
-	env.SetValue("iso_path", filepath.Join(root, iso))
-	return s, env, out
+// remote stands in for rclone: copyto writes the "downloaded" bytes to its target.
+type remote struct {
+	sys.Fake
+	body []byte
 }
 
-func TestFinalizeOffersACopyAndSavesIt(t *testing.T) {
-	s, env, out := setup(t)
+func (r *remote) RunEnv(ctx context.Context, dir string, env []string, stdin, name string, args ...string) (sys.Result, error) {
+	res, err := r.Fake.RunEnv(ctx, dir, env, stdin, name, args...)
+	if name == "rclone" && len(args) == 3 && args[0] == "copyto" {
+		os.WriteFile(args[2], r.body, 0o644)
+	}
+	return res, err
+}
+
+func setup(t *testing.T, body []byte) (*Step, *engine.Env, *remote) {
+	root := t.TempDir()
+	envfile.Write(filepath.Join(root, ".env"), [][2]string{
+		{"R2_ENDPOINT", "https://acct.r2.cloudflarestorage.com"}, {"R2_BUCKET", "iso"},
+		{"R2_ACCESS_KEY_ID", "id"}, {"R2_SECRET_ACCESS_KEY", "secret"},
+	})
+	r := &remote{body: body}
+	r.Rules = []sys.Rule{{Prefix: "rclone copyto", Result: sys.Result{}}}
+	s := &Step{Root: root, Run: r, DownloadDir: filepath.Join(t.TempDir(), "Downloads")}
+	sum := sha256.Sum256(payload)
+	env := &engine.Env{}
+	env.SetValue("media_arch", "x86_64")
+	env.SetValue("installer_key_x86_64", key)
+	env.SetValue("installer_size_x86_64", "15")
+	env.SetValue("installer_sha256_x86_64", hex.EncodeToString(sum[:]))
+	return s, env, r
+}
+
+func TestFinalizeDownloadsTheVerifiedISOWhenAsked(t *testing.T) {
+	s, env, _ := setup(t, payload)
 	if err := s.Apply(context.Background(), env, engine.Headless{}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := os.ReadFile(filepath.Join(s.DownloadDir, filepath.Base(out)))
-	if err != nil || string(got) != "installer-bytes" {
+	dest := filepath.Join(s.DownloadDir, filepath.Base(key))
+	if got, err := os.ReadFile(dest); err != nil || string(got) != string(payload) {
 		t.Fatalf("%v %q", err, got)
 	}
-	if env.Value("installer_iso") != out {
+	if env.Value("installer_iso") != dest {
 		t.Fatalf("installer_iso = %q", env.Value("installer_iso"))
 	}
 	entries, _ := os.ReadDir(s.DownloadDir)
@@ -51,74 +70,34 @@ func TestFinalizeOffersACopyAndSavesIt(t *testing.T) {
 	}
 }
 
-func TestDecliningTheCopyLeavesDownloadsAlone(t *testing.T) {
-	s, env, _ := setup(t)
+func TestDecliningTheCopyDownloadsNothing(t *testing.T) {
+	s, env, r := setup(t, payload)
 	if err := s.Apply(context.Background(), env, engine.Headless{Answers: map[string]string{"download-installer": "no"}}); err != nil {
 		t.Fatal(err)
+	}
+	if r.Ran("rclone") {
+		t.Fatal("the installer was downloaded after the operator declined")
 	}
 	if _, err := os.Stat(s.DownloadDir); err == nil {
 		t.Fatal("the downloads folder was created after the operator declined")
 	}
 }
 
-func TestAStaleInstallerIsRefused(t *testing.T) {
-	s, env, out := setup(t)
-	past := time.Now().Add(-48 * time.Hour)
-	os.Chtimes(out, past, past)
+func TestADownloadThatDoesNotMatchTheBuildIsRejected(t *testing.T) {
+	s, env, _ := setup(t, []byte("tampered-bytes!"))
 	err := s.Apply(context.Background(), env, engine.Headless{})
-	if err == nil || !strings.Contains(err.Error(), "stale") {
+	if err == nil || !strings.Contains(err.Error(), "does not match") {
 		t.Fatalf("err = %v", err)
 	}
+	if _, statErr := os.Stat(filepath.Join(s.DownloadDir, filepath.Base(key))); statErr == nil {
+		t.Fatal("a mismatched installer was left in Downloads")
+	}
 }
 
-func TestAMissingInstallerIsRefused(t *testing.T) {
-	s, env, out := setup(t)
-	os.Remove(out)
+func TestNoRecordedInstallerStopsTheStage(t *testing.T) {
+	s, env, _ := setup(t, payload)
+	env.SetValue("installer_key_x86_64", "")
 	if err := s.Apply(context.Background(), env, engine.Headless{}); err == nil {
-		t.Fatal("expected an error for a missing ISO")
-	}
-}
-
-func TestAnOlderCopyInDownloadsIsReplaced(t *testing.T) {
-	s, env, out := setup(t)
-	os.MkdirAll(s.DownloadDir, 0o755)
-	dest := filepath.Join(s.DownloadDir, filepath.Base(out))
-	os.WriteFile(dest, []byte("obsolete installer"), 0o644)
-	if err := s.Apply(context.Background(), env, engine.Headless{}); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := os.ReadFile(dest); string(got) != "installer-bytes" {
-		t.Fatalf("the stale copy was kept: %q", got)
-	}
-}
-
-func TestAnIdenticalCopyIsLeftAlone(t *testing.T) {
-	s, env, out := setup(t)
-	os.MkdirAll(s.DownloadDir, 0o755)
-	dest := filepath.Join(s.DownloadDir, filepath.Base(out))
-	os.WriteFile(dest, []byte("installer-bytes"), 0o644)
-	before, _ := os.Stat(dest)
-	time.Sleep(10 * time.Millisecond)
-	if err := s.Apply(context.Background(), env, engine.Headless{}); err != nil {
-		t.Fatal(err)
-	}
-	after, _ := os.Stat(dest)
-	if !after.ModTime().Equal(before.ModTime()) {
-		t.Fatal("an identical copy was rewritten")
-	}
-}
-
-func TestRetainsISOOutsideTemporaryCheckout(t *testing.T) {
-	s, env, _ := setup(t)
-	s.OutputRoot = t.TempDir()
-	if err := s.Apply(context.Background(), env, engine.Headless{}); err != nil {
-		t.Fatal(err)
-	}
-	retained := filepath.Join(s.OutputRoot, "dist", strings.TrimSuffix(iso, ".iso")+"-ks.iso")
-	if data, err := os.ReadFile(retained); err != nil || string(data) != "installer-bytes" {
-		t.Fatalf("retained ISO %q: %v", data, err)
-	}
-	if env.Value("installer_iso") != retained {
-		t.Fatalf("result points to %s", env.Value("installer_iso"))
+		t.Fatal("expected an error with no verified installer")
 	}
 }

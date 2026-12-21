@@ -3,13 +3,15 @@ package artifacts
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
-	"sort"
-	"strings"
 
+	"github.com/Adaetum/Adaetum/installer/envfile"
 	"github.com/Adaetum/Adaetum/installer/sys"
 )
 
@@ -65,65 +67,49 @@ func (r r2) remoteSize(ctx context.Context, key string) (int64, bool) {
 	return *items[0].Size, true
 }
 
-// upload copies a file unless the bucket already holds one of the same size,
-// which is how a rerun avoids re-sending a multi-gigabyte installer.
-func (r r2) upload(ctx context.Context, local, key string) (string, error) {
-	info, err := os.Stat(local)
-	if err != nil {
-		return "", err
-	}
-	if size, ok := r.remoteSize(ctx, key); ok && size == info.Size() {
-		return "skipped", nil
-	}
-	res, err := r.run.RunEnv(ctx, r.dir, r.env(), "", "rclone", "copyto", local, r.remote(key))
+// cat reads a small object, such as a build marker.
+func (r r2) cat(ctx context.Context, key string) (string, error) {
+	res, err := r.run.RunEnv(ctx, r.dir, r.env(), "", "rclone", "cat", r.remote(key))
 	if err != nil {
 		return "", err
 	}
 	if !res.OK() {
-		return "", fmt.Errorf("upload of %s failed: %s", filepath.Base(local), strings.TrimSpace(res.Stderr))
+		return "", fmt.Errorf("%s is not in R2", key)
 	}
-	return "uploaded", nil
+	return res.Stdout, nil
 }
 
-// defaultKey is where an installer with no rendered GOLDEN_ISO_KEY is stored.
-func defaultKey(file string) string {
-	switch {
-	case strings.HasPrefix(file, "Rocky-10") && strings.HasSuffix(file, ".iso"):
-		return "rocky10/" + file
-	case strings.HasPrefix(file, "Rocky-9") && strings.HasSuffix(file, ".iso"):
-		return "rocky9/" + file
-	case (strings.HasPrefix(file, "ubuntu-24.04") || strings.HasPrefix(file, "Ubuntu-24.04")) && strings.HasSuffix(file, ".iso"):
-		return "ubuntu2404/" + file
-	}
-	return file
-}
-
-// goldenKeys reads the "# GOLDEN_ISO_KEY=" lines the kickstart templates declare:
-// where each installer image belongs in the bucket.
-func goldenKeys(root string) []string {
-	files, _ := filepath.Glob(filepath.Join(root, "dist", "ks-templates", "*.ks"))
-	seen := map[string]bool{}
-	for _, f := range files {
-		data, err := os.ReadFile(f)
-		if err != nil {
-			continue
-		}
-		for _, line := range strings.Split(string(data), "\n") {
-			if v, ok := strings.CutPrefix(strings.TrimRight(line, "\r"), "# GOLDEN_ISO_KEY="); ok && strings.TrimSpace(v) != "" {
-				seen[strings.TrimSpace(v)] = true
-			}
+// DownloadISO copies a verified installer from the operator's bucket to dest. It
+// goes through a partial file and is renamed only after the size and SHA-256 that
+// the build run recorded both match, so an interrupted or wrong download never
+// appears under the real name. Credentials come from the rendered .env in root.
+func DownloadISO(ctx context.Context, run sys.Runner, root, key string, size int64, sum, dest string) error {
+	v := envfile.Read(filepath.Join(root, ".env"))
+	for _, k := range []string{"R2_ENDPOINT", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"} {
+		if v[k] == "" {
+			return fmt.Errorf("missing %s in .env", k)
 		}
 	}
-	keys := make([]string, 0, len(seen))
-	for k := range seen {
-		keys = append(keys, k)
+	bucket := r2{run: run, dir: root, endpoint: v["R2_ENDPOINT"], bucket: v["R2_BUCKET"], key: v["R2_ACCESS_KEY_ID"], secret: v["R2_SECRET_ACCESS_KEY"]}
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		return err
 	}
-	sort.Strings(keys)
-	return keys
-}
-
-func rootISOs(root string) []string {
-	files, _ := filepath.Glob(filepath.Join(root, "*.iso"))
-	sort.Strings(files)
-	return files
+	partial := dest + ".partial"
+	res, err := run.RunEnv(ctx, root, bucket.env(), "", "rclone", "copyto", bucket.remote(key), partial)
+	if err != nil || !res.OK() {
+		os.Remove(partial)
+		return fmt.Errorf("download of %s failed", key)
+	}
+	f, err := os.Open(partial)
+	if err != nil {
+		return err
+	}
+	h := sha256.New()
+	n, err := io.Copy(h, f)
+	f.Close()
+	if err != nil || n != size || (sum != "" && hex.EncodeToString(h.Sum(nil)) != sum) {
+		os.Remove(partial)
+		return fmt.Errorf("downloaded %s does not match the build that published it", filepath.Base(key))
+	}
+	return os.Rename(partial, dest)
 }

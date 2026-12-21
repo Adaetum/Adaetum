@@ -9,14 +9,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
 
 	"github.com/Adaetum/Adaetum/installer/engine"
 	"github.com/Adaetum/Adaetum/installer/platform"
-	"github.com/Adaetum/Adaetum/installer/stages/media"
 	"github.com/Adaetum/Adaetum/installer/sys"
 )
 
@@ -142,26 +140,11 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env, ui engine.UI) error {
 		}
 	}
 
-	iso := env.Value("iso_path")
-	if iso == "" {
-		found := media.Library{Root: s.Root}.Discover()
-		for _, i := range found {
-			if filepath.Dir(i.Path) == s.Root {
-				iso = i.Path
-				break
-			}
-		}
-	}
-	if iso == "" {
-		return errors.New("setup needs a Rocky installer ISO in the checkout; run the installer media stage first")
-	}
-
 	env.SetValue("cluster_domain", vals.ClusterDomain)
 	env.SetValue("tailscale_domain", vals.TailscaleDomain)
 	env.SetValue("cluster_tag", vals.ClusterTag)
 	env.SetValue("ks_base_url", ks)
 	env.SetValue("r2_bucket", vals.R2Bucket)
-	env.SetValue("iso_path", iso)
-	say(fmt.Sprintf("Using cluster domain %s, tailnet %s and installer %s.", vals.ClusterDomain, vals.TailscaleDomain, filepath.Base(iso)))
+	say(fmt.Sprintf("Using cluster domain %s, tailnet %s.", vals.ClusterDomain, vals.TailscaleDomain))
 	return nil
 }

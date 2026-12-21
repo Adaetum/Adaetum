@@ -38,10 +38,10 @@ checks, questions and dry run; the window (`installer/app`) and the headless com
    - **providers**: authorizes Cloudflare and Tailscale, chooses the DNS zone and tailnet,
      prepares tag ownership and creates the scoped OAuth clients
    - **profile**: writes and publishes `platform.yaml` from the two public choices
-   - **media**: finds or downloads and verifies the Rocky ISO, then runs the setup readiness check
+   - **media**: asks for the target architecture (x86_64, aarch64 or both), then runs the setup readiness check. Nothing is downloaded or built on the operator's machine
    - **validate**, **render**, **artifacts**, **finalize**: check inputs, render `.env` and the
-     GitOps files and push them, publish to R2 and GitHub and trigger the workflows, hand over
-     the installer ISO
+     GitOps files and push them, publish to R2 and GitHub, trigger the workflows (GitHub Actions fetches and verifies
+     Rocky's image and builds the installer ISO into R2), then download the ISO only if asked
 2. `task init:dryrun` shows every step and what it would do, changing nothing, with no window. Pass `-- --window` to rehearse the full guided UI; provider responses are assumed successful and no real checks or changes run.
 3. `task init:clean` is `task init` ignoring saved credentials and values.
 4. `task initialize` and `task init:silent` run the same stages with no window. Questions are

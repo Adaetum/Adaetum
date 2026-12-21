@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -21,49 +20,6 @@ import (
 const name = "Rocky-10.2-x86_64-minimal.iso"
 
 var image = []byte(strings.Repeat("rocky-installer-bytes-", 4000))
-
-type guidedDownloadUI struct{ screens []string }
-
-func (u *guidedDownloadUI) CanRetrySteps() bool { return true }
-func (u *guidedDownloadUI) Report(engine.Event) {}
-func (u *guidedDownloadUI) Ask(_ context.Context, s engine.Screen) (string, error) {
-	u.screens = append(u.screens, s.ID)
-	if len(s.Options) > 0 {
-		return s.Options[0], nil
-	}
-	return "", fmt.Errorf("unexpected question: %s", s.ID)
-}
-
-type declineReuseUI struct{ screens []string }
-
-func (u *declineReuseUI) CanRetrySteps() bool { return true }
-func (u *declineReuseUI) Report(engine.Event) {}
-func (u *declineReuseUI) Ask(_ context.Context, s engine.Screen) (string, error) {
-	u.screens = append(u.screens, s.ID)
-	if s.ID == "reuse-media" {
-		return "no", nil
-	}
-	if len(s.Options) > 0 {
-		return s.Options[0], nil
-	}
-	return "", fmt.Errorf("unexpected question: %s", s.ID)
-}
-
-func TestGuidedDownloadStartsAfterImageAndArchitectureSelection(t *testing.T) {
-	srv, _ := mirror(t, digestOf(image))
-	s := &Step{Lib: lib(t, srv), Arch: "x86_64"}
-	ui := &guidedDownloadUI{}
-	path, err := s.download(context.Background(), ui, func(string) {})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Join(ui.screens, ",") != "media-type,media-arch" {
-		t.Fatalf("unexpected screens: %v", ui.screens)
-	}
-	if _, err := os.Stat(path); err != nil {
-		t.Fatalf("download missing: %v", err)
-	}
-}
 
 func digestOf(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
 
@@ -237,60 +193,6 @@ func TestAdoptCopiesButNeverOverwrites(t *testing.T) {
 	}
 }
 
-func TestApplyUsesAnExistingImageFromDownloadsAndCopiesItIn(t *testing.T) {
-	srv, _ := mirror(t, digestOf(image))
-	l := lib(t, srv)
-	os.MkdirAll(filepath.Join(l.Home, "Downloads"), 0o755)
-	os.WriteFile(filepath.Join(l.Home, "Downloads", name), image, 0o644)
-	f := &sys.Fake{Rules: []sys.Rule{{Prefix: "python3 ./.validator/validate-setup-readiness.py", Result: sys.Result{}}}}
-	s := &Step{Lib: l, Run: f, Arch: "x86_64"}
-	env := &engine.Env{}
-	if err := s.Apply(context.Background(), env, engine.Headless{}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(l.Root, name)); err != nil {
-		t.Fatal("the ISO was not copied into the checkout")
-	}
-	if env.Value("iso_path") != filepath.Join(l.Root, name) {
-		t.Fatalf("iso_path = %q", env.Value("iso_path"))
-	}
-}
-
-func TestDecliningExistingISOOffersDownloadInstead(t *testing.T) {
-	srv, _ := mirror(t, digestOf(image))
-	l := lib(t, srv)
-	downloads := filepath.Join(l.Home, "Downloads")
-	if err := os.MkdirAll(downloads, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(downloads, name), image, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	f := &sys.Fake{Rules: []sys.Rule{{Prefix: "python3 ./.validator/validate-setup-readiness.py", Result: sys.Result{}}}}
-	s := &Step{Lib: l, Run: f, Arch: "x86_64"}
-	ui := &declineReuseUI{}
-	if err := s.Apply(context.Background(), &engine.Env{}, ui); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Join(ui.screens, ",") != "reuse-media,media-type,media-arch" {
-		t.Fatalf("declining reuse did not continue to download choices: %v", ui.screens)
-	}
-}
-
-func TestApplyDownloadsWhenNothingIsFoundUsingTheOperatorsChoices(t *testing.T) {
-	srv, _ := mirror(t, digestOf(image))
-	l := lib(t, srv)
-	f := &sys.Fake{Rules: []sys.Rule{{Prefix: "python3 ./.validator/validate-setup-readiness.py", Result: sys.Result{}}}}
-	s := &Step{Lib: l, Run: f, Arch: "x86_64"}
-	ui := engine.Headless{Answers: map[string]string{"media-type": "minimal", "media-arch": "x86_64"}}
-	if err := s.Apply(context.Background(), &engine.Env{}, ui); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(l.Root, name)); err != nil {
-		t.Fatal("the ISO was not downloaded")
-	}
-}
-
 func TestDownloadUsesPersistentCacheAcrossDisposableCheckouts(t *testing.T) {
 	srv, _ := mirror(t, digestOf(image))
 	cache := t.TempDir()
@@ -315,36 +217,26 @@ func TestDownloadUsesPersistentCacheAcrossDisposableCheckouts(t *testing.T) {
 	}
 }
 
-func TestAChoiceThatIsNotOnOfferIsRefused(t *testing.T) {
-	srv, _ := mirror(t, digestOf(image))
-	l := lib(t, srv)
-	s := &Step{Lib: l, Run: &sys.Fake{}, Arch: "x86_64"}
-	err := s.Apply(context.Background(), &engine.Env{}, engine.Headless{Answers: map[string]string{"media-type": "boot"}})
-	if err == nil {
-		t.Fatal("an unsupported image type was accepted")
+func TestTheTargetQuestionOffersBothAndNeverDownloads(t *testing.T) {
+	f := &sys.Fake{Rules: []sys.Rule{{Prefix: "python3 ./.validator/validate-setup-readiness.py", Result: sys.Result{}}}}
+	s := &Step{Run: f, Arch: ArchX86, Root: t.TempDir()}
+	env := &engine.Env{}
+	ui := engine.Headless{Answers: map[string]string{"media-arch": s.TargetOptions()[2]}}
+	if err := s.Apply(context.Background(), env, ui); err != nil {
+		t.Fatal(err)
+	}
+	if env.Value("media_arch") != ArchBoth {
+		t.Fatalf("media_arch = %q", env.Value("media_arch"))
+	}
+	if got := strings.Join(Targets(ArchBoth), ","); got != "x86_64,aarch64" {
+		t.Fatalf("targets = %s", got)
 	}
 }
 
 func TestAFailingReadinessCheckStopsSetup(t *testing.T) {
-	srv, _ := mirror(t, digestOf(image))
-	l := lib(t, srv)
-	os.WriteFile(filepath.Join(l.Root, name), image, 0o644)
 	f := &sys.Fake{Rules: []sys.Rule{{Prefix: "python3 ./.validator/validate-setup-readiness.py", Result: sys.Result{ExitCode: 1, Stdout: "missing GITHUB token"}}}}
-	err := (&Step{Lib: l, Run: f, Arch: "x86_64"}).Apply(context.Background(), &engine.Env{}, engine.Headless{})
+	err := (&Step{Run: f, Arch: ArchX86}).Apply(context.Background(), &engine.Env{}, engine.Headless{})
 	if err == nil || !strings.Contains(err.Error(), "missing GITHUB token") {
 		t.Fatalf("err = %v", err)
-	}
-}
-
-func TestAReplayRunNeverStartsADownload(t *testing.T) {
-	srv, _ := mirror(t, digestOf(image))
-	l := lib(t, srv)
-	s := &Step{Lib: l, Run: &sys.Fake{}, Arch: "x86_64"}
-	err := s.Apply(context.Background(), &engine.Env{}, engine.Headless{Replay: true})
-	if !errors.Is(err, engine.ErrNotReplayable) {
-		t.Fatalf("err = %v", err)
-	}
-	if _, statErr := os.Stat(filepath.Join(l.Root, name+".partial")); statErr == nil {
-		t.Fatal("a download was started")
 	}
 }

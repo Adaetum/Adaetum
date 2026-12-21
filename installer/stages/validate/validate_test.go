@@ -3,7 +3,6 @@ package validate
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -14,7 +13,6 @@ import (
 
 func newStep(t *testing.T, gh string) (*Step, string) {
 	root := t.TempDir()
-	os.WriteFile(filepath.Join(root, "Rocky-10.2-x86_64-minimal.iso"), []byte("x"), 0o644)
 	f := &sys.Fake{Rules: []sys.Rule{
 		{Prefix: "python3 --version", Result: sys.Result{Stdout: "Python"}},
 		{Prefix: "gh auth token", Result: sys.Result{Stdout: gh + "\n"}},
@@ -37,16 +35,13 @@ func ready() *engine.Env {
 }
 
 func TestValidatePassesAndPublishesTheDerivedValues(t *testing.T) {
-	s, root := newStep(t, "gho_abc")
+	s, _ := newStep(t, "gho_abc")
 	env := ready()
 	if err := s.Apply(context.Background(), env, engine.Headless{}); err != nil {
 		t.Fatal(err)
 	}
 	if env.Value("ks_base_url") != "https://bootstrap.example.com" || env.Value("r2_bucket") != "iso" || env.Secret("github_token") != "gho_abc" {
 		t.Fatalf("%v", env.Values)
-	}
-	if env.Value("iso_path") != filepath.Join(root, "Rocky-10.2-x86_64-minimal.iso") {
-		t.Fatalf("iso %q", env.Value("iso_path"))
 	}
 }
 
@@ -72,14 +67,6 @@ func TestAReadOnlyGitHubTokenIsRefusedEarly(t *testing.T) {
 	s, _ := newStep(t, "not-a-git-token")
 	if err := s.Apply(context.Background(), ready(), engine.Headless{}); err == nil || !strings.Contains(err.Error(), "git-capable") {
 		t.Fatalf("err = %v", err)
-	}
-}
-
-func TestNoInstallerISOStopsTheRun(t *testing.T) {
-	s, root := newStep(t, "gho_abc")
-	os.Remove(filepath.Join(root, "Rocky-10.2-x86_64-minimal.iso"))
-	if err := s.Apply(context.Background(), ready(), engine.Headless{}); err == nil {
-		t.Fatal("expected an error with no ISO")
 	}
 }
 

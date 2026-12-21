@@ -148,12 +148,11 @@ func newGitHub(t *testing.T) (*githubServer, githubapi.Client) {
 	return g, githubapi.Client{Token: ghToken, Base: srv.URL, Sleep: func(time.Duration) {}}
 }
 
+const isoKey = "rocky10/Rocky-10.2-x86_64-minimal-embedded-selector-rocky10.iso"
+
 func fixture(t *testing.T) (*Step, *engine.Env, *sys.Fake, *githubServer) {
 	root := t.TempDir()
 	g, client := newGitHub(t)
-	os.WriteFile(filepath.Join(root, "Rocky-10.2-x86_64-minimal.iso"), []byte("iso-bytes"), 0o644)
-	os.MkdirAll(filepath.Join(root, "dist", "ks-templates"), 0o755)
-	os.WriteFile(filepath.Join(root, "dist", "ks-templates", "rocky10.ks"), []byte("# GOLDEN_ISO_KEY=rocky10/Rocky-10.2-x86_64-minimal.iso\n"), 0o644)
 	envfile.Write(filepath.Join(root, ".env"), [][2]string{
 		{"R2_ENDPOINT", "https://acct.r2.cloudflarestorage.com"}, {"R2_BUCKET", "iso"},
 		{"R2_ACCESS_KEY_ID", "r2-key-id"}, {"R2_SECRET_ACCESS_KEY", "r2-secret-value"},
@@ -177,9 +176,8 @@ func fixture(t *testing.T) (*Step, *engine.Env, *sys.Fake, *githubServer) {
 		{Prefix: "git rev-parse --abbrev-ref HEAD", Result: sys.Result{Stdout: "main\n"}},
 		{Prefix: "git diff", Result: sys.Result{}},
 		{Prefix: "git ls-remote", Result: sys.Result{Stdout: "abc\tHEAD\n"}},
-		{Prefix: "uv --version", Result: sys.Result{ExitCode: 127}},
-		{Prefix: "python3 -c import jinja2", Result: sys.Result{}},
-		{Prefix: "python3 ./tasks/scripts/compile-kickstarts.py", Result: sys.Result{}},
+		{Prefix: "rclone cat cluster_r2:iso/builds/", Result: sys.Result{Stdout: `{"key":"` + isoKey + `","size":9,"sha256":"ab"}`}},
+		{Prefix: "rclone lsjson cluster_r2:iso/" + isoKey, Result: sys.Result{Stdout: `[{"Size":9}]`}},
 		{Prefix: "rclone lsjson", Result: sys.Result{Stdout: "[]"}},
 		{Prefix: "rclone copyto", Result: sys.Result{}},
 		{Prefix: "rclone cat cluster_r2:iso/recovery/", Result: sys.Result{Stdout: string(recovery)}},
@@ -190,7 +188,7 @@ func fixture(t *testing.T) (*Step, *engine.Env, *sys.Fake, *githubServer) {
 	s.Sleep = func(time.Duration) {}
 	env := &engine.Env{}
 	env.SetSecret("github_token", ghToken)
-	env.SetValue("iso_path", filepath.Join(root, "Rocky-10.2-x86_64-minimal.iso"))
+	env.SetValue("media_arch", "x86_64")
 	return s, env, f, g
 }
 
@@ -214,11 +212,14 @@ func TestTheWholeStagePublishesAndAllWorkflowsSucceed(t *testing.T) {
 	if _, ok := g.secrets["GITEA_PUSH_MIRROR_TOKEN"]; ok {
 		t.Error("an empty value was synced")
 	}
-	if !f.Ran("rclone copyto") || !f.Ran("task bundle:publish:external") || !f.Ran("task build-iso") {
+	if !f.Ran("rclone copyto") || !f.Ran("task bundle:publish:external") {
 		t.Errorf("a step did not run: %v", f.Calls)
 	}
-	if !f.Ran("rclone copyto " + filepath.Join(s.Root, "Rocky-10.2-x86_64-minimal.iso") + " cluster_r2:iso/rocky10/Rocky-10.2-x86_64-minimal.iso") {
-		t.Errorf("the image did not go to its GOLDEN_ISO_KEY: %v", f.Calls)
+	if f.Ran("task build-iso") {
+		t.Error("the installer was built locally")
+	}
+	if env.Value("installer_key_x86_64") != isoKey {
+		t.Errorf("the verified installer was not recorded: %q", env.Value("installer_key_x86_64"))
 	}
 	if !f.Ran("rclone copyto "+filepath.Join(s.Root, ".env")+" cluster_r2:iso/recovery/setup-") || !f.Ran("rclone cat cluster_r2:iso/recovery/setup-") {
 		t.Error("setup recovery copy was not uploaded and verified")
@@ -267,28 +268,6 @@ func TestNoCredentialIsEverOnACommandLine(t *testing.T) {
 	}
 	if !sawR2 {
 		t.Error("rclone was not given its credentials through the environment")
-	}
-}
-
-func TestAnImageAlreadyInR2WithTheSameSizeIsNotUploadedAgain(t *testing.T) {
-	s, env, f, _ := fixture(t)
-	f.Rules = append([]sys.Rule{{Prefix: "rclone lsjson", Result: sys.Result{Stdout: `[{"Size":9}]`}}}, f.Rules...)
-	if err := s.Apply(context.Background(), env, engine.Headless{}); err != nil {
-		t.Fatal(err)
-	}
-	if f.Ran("rclone copyto " + filepath.Join(s.Root, "Rocky-10.2-x86_64-minimal.iso")) {
-		t.Fatal("an image of the same size was uploaded again")
-	}
-}
-
-func TestAFailedImageUploadIsAWarningNotAStop(t *testing.T) {
-	s, env, f, g := fixture(t)
-	f.Rules = append([]sys.Rule{{Prefix: "rclone copyto " + filepath.Join(s.Root, "Rocky-10.2-x86_64-minimal.iso"), Result: sys.Result{ExitCode: 1, Stderr: "network down"}}}, f.Rules...)
-	if err := s.Apply(context.Background(), env, engine.Headless{}); err != nil {
-		t.Fatalf("a failed upload stopped setup: %v", err)
-	}
-	if len(g.dispatches) != 3 {
-		t.Fatal("setup did not carry on to the workflows")
 	}
 }
 
@@ -379,15 +358,22 @@ func TestCacheBusterHashesTheRuntimeEnvWhenPresentAndOtherwiseDotEnv(t *testing.
 	}
 }
 
-func TestDefaultKeysAndGoldenKeys(t *testing.T) {
-	for in, want := range map[string]string{
-		"Rocky-10.2-x86_64-minimal.iso": "rocky10/Rocky-10.2-x86_64-minimal.iso",
-		"Rocky-9.4-x86_64-dvd.iso":      "rocky9/Rocky-9.4-x86_64-dvd.iso",
-		"ubuntu-24.04.1-live.iso":       "ubuntu2404/ubuntu-24.04.1-live.iso",
-		"other.iso":                     "other.iso",
-	} {
-		if got := defaultKey(in); got != want {
-			t.Errorf("defaultKey(%q) = %q, want %q", in, got, want)
-		}
+
+func TestAnArchitectureThisRunDidNotBuildFailsTheStage(t *testing.T) {
+	s, env, f, _ := fixture(t)
+	env.SetValue("media_arch", "both")
+	f.Rules = append([]sys.Rule{{Prefix: "rclone cat cluster_r2:iso/builds/", Result: sys.Result{ExitCode: 1}}}, f.Rules...)
+	err := s.Apply(context.Background(), env, engine.Headless{})
+	if err == nil || !strings.Contains(err.Error(), "did not publish an installer") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestAnInstallerThatDoesNotMatchTheRunMarkerFailsTheStage(t *testing.T) {
+	s, env, f, _ := fixture(t)
+	f.Rules = append([]sys.Rule{{Prefix: "rclone lsjson cluster_r2:iso/" + isoKey, Result: sys.Result{Stdout: `[{"Size":4}]`}}}, f.Rules...)
+	err := s.Apply(context.Background(), env, engine.Headless{})
+	if err == nil || !strings.Contains(err.Error(), "does not match this run's build") {
+		t.Fatalf("err = %v", err)
 	}
 }

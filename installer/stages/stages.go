@@ -26,13 +26,12 @@ func ISO(root string, run sys.Runner) []engine.Step { return ISOFromSource(root,
 // installer media and retaining the resulting ISO in the launch checkout.
 func ISOFromSource(root, source string, run sys.Runner) []engine.Step {
 	home, _ := os.UserHomeDir()
-	mediaStep := media.New(run, root, home)
-	mediaStep.Lib.ExtraDirs = []string{source}
+	mediaStep := media.New(run, root)
 	renderStep := render.New(run, root)
 	renderStep.LogRoot = source
 	artifactsStep := artifacts.New(run, root)
 	artifactsStep.LogRoot = source
-	finalStep := finalize.New(root, home)
+	finalStep := finalize.New(run, root, home)
 	finalStep.OutputRoot = source
 	return []engine.Step{
 		repository.New(run, root),

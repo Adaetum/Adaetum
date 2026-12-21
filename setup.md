@@ -44,9 +44,9 @@ The setup window presents one journey of eight steps, in this order:
 5. **Validate captured inputs** checks that everything the rest of setup needs is present.
 6. **Render and publish configuration** writes `.env`, syncs secrets, renders the GitOps files
    and pushes them to your private repository.
-7. **Publish bootstrap artifacts** uploads installers and the bundle to R2, triggers the
-   workflows and builds the installer ISO.
-8. **Finalize installer** confirms the ISO is fresh and offers a copy in Downloads.
+7. **Publish bootstrap artifacts** uploads the bundle to R2, triggers the workflows and
+   waits for GitHub Actions to build the installer ISO into R2.
+8. **Finalize installer** offers to download the verified ISO from R2 to Downloads.
 
 The same eight steps run with no window through `task initialize`; see "Terminal
 experience" below.
@@ -136,22 +136,16 @@ Rendering and publishing also write detailed script output there; known runtime
 credentials are redacted. Review detail logs before sharing them. Read-only
 dry runs do not create logs.
 
-Adaetum accepts Rocky 10 Minimal and DVD media at this boundary. `task init`
-finds matching media in the checkout and common download locations. A single
-supported ISO already in the checkout is verified and reused automatically,
-without showing the download questions. Multiple discovered ISOs produce one
-selection menu; media outside the checkout requires confirmation before it is
-copied. If none is present, setup asks for the release, image type, and target architecture. The
-newest supported release, Minimal image, and detected host architecture are
-the first/default choices. The menu labels Minimal and DVD as offline
-installers; choose DVD when the target needs the complete package repository.
-Rocky's separately named Boot ISO is labeled as an online installer and is
-excluded because it downloads packages during installation rather than
-carrying the local package source required by Adaetum's kickstart. Minimal and
-DVD are both bootable installer images.
-Previously downloaded media is reused after checksum verification. Interrupted
-downloads remain as `.partial` files and resume the next time setup runs.
-You can also run this explicitly:
+Setup asks which architecture to build: x86_64, aarch64, or both (your computer's
+architecture is the default). Nothing is downloaded or built on this computer.
+The `iso-build.yml` workflow on GitHub fetches Rocky 10 Minimal, verifies it against
+Rocky's published SHA-256, caches it in your R2 bucket (reused only when its
+checksum matches), builds the installer for each selected architecture and uploads
+it to R2. Setup checks a per-run marker in R2, so a skipped architecture or an old
+ISO never counts as success.
+
+`task iso:download` still fetches and verifies a plain Rocky image into the
+checkout for manual use:
 
 ```bash
 task iso:download                 # x86_64 (default)
@@ -654,17 +648,11 @@ for this process as the canonical opinionated credential. Generated runtime
 values remain in `.env` only as required by the bootstrap workflow; secrets are
 synced to the private repository's GitHub environment for remote recovery.
 
-By default, setup may also start a local `task build-iso` run in the
-background so the local install ISO finishes earlier. That local build path is
-optional and uses the bundled ISO tools. If you do not need a locally built ISO, you can rely
-on the installer artifacts published through the bootstrap path in R2 instead.
-
 ### Step 7: Publish bootstrap artifacts
 
 The embedded bootstrap flow performs the operational setup work:
 
 - Keeps the recovery password you chose (setup never generates one)
-- Uploads local repo-root ISOs to Cloudflare R2 as golden ISOs
 - Builds and uploads the break-glass ansible bundle
 - Builds and uploads the runtime bootstrap env payload
 - Syncs non-empty `.env` values to GitHub secrets
@@ -674,7 +662,7 @@ The embedded bootstrap flow performs the operational setup work:
 - Triggers the GitHub workflows used for worker/bootstrap publishing:
   - `ks-worker.yml`
   - `ks-publish.yml`
-  - `iso-build.yml`
+  - `iso-build.yml` (fetches and verifies Rocky's image, builds the installer ISO for the selected architectures and uploads it to R2)
 
 Repository mirroring note:
 
@@ -699,9 +687,9 @@ validates them later in the flow.
 
 ### Step 8: Finalize the installer
 
-Setup waits for any background ISO build to finish, verifies the result, and
-prints the exact path to the automated installer under `dist/`. Attach that ISO
-to the target physical host or VM and boot from it once. Rocky Linux installs
+Setup waits for `iso-build.yml`, verifies this run's installer in R2, and asks
+whether to download it to your Downloads folder. Say no and it stays in R2.
+Attach the ISO to the target physical host or VM and boot from it once. Rocky Linux installs
 unattended; detach or eject the ISO when the installer reboots so the machine
 starts from disk. First-boot cluster preparation then continues automatically
 and normally takes roughly 30 minutes for the initial node.
@@ -719,7 +707,7 @@ task initialize -- --only render,artifacts
 A targeted rerun skips the stages before it, so what they would have gathered in memory (the
 Cloudflare and Tailscale credentials, the chosen domain) is not available. A stage that needs
 it says so and stops; rerun it together with the stage it depends on (`providers` before
-`validate`, `render` and `artifacts`). The local ISO build alone is `task build-iso`.
+`validate`, `render` and `artifacts`).
 
 </details>
 
@@ -729,19 +717,18 @@ After a successful run, expect these results:
 
 - Runtime `.env` created in the temporary setup checkout
 - Tailscale bootstrap values validated and written into that temporary `.env`
-- Local repo-root installer ISO uploaded to R2 as a golden ISO
+- Installer ISO built by GitHub Actions and verified in R2
 - Break-glass ansible bundle uploaded for bootstrap delivery
 - Runtime bootstrap env payload uploaded for first-boot secret fetch
 - GitHub secrets synced from non-empty `.env` values
 - Bootstrap workflows triggered
-- Local install ISO built when enabled
-- First-run handoff offers to copy the generated machine installer into the
+- First-run handoff offers to download the machine installer from R2 into the
   operator's Downloads folder
 
 | Output | Result |
 | --- | --- |
 | `.env` | Temporary runtime configuration, removed with the setup checkout after the run |
-| Golden ISO upload | Local repo-root ISO copied to R2 |
+| Installer ISO | Built by `iso-build.yml` and published to R2 |
 | Break-glass bundle | Bootstrap ansible bundle uploaded for delivery |
 | Runtime bootstrap env | First-boot secret payload uploaded to R2/Worker |
 | GitHub sync | Non-empty `.env` values pushed to GitHub secrets |
@@ -753,7 +740,7 @@ Rendered kickstarts are generated during local runs and CI under `dist/ks-templa
 
 ### First node bootstrap
 
-Use the generated local ISO to install the first node.
+Use the installer ISO from R2 (or your Downloads copy) to install the first node.
 
 The generated ISO now carries only the shared bootstrap Worker token. First
 boot fetches the runtime secret payload from the bootstrap Worker, so outbound
