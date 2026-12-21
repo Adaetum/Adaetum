@@ -43,6 +43,24 @@ func TestCSVFormulaEscaping(t *testing.T) {
 	}
 }
 
+func TestCSVExportIncludesCoverageAfterStableEventColumns(t *testing.T) {
+	from := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	to := from.Add(24 * time.Hour)
+	got := string(CSVExport(Result{
+		Items:   []Item{{Time: from, Who: "=bad", Action: "run", Source: "runs"}},
+		Sources: []SourceStatus{{Source: "security", Available: false}, {Source: "ansible", Available: true, Capped: true, Skipped: 2}},
+		From:    from, To: to, Truncated: true,
+	}))
+	if !strings.Contains(got, "'=bad,run,,,runs") || !strings.HasPrefix(got, "time,who,action,target,result,source,detail") {
+		t.Fatalf("event columns or formula escaping changed: %s", got)
+	}
+	for _, want := range []string{"\n\ncoverage,source,availability,file limit,line limit,skipped,selected range", "coverage,security,unavailable", "coverage,ansible,available,2 MiB tail used,2 MiB per line,2,", "result limit reached"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %q in %s", want, got)
+		}
+	}
+}
+
 func TestDurableAuditSourcesUseAllowlistedFields(t *testing.T) {
 	d := t.TempDir()
 	paths := []string{

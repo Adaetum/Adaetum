@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -221,6 +222,37 @@ func CSV(items []Item) []byte {
 			}
 		}
 		_ = w.Write(row)
+	}
+	w.Flush()
+	return b.Bytes()
+}
+
+// CSVExport keeps the established event columns intact, then appends a
+// comment-free coverage section after a blank line for spreadsheet readers.
+func CSVExport(result Result) []byte {
+	b := bytes.NewBuffer(CSV(result.Items))
+	w := csv.NewWriter(b)
+	_ = w.Write([]string{})
+	_ = w.Write([]string{"coverage", "source", "availability", "file limit", "line limit", "skipped", "selected range"})
+	for _, source := range result.Sources {
+		availability := "available"
+		if !source.Available {
+			availability = "unavailable"
+		}
+		capNote := "not capped"
+		if source.Capped {
+			capNote = "2 MiB tail used"
+		}
+		row := []string{"coverage", source.Source, availability, capNote, "2 MiB per line", strconv.Itoa(source.Skipped), result.From.UTC().Format(time.RFC3339) + " to " + result.To.UTC().Format(time.RFC3339)}
+		for n, value := range row {
+			if n > 0 && len(value) > 0 && strings.ContainsRune("=+-@", rune(value[0])) {
+				row[n] = "'" + value
+			}
+		}
+		_ = w.Write(row)
+	}
+	if result.Truncated {
+		_ = w.Write([]string{"coverage", "all sources", "limited", "result limit reached", "2 MiB per line", "0", result.From.UTC().Format(time.RFC3339) + " to " + result.To.UTC().Format(time.RFC3339)})
 	}
 	w.Flush()
 	return b.Bytes()

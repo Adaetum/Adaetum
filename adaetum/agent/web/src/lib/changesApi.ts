@@ -1,4 +1,4 @@
-import { authedFetch } from "./auth";
+import { AuthRequiredError, authedFetch } from "./auth";
 
 export interface ChangeItem {
   time: string;
@@ -43,12 +43,14 @@ function queryFor(filters: ChangesFilters, format?: "csv"): string {
 
 export async function fetchChanges(filters: ChangesFilters, signal?: AbortSignal): Promise<ChangesResult> {
   const response = await authedFetch(`/api/v1/changes?${queryFor(filters)}`, { signal });
+  if (response.status === 401) throw new AuthRequiredError();
   if (!response.ok) throw new ChangesApiError(response.status);
   return response.json() as Promise<ChangesResult>;
 }
 
 export async function downloadChanges(filters: ChangesFilters): Promise<void> {
   const response = await authedFetch(`/api/v1/changes?${queryFor(filters, "csv")}`);
+  if (response.status === 401) throw new AuthRequiredError();
   if (!response.ok) throw new ChangesApiError(response.status);
   const blob = await response.blob();
   const url = URL.createObjectURL(blob);

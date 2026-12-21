@@ -64,3 +64,18 @@ func TestChangesJSONShapeAndFilters(t *testing.T) {
 		t.Fatalf("%d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestChangesAcceptsEverySupportedSourceFilter(t *testing.T) {
+	mux := http.NewServeMux()
+	registerChanges(mux, nil, changesDeps{
+		Identity: func(*http.Request) (accounts.Identity, bool) { return accounts.Identity{Role: "admin"}, true },
+		Audit:    func(any) error { return nil },
+	})
+	for _, source := range []string{"security", "ansible", "runs", "releases", "backup-volumes", "notifications", "backups", "previews"} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/changes?source="+source, nil))
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s: status %d, body %s", source, rec.Code, rec.Body.String())
+		}
+	}
+}

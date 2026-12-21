@@ -114,7 +114,7 @@ func registerChanges(mux *http.ServeMux, guard func(http.Handler) http.Handler, 
 		if strings.EqualFold(q.Get("format"), "csv") {
 			w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 			w.Header().Set("Content-Disposition", `attachment; filename="changes.csv"`)
-			_, _ = w.Write(changes.CSV(data.Items))
+			_, _ = w.Write(changes.CSVExport(data))
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")

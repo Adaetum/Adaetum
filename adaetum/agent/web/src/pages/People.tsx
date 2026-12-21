@@ -137,7 +137,7 @@ function PersonRow({ person, isMe, editable, change }: { person: Person; isMe: b
       <ConfirmDialog open={open === "role"} onOpenChange={(value) => setOpen(value ? "role" : null)} title={`Change ${person.name}'s role?`} description={roleDescription} confirmLabel="Change role" busy={actionBusy} onConfirm={async () => {
         await runChange(() => setPersonRole(person.id, nextRole), `${person.name} is now ${roleSentence(nextRole)}.`);
       }} />
-      <ConfirmDialog open={open === "signout"} onOpenChange={(value) => setOpen(value ? "signout" : null)} title={`Sign ${person.name} out everywhere?`} description={`${person.name} will be signed out of every device and will have to sign in again.`} confirmLabel="Sign out everywhere" busy={actionBusy} onConfirm={() => runChange(() => signPersonOut(person.id), `${person.name} was signed out everywhere.`)} />
+      <ConfirmDialog open={open === "signout"} onOpenChange={(value) => setOpen(value ? "signout" : null)} title={`Sign ${person.name} out everywhere?`} description={`Only servers online now can sign ${person.name} out. An offline server keeps accepting their sign-in until it reconnects.`} confirmLabel="Sign out everywhere" busy={actionBusy} onConfirm={() => runChange(() => signPersonOut(person.id), `${person.name} was signed out everywhere.`)} />
     </tr>
   );
 }
@@ -147,7 +147,7 @@ function Remove({ person, onConfirm }: { person: Person; onConfirm: () => Promis
   return (
     <>
       <Button size="1" variant="ghost" color="red" onClick={() => setOpen(true)}>Remove</Button>
-      <ConfirmDialog open={open} onOpenChange={setOpen} tone="danger" title={`Remove ${person.name}?`} description={`They will no longer be able to sign in, and will be signed out everywhere. This reaches every server within a few seconds. If a server is offline when you remove someone, it keeps accepting their sign-in until it reconnects.`} confirmLabel="Remove" onConfirm={onConfirm} />
+      <ConfirmDialog open={open} onOpenChange={setOpen} tone="danger" title={`Remove ${person.name}?`} description={`Offline servers keep accepting their sign-in until they reconnect. Removal is complete only after all servers sync.`} confirmLabel="Remove" onConfirm={onConfirm} />
     </>
   );
 }

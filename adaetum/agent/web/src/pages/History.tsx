@@ -3,6 +3,8 @@ import { Download } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { PageHeader } from "../components/PageHeader";
 import { ChangesApiError, ChangeItem, ChangesFilters, ChangesResult, downloadChanges, fetchChanges } from "../lib/changesApi";
+import { AuthRequiredError } from "../lib/auth";
+import { Login } from "./Login";
 import { useMe } from "../lib/session";
 
 type Range = "24h" | "7d" | "30d" | "custom";
@@ -40,6 +42,7 @@ function useHistoryControls(allowed: boolean) {
   const [target, setTarget] = useState("");
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState(false);
+  const [needsSignIn, setNeedsSignIn] = useState(false);
 
   const filters = useMemo<ChangesFilters>(() => {
     const times = range === "custom" && customSince && customUntil
@@ -56,38 +59,51 @@ function useHistoryControls(allowed: boolean) {
       await downloadChanges(filters);
       setExportError(false);
     } catch (failure) {
-      setExportError(true);
+      if (failure instanceof AuthRequiredError) setNeedsSignIn(true);
+      else setExportError(true);
     } finally {
       setExporting(false);
     }
   };
 
-  return { range, setRange, customSince, setCustomSince, customUntil, setCustomUntil, source, setSource, who, setWho, target, setTarget, exporting, exportError, exportCsv, ...history };
+  return { range, setRange, customSince, setCustomSince, customUntil, setCustomUntil, source, setSource, who, setWho, target, setTarget, exporting, exportError, needsSignIn, exportCsv, ...history };
 }
 
 function HistoryContent({ allowed }: { allowed: boolean }) {
   const controls = useHistoryControls(allowed);
   return (
     <>
-      <PageHeader title="What changed" description="A read-only record of recent changes." actions={
+      <PageHeader title="Partial history" description="A read-only record of recent changes." actions={
         <Button onClick={controls.exportCsv} disabled={controls.exporting} style={{ minHeight: 44 }}>
           <Download size={16} aria-hidden /> {controls.exporting ? "Preparing CSV…" : "Export CSV"}
         </Button>
       } />
       <Flex direction="column" gap="4">
+        <Text>Account role changes, removals, sign-ins and Argo CD events are not yet recorded. Their absence here is not proof that nothing happened.</Text>
+        {controls.needsSignIn && <Login rejected onSignedIn={() => window.location.reload()} />}
+        {controls.data && <Text size="1" color="gray">Export coverage for {new Date(controls.data.from).toLocaleString()} to {new Date(controls.data.to).toLocaleString()}: {controls.data.sources.map((item) => `${item.source} ${item.available ? "available" : "unavailable"}${item.capped ? " (2 MiB tail)" : ""}, ${item.skipped} skipped`).join("; ")}. Per-file tail: 2 MiB; maximum line: 2 MiB. CSV keeps event columns first and appends coverage rows after a blank line.</Text>}
         <Card>
           <HistoryFilters range={controls.range} setRange={controls.setRange} customSince={controls.customSince} setCustomSince={controls.setCustomSince} customUntil={controls.customUntil} setCustomUntil={controls.setCustomUntil} source={controls.source} setSource={controls.setSource} who={controls.who} setWho={controls.setWho} target={controls.target} setTarget={controls.setTarget} />
         </Card>
-        <div aria-live="polite" role="status">
-          {controls.exportError && <Text color="red">History can't be read right now</Text>}
-          {controls.loading && <Skeleton height="100px" aria-label="Loading change history" />}
-          {!controls.loading && controls.error === 403 && <Text>Only admins and owners can see this</Text>}
-          {!controls.loading && controls.error && controls.error !== 403 && <Text color="red">History can't be read right now</Text>}
-          {!controls.loading && !controls.error && controls.data && <HistoryResults data={controls.data} />}
-        </div>
+        <HistoryFeedback controls={controls} />
       </Flex>
     </>
   );
+}
+
+function HistoryFeedback({ controls }: { controls: ReturnType<typeof useHistoryControls> }) {
+  const { exportError, loading, error, data } = controls;
+  const errorFeedback: Record<number, React.ReactNode> = {
+    403: <Text>Only admins and owners can see this</Text>,
+    401: <Login rejected onSignedIn={() => window.location.reload()} />,
+    503: <Text color="red">History is unavailable right now; the server may be offline or unable to read a source.</Text>,
+  };
+  return <div aria-live="polite" role="status">
+    {exportError && <Text color="red">History can't be read right now</Text>}
+    {loading && <Skeleton height="100px" aria-label="Loading change history" />}
+    {!loading && error && (errorFeedback[error] ?? <Text color="red">The server returned an error while reading history.</Text>)}
+    {!loading && !error && data && <HistoryResults data={data} />}
+  </div>;
 }
 
 function useHistoryData(allowed: boolean, filters: ChangesFilters) {
@@ -102,6 +118,11 @@ function useHistoryData(allowed: boolean, filters: ChangesFilters) {
       if (!controller.signal.aborted) { setData(result); setError(null); }
     }).catch((failure: unknown) => {
       if (!controller.signal.aborted) {
+        if (failure instanceof AuthRequiredError) {
+          setError(401);
+          setData(null);
+          return;
+        }
         setError(failure instanceof ChangesApiError ? failure.status : 503);
         setData(null);
       }
@@ -126,7 +147,7 @@ function HistoryFilters(props: {
       <div><Text as="div" size="2" mb="1">From</Text><TextField.Root type="datetime-local" value={customSince} onChange={(event) => setCustomSince(event.target.value)} aria-label="From" style={{ minHeight: 44 }} /></div>
       <div><Text as="div" size="2" mb="1">Until</Text><TextField.Root type="datetime-local" value={customUntil} onChange={(event) => setCustomUntil(event.target.value)} aria-label="Until" style={{ minHeight: 44 }} /></div>
     </>}
-    <div><Text as="div" size="2" mb="1">Source</Text><Select.Root value={source || "all"} onValueChange={(value) => setSource(value === "all" ? "" : value)}><Select.Trigger aria-label="Source" style={{ minHeight: 44 }} /><Select.Content><Select.Item value="all">All sources</Select.Item><Select.Item value="security">Security</Select.Item><Select.Item value="ansible">Ansible</Select.Item><Select.Item value="runs">Runs</Select.Item></Select.Content></Select.Root></div>
+    <div><Text as="div" size="2" mb="1">Source</Text><Select.Root value={source || "all"} onValueChange={(value) => setSource(value === "all" ? "" : value)}><Select.Trigger aria-label="Source" style={{ minHeight: 44 }} /><Select.Content><Select.Item value="all">All sources</Select.Item><Select.Item value="security">Security</Select.Item><Select.Item value="ansible">Ansible</Select.Item><Select.Item value="runs">Runs</Select.Item><Select.Item value="releases">Releases</Select.Item><Select.Item value="backup-volumes">Backup volumes</Select.Item><Select.Item value="notifications">Notifications</Select.Item><Select.Item value="backups">Backups</Select.Item><Select.Item value="previews">Previews</Select.Item></Select.Content></Select.Root></div>
     <div><Text as="div" size="2" mb="1">Who</Text><TextField.Root value={who} onChange={(event) => setWho(event.target.value)} placeholder="Name or email" aria-label="Who" style={{ minHeight: 44 }} /></div>
     <div><Text as="div" size="2" mb="1">Target</Text><TextField.Root value={target} onChange={(event) => setTarget(event.target.value)} placeholder="Search target" aria-label="Target" style={{ minHeight: 44 }} /></div>
   </Flex>;
