@@ -1,0 +1,154 @@
+# Agent web UI roadmap
+
+The build order for the gaps in `persona-review.md`. Gap numbers (#1 to #18) refer
+to the tables there; this file does not repeat the findings, only what to build,
+in what order, and why.
+
+The order follows three rules:
+
+1. Words, safety and decisions before features. They are cheap and nothing depends on them.
+2. A feature that needs a backend or security-boundary change comes after the ones that do not.
+3. Anything that changes the cluster (restart, scale, restore) comes after the history that records it,
+   because an action without a trail is what Priya and Marcus flagged as the worst risk.
+
+Each phase ends when the checks below pass and a browser pass has been done by a person.
+
+## Checks every phase must pass
+
+- `cd adaetum/agent/web && npx tsc --noEmit && npm run build`
+- `python3 -I .validator/validate-react-doctor.py` and `python3 -I .validator/validate-fallow.py` from the repo root
+- Backend changes: `cd adaetum/agent && go test ./...`
+- No frontend tests exist. Each phase lists what to click.
+
+## What the code already gives us
+
+Checked against the source, so the plan does not assume more than exists:
+
+- **Audit records exist per feature**, written to `/var/log/adaetum/` (`ansible-runs.log`,
+  `security-changes.log`, `image-cleanup.log`, `host-access.log`), and `internal/auditlog` exists.
+  A unified history is a reader over these, not a new store. Confirm the shared record format first.
+- **A change-by-pull-request path exists** (`internal/releases/gitops.go`, `internal/clustertools`,
+  `internal/backups/storage_remove.go`, `internal/previews`). Acting from the UI (#4) should reuse it.
+- **The agent cannot read pod logs.** Its service account lists pods, events, services and volumes only
+  (`pods/adaetum/agent/serviceaccount.yaml`). `get pods/log` exists only on the Ansible job role.
+  Logs (#1) therefore need an RBAC change, which is a security-boundary decision, not just a page.
+
+## Phase 0: decisions (no code)
+
+- [ ] **Positioning.** Write into the README and the Find apps page: an operator and recovery console for one
+      cluster run by a trusted group. Decide whether Find apps stays, is renamed, or moves under an
+      "Add an app" heading that says what it does. This decides whether phase 9 exists.
+- [ ] **Single-tenant statement.** One sentence in `docs/auth.md`: roles are cluster-wide, and the UI is not a
+      team isolation boundary. Add the same note beside the Workloads filters.
+- [ ] **Logs and the read-only boundary.** Decide, in `docs/security-boundary.md`, whether the agent may hold
+      `get pods/log`, and for which namespaces. Logs can contain secrets, so this is not automatic.
+      Phase 3 cannot start without this.
+
+## Phase 1: words and safety (frontend only, low risk)
+
+Done when a non-technical reader can get through Overview, Backups and Sign in without stopping on a word.
+
+- [ ] Replace jargon on Overview, Backups, Login and Notifications: volume, replicas, pod, cluster, pull request,
+      cron, agent, access token, OpenBao, tailnet. Keep the technical term in a hover or an Advanced section.
+- [ ] Confirmations on every immediate action: change a role, "Sign out everywhere", remove a notification
+      destination, change a volume's backup mode. Say what changes and who is affected.
+- [ ] Backups: "Protected" and "Set up" say what they do and do not prove ("a recent copy exists; restoring has not been tested").
+- [ ] Overview: no terminal commands in critical text (OpenBao warning in `lib/attention.ts`); say who to ask instead.
+- [ ] Overview: when the cluster is unreachable, say to open the host agent.
+- [ ] Put Notifications and People where they can be found from the sidebar.
+- [ ] People: note that an offline host keeps accepting a removed person until it reconnects.
+- [ ] Never show MFA as available; add the sign-in wording to match.
+- [ ] Accessibility: minimum tap target on `size="1"` controls, text beside the collapsed-sidebar connection dot.
+
+Click: every page at 200% zoom, keyboard only, and on a phone width.
+
+## Phase 2: say it to someone else (S, frontend)
+
+- [ ] **#8 Copy a message for the admin.** One button per attention item: plain issue, last-checked time, page
+      link. No commands, no secrets, no raw backend error text.
+- [ ] **#11 Plain-language warnings.** Each attention item gets "what it means", "what may be affected",
+      "what to do next". Extend `lib/attention.ts`, which already owns the ordering.
+- [ ] **#12 Forgot password.** Sign-in says "ask an owner to reset it" with a ready-to-copy request. A real reset is later.
+
+## Phase 3: pod logs (#1, M, needs phase 0)
+
+- [ ] Backend: a bounded, read-only logs endpoint (recent lines, container choice, size and time cap), with the
+      RBAC change decided in phase 0. Redact obvious secrets; say so in the UI.
+- [ ] Record each logs read in the audit trail.
+- [ ] UI: "Logs" on the app's Details tab, with unavailable, empty and permission states.
+- [ ] Docs: update `security-boundary.md`.
+
+Verify: Go tests for the cap, the namespace limit and the unauthenticated case. Click: a running app, a crash-looping app, a pod with two containers.
+
+## Phase 4: one history of changes (#3, #7 in part, M)
+
+- [ ] Read the existing per-feature audit files into one timeline: time, who, what, target, result.
+- [ ] Label shared-token actions "operator" and say so on the page.
+- [ ] Add deployment and sync changes once their source is confirmed (Argo CD revisions).
+- [ ] Filter by time and by app; export as CSV for Marcus and Maria.
+- [ ] Link from each attention item to "what changed in the last hour".
+
+Verify: Go tests over sample records; click with each audit source present and absent.
+
+## Phase 5: a calm view for everyone (#9, #10, M)
+
+- [ ] **App-to-volume mapping** in the backup data, so backup status can be shown per app. Where the mapping is
+      unknown, say "cannot confirm". Do this before the page that depends on it.
+- [ ] A family view as a default page: "All okay / Needs help", last checked, backup status per named app,
+      open-app links, the message button from phase 2. Advanced pages stay one click away.
+- [ ] Sidebar wording: "Workloads" becomes a plain name for apps.
+
+Click: as a look-only member on a phone.
+
+## Phase 6: continuity and proof for the owner (#6, #13, #14, #17, #18)
+
+- [ ] **Handover page (#13, #6):** where the recovery repository is, where credentials are kept, current
+      owners, and a second-owner check. Read-only, no secrets.
+- [ ] **Monthly summary (#14):** one dated printable page with status, backups, updates, access and explicit unknowns.
+- [ ] **API reference and a CI example (#17):** document `/api/v1`, bearer tokens and the one supported
+      read-only check. Docs only; no new endpoints.
+- [ ] **External uptime check (#18):** a setup note, then optionally an integration.
+
+## Phase 7: restore, then proof (#2, L)
+
+- [ ] First, a short investigation: what restore tooling exists in the cluster (Longhorn, VolSync) and what
+      the agent could drive safely. Write the finding down; it decides the design.
+- [ ] Record a "restore tested" result per volume (date, result, scope). Show "not tested" otherwise.
+- [ ] Restore into an isolated, clearly named target; never over production by default.
+- [ ] Only then a production handoff, with its own confirmation.
+
+Depends on phase 4 so restores are recorded.
+
+## Phase 8: act from the UI (#4, L; each item is its own change)
+
+All of these go through the existing pull-request path, show the exact target and impact first, and write to
+the history from phase 4.
+
+- [ ] Restart an app (Jordan, Alex). Smallest and most asked-for. Decide how it fits GitOps before building.
+- [ ] Scale and change requests and limits from the Resources tab (Priya, Dev).
+- [ ] Sync and roll back an app to a previous revision.
+- [ ] Node cordon, uncordon and drain, with an impact preview.
+- [ ] Certificate recheck.
+
+## Phase 9: app lifecycle (#5, only if phase 0 says so)
+
+- [ ] Take a Find apps preview through to a reviewed pull request in the `pods/` layout.
+- [ ] Remove an app with an explicit choice about its data.
+- [ ] Update an image tag.
+- [ ] A per-app settings and secret flow.
+
+If phase 0 settles on "operate, not deploy", close this phase and say so in the docs.
+
+## Later, each needs its own design
+
+- [ ] **MFA (#16, L).** The sign-in service has none and passkeys are listed as not done.
+- [ ] **Delegated "manage people" permission (#15, L).** Needed by Maria and the Payments team.
+- [ ] **Team and namespace scoping.** Not planned. Needs backend-enforced namespace authorization first.
+- [ ] Reachability labels per address, a secret inventory, an image vulnerability report, a total-loss
+      readiness checklist, storage growth ranking, a handover note for incidents.
+
+## Not planned
+
+- A plugin or module framework.
+- Cosmetic filters that look like access control.
+- Gating CI on React warnings.
