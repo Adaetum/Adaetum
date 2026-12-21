@@ -347,7 +347,8 @@ gum_status_render() {
   # instead of stacking cards or erasing a newer render midway through.
   (
     flock -x 9 || exit 0
-    TERM="${TERM:-linux}" clear >"${GUM_STATUS_TTY}" 2>/dev/null || true
+    TERM="${TERM:-linux}" tput cup 0 0 >"${GUM_STATUS_TTY}" 2>/dev/null || true
+    TERM="${TERM:-linux}" tput ed >"${GUM_STATUS_TTY}" 2>/dev/null || true
     "${GUM_BIN}" style --border rounded --border-foreground 39 --padding "0 1" --margin "1 0" \
       --foreground "$(gum_status_color "${STATUS_STATE:-RUNNING}")" \
       "${status_body}" >"${GUM_STATUS_TTY}" 2>/dev/null || true
