@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { timingSafeEqual } from "node:crypto";
 import { AccountStore, ROLES, type Mode, type Role } from "./accounts";
-import { createAuth, createPerson, deletePerson, listPeople, PeopleError, revokeSessions, setRole, setViewMode } from "./auth";
+import { createAuth, createPerson, deletePerson, listPeople, PeopleError, revokeSessions, setRole, setViewMode, setPinnedTiles } from "./auth";
 import { SetupCode } from "./setup";
 
 // The HTTP face of the auth service. Two audiences, kept apart:
@@ -118,12 +118,16 @@ export async function createService(options: ServiceOptions) {
       if (input instanceof Response) return input;
       if (readMode() === "replica") return json(409, { error: "replica_read_only" });
       if (!input || typeof input !== "object" || Array.isArray(input) ||
-          Object.keys(input).some((key) => key !== "id" && key !== "viewMode") ||
+          Object.keys(input).some((key) => key !== "id" && key !== "viewMode" && key !== "pinnedTiles") ||
           typeof (input as Record<string, unknown>).id !== "string" ||
-          !("viewMode" in input)) return json(400, { error: "invalid" });
+          (("viewMode" in input) === ("pinnedTiles" in input))) return json(400, { error: "invalid" });
       try {
-        const viewMode = setViewMode(db, (input as { id: string }).id, (input as { viewMode: unknown }).viewMode);
-        return json(200, { viewMode });
+        if ("viewMode" in input) {
+          const viewMode = setViewMode(db, (input as { id: string }).id, (input as { viewMode: unknown }).viewMode);
+          return json(200, { viewMode });
+        }
+        const pinnedTiles = setPinnedTiles(db, (input as { id: string }).id, (input as { pinnedTiles: unknown }).pinnedTiles);
+        return json(200, { pinnedTiles: JSON.parse(pinnedTiles) });
       } catch (error) {
         if (error instanceof PeopleError) return json(error.code === "not_found" ? 404 : 400, { error: error.code });
         throw error;

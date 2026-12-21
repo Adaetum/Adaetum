@@ -413,6 +413,7 @@ func runCluster(args []string) {
 		})
 	}
 	if reader := cluster.InClusterReader(); reader != nil {
+		registerAddressCheck(mux, reader.Get, guard)
 		if audit, err := auditlog.Open(*podLogsAudit); err != nil {
 			registerPodLogs(mux, reader, nil, guard)
 		} else {

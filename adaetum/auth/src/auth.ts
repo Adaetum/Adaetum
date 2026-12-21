@@ -39,6 +39,7 @@ export async function createAuth({ db, secret, baseURL }: AuthOptions) {
         // A person's UI preference is replicated with their account, but not writable
         // through Better Auth's generic update-user endpoint.
         viewMode: { type: "string", defaultValue: null, required: false, input: false },
+        pinnedTiles: { type: "string", defaultValue: null, required: false, input: false },
       },
     },
     // The page is served by whichever machine the person opened, so the only origin to
@@ -150,4 +151,23 @@ export function setViewMode(db: Database, id: string, viewMode: unknown): ViewMo
   requireUser(db, id);
   db.run('UPDATE "user" SET viewMode = ?, updatedAt = ? WHERE id = ?', [viewMode, new Date().toISOString(), id]);
   return viewMode;
+}
+
+export function setPinnedTiles(db: Database, id: string, pinnedTiles: unknown): string {
+  const seen = new Set<string>();
+  if (!Array.isArray(pinnedTiles) || pinnedTiles.length > 12 || !pinnedTiles.every((tile) => {
+    if (!tile || typeof tile !== "object" || Array.isArray(tile)) return false;
+    const keys = Object.keys(tile);
+    const valid = (tile.id === "health" || tile.id === "backups" || tile.id === "apps" ||
+      (tile.id === "metric" && ["disk", "memory", "workload-cpu"].includes(tile.metric))) &&
+      keys.length === (tile.id === "metric" ? 2 : 1);
+    const key = tile.id === "metric" ? `${tile.id}:${tile.metric}` : tile.id;
+    if (!valid || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  })) throw new PeopleError("invalid", "pinnedTiles must contain up to 12 known tiles");
+  requireUser(db, id);
+  const saved = JSON.stringify(pinnedTiles);
+  db.run('UPDATE "user" SET pinnedTiles = ?, updatedAt = ? WHERE id = ?', [saved, new Date().toISOString(), id]);
+  return saved;
 }

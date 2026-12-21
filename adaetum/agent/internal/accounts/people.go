@@ -56,7 +56,15 @@ func (a *PeopleAPI) me(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, who)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"id": who.ID, "email": who.Email, "name": who.Name, "role": who.Role, "viewMode": who.ViewMode})
+	var pinned any
+	if len(who.PinnedTiles) > 0 && string(who.PinnedTiles) != "null" {
+		if json.Unmarshal(who.PinnedTiles, &pinned) == nil {
+			if encoded, ok := pinned.(string); ok {
+				_ = json.Unmarshal([]byte(encoded), &pinned)
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"id": who.ID, "email": who.Email, "name": who.Name, "role": who.Role, "viewMode": who.ViewMode, "pinnedTiles": pinned})
 }
 
 func (a *PeopleAPI) preferences(w http.ResponseWriter, r *http.Request) {
@@ -74,6 +82,22 @@ func (a *PeopleAPI) preferences(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	raw, exists := fields["viewMode"]
+	if !exists {
+		raw, exists = fields["pinnedTiles"]
+		if !exists || !validPinnedTileJSON(raw) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid"})
+			return
+		}
+		saved, err := a.Client.SetPinnedTiles(r.Context(), who.ID, raw)
+		if err != nil {
+			relay(w, err)
+			return
+		}
+		var tiles any
+		_ = json.Unmarshal(saved, &tiles)
+		writeJSON(w, http.StatusOK, map[string]any{"pinnedTiles": tiles})
+		return
+	}
 	if !exists {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid"})
 		return
@@ -107,6 +131,37 @@ func (a *PeopleAPI) preferences(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"viewMode": savedMode})
+}
+
+func validPinnedTileJSON(raw json.RawMessage) bool {
+	var tiles []struct {
+		ID     string `json:"id"`
+		Metric string `json:"metric"`
+	}
+	if json.Unmarshal(raw, &tiles) != nil || len(tiles) > 12 {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, tile := range tiles {
+		key := tile.ID
+		if tile.ID == "metric" {
+			key += ":" + tile.Metric
+		}
+		if seen[key] {
+			return false
+		}
+		seen[key] = true
+		switch tile.ID {
+		case "health", "backups", "apps":
+		case "metric":
+			if tile.Metric != "disk" && tile.Metric != "memory" && tile.Metric != "workload-cpu" {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func (a *PeopleAPI) list(w http.ResponseWriter, r *http.Request) {

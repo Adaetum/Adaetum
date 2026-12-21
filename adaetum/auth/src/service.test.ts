@@ -118,6 +118,11 @@ describe("per-person view choice", () => {
     expect((m.db.query('SELECT viewMode FROM "user" WHERE id = ?').get(member.id) as any).viewMode).toBe("basic");
     expect((await internal(m, "PUT", "/internal/me/preferences", { id: member.id, viewMode: "nope" })).status).toBe(400);
     expect((await internal(m, "PUT", "/internal/me/preferences", { id: owner.id, viewMode: null })).status).toBe(200);
+    const dashboard = [{ id: "health" }, { id: "metric", metric: "memory" }];
+    expect((await internal(m, "PUT", "/internal/me/preferences", { id: member.id, pinnedTiles: dashboard })).data).toEqual({ pinnedTiles: dashboard });
+    expect((await internal(m, "PUT", "/internal/me/preferences", { id: member.id, pinnedTiles: [{ id: "metric", metric: "secret" }] })).status).toBe(400);
+    expect((await internal(m, "PUT", "/internal/me/preferences", { id: member.id, pinnedTiles: Array(13).fill({ id: "health" }) })).status).toBe(400);
+    expect((m.db.query('SELECT pinnedTiles FROM "user" WHERE id = ?').get(member.id) as any).pinnedTiles).toBe(JSON.stringify(dashboard));
     const cookie = (await signIn(m, "member@example.test"))!;
     await call(m, "POST", "/api/auth/update-user", { viewMode: "advanced" }, { cookie });
     expect((m.db.query('SELECT viewMode FROM "user" WHERE id = ?').get(member.id) as any).viewMode).toBe("basic");
@@ -369,20 +374,22 @@ describe("copying accounts to another machine", () => {
     expect((await call(host, "POST", "/api/auth/sign-out", {}, { cookie })).status).toBe(200);
   });
 
-  test("schema 2 round-trips viewMode and schema 1 snapshots are accepted with null", async () => {
+  test("schema 3 round-trips preferences and schema 1 snapshots are accepted with null", async () => {
     const pod = await machine();
     await setUpOwner(pod);
     const person = (await internal(pod, "GET", "/internal/people")).data.people[0];
     await internal(pod, "PUT", "/internal/me/preferences", { id: person.id, viewMode: "advanced" });
+    await internal(pod, "PUT", "/internal/me/preferences", { id: person.id, pinnedTiles: [{ id: "metric", metric: "disk" }] });
     const host = await machine("replica");
     const newCopy = await copy(pod, host);
     expect(newCopy.status).toBe(200);
     expect((await host.db.query('SELECT viewMode FROM "user"').get() as any).viewMode).toBe("advanced");
+    expect((await host.db.query('SELECT pinnedTiles FROM "user"').get() as any).pinnedTiles).toBe('[{"id":"metric","metric":"disk"}]');
 
     const oldHost = await machine("replica");
     const legacy = (await internal(pod, "GET", "/internal/snapshot")).data;
     legacy.schema = 1;
-    legacy.users = legacy.users.map(({ viewMode, ...user }: any) => user);
+    legacy.users = legacy.users.map(({ viewMode, pinnedTiles, ...user }: any) => user);
     expect((await internal(oldHost, "POST", "/internal/snapshot", legacy)).data.status).toBe("applied");
     expect((await oldHost.db.query('SELECT viewMode FROM "user"').get() as any).viewMode).toBeNull();
     expect((await internal(oldHost, "POST", "/internal/snapshot", { ...legacy, epoch: "" })).data.reason).toBe("invalid");

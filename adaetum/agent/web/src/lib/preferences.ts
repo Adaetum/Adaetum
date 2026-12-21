@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from "react";
 import { ViewMode, defaultViewMode, resolveViewMode, shouldMigrateViewMode } from "./viewMode";
 import { saveViewMode } from "./viewModeApi";
+import { PinnedTile, DEFAULT_PINNED_TILES, mergePinnedTiles } from "./pinnedTiles";
+import { savePinnedTiles } from "./pinnedTilesApi";
 
 // Interface preferences kept in this browser, like the colour theme. They shape how the
 // dashboard looks and never change what the agent does, so they need no sign-in and no
@@ -45,6 +47,39 @@ let viewHasChoice = false;
 let accountViewMode: ViewMode | null | undefined;
 let saveFailedAt: "sidebar" | "settings" | null = null;
 let migrationAttempted = false;
+let pinned: PinnedTile[] = readPinned();
+let pinnedIdentity: string | null = null;
+let pinnedAccount: PinnedTile[] | null | undefined;
+function readPinned(): PinnedTile[] {
+  try { const saved = window.localStorage.getItem("adaetum.pinnedTiles"); return saved ? mergePinnedTiles(JSON.parse(saved)) : DEFAULT_PINNED_TILES; }
+  catch { return DEFAULT_PINNED_TILES; }
+}
+export function setPinnedIdentity(id: string | null, viaToken: boolean, accountTiles?: PinnedTile[] | null): void {
+  pinnedIdentity = !viaToken ? id : null;
+  pinnedAccount = accountTiles;
+  let browserFallback = false;
+  if (!viaToken && id && !accountTiles) {
+    try { browserFallback = window.localStorage.getItem(`adaetum.pinnedTiles.failed.${id}`) === "1"; } catch { /* account default */ }
+  }
+  pinned = !viaToken && id && !browserFallback ? (accountTiles ? mergePinnedTiles(accountTiles) : DEFAULT_PINNED_TILES) : readPinned();
+  viewListeners.forEach((listener) => listener());
+}
+export function usePinnedTiles(): PinnedTile[] {
+  return useSyncExternalStore((listener) => { viewListeners.add(listener); return () => viewListeners.delete(listener); }, () => pinned, () => DEFAULT_PINNED_TILES);
+}
+export async function choosePinnedTiles(next: PinnedTile[]): Promise<void> {
+  pinned = mergePinnedTiles(next);
+  try { window.localStorage.setItem("adaetum.pinnedTiles", JSON.stringify(pinned)); } catch { /* session-only */ }
+  viewListeners.forEach((listener) => listener());
+  if (!pinnedIdentity || pinnedAccount === undefined) return;
+  const result = await savePinnedTiles(pinned);
+  if (result === "saved") {
+    pinnedAccount = pinned;
+    try { window.localStorage.removeItem(`adaetum.pinnedTiles.failed.${pinnedIdentity}`); } catch { /* server is still authoritative */ }
+  } else {
+    try { window.localStorage.setItem(`adaetum.pinnedTiles.failed.${pinnedIdentity}`, "1"); } catch { /* session-only */ }
+  }
+}
 
 function readViewMode(): ViewMode | null {
   try {

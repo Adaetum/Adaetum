@@ -87,6 +87,7 @@ export interface Me {
   role: string;
   viaToken?: boolean;
   viewMode?: ViewMode | null;
+  pinnedTiles?: import("./pinnedTiles").PinnedTile[] | null;
 }
 
 // useMe says who the agent thinks you are, or null when it has no accounts (then there is
