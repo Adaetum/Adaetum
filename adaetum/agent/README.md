@@ -87,13 +87,13 @@ appliances without internet access. It is read-only and organized as:
   this agent reports on (shown even when the cluster view can't be read).
   Pages are linkable (`#/workloads?problems=1`), and light, dark, and system themes are
   supported.
-- **Find apps**: searches public Helm charts (Artifact Hub) and container images
+- **Add an app**: searches public Helm charts (Artifact Hub) and container images
   (Docker Hub) and shows who publishes each and a rough starting-point draft.
   Converting an app to the repo's own `pods/` layout is a separate step. It installs
   nothing. The assistant uses the same two searches (`search_apps`,
   `preview_app_install`). Only those two fixed hosts are contacted, and every
   result is treated as untrusted text (`internal/catalog`). The same package serves
-  app logos for the cards on the Apps and Find apps pages. The agent fetches them
+  app logos for the cards on the Apps and Add an app pages. The agent fetches them
   (never the browser): first from the community dashboard-icons set (keyed by exact app name), then from Artifact Hub when a well-used chart has
   exactly that name (or, for a Helm app, the very chart Argo CD deploys it from), then Docker Hub (a logo a
   verified, official or well-used image of that name has uploaded), then GitHub: the

@@ -72,7 +72,7 @@ export function Explore() {
 
   return (
     <>
-      <PageHeader title="Find apps" description="Search public apps. You see who publishes it and what to check first; nothing is installed from this page." />
+      <PageHeader title="Add an app" description="Nothing is installed from this page. Search public apps to see who publishes each one and what to check first, then turn a result into a change for review." />
       {needsSignIn ? (
         <Login rejected={token !== ""} onSignedIn={() => setNeedsSignIn(false)} />
       ) : (

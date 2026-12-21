@@ -241,7 +241,7 @@ func runServe(args []string) {
 	// nothing else installed. It is the catch-all route; the API routes above are
 	// more specific and win.
 	// The app explorer (and the logos on the app cards) also works on a host agent, so
-	// the Apps and Find apps pages behave the same wherever the page is served from.
+	// the Apps and Add an app pages behave the same wherever the page is served from.
 	// With a token configured the routes need it; on plain loopback there is none.
 	catalogAPI := &catalog.API{}
 	if guard != nil {

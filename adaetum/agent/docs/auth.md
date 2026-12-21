@@ -11,6 +11,10 @@ leaking does not open the others. Code: `internal/identity`, `internal/cluster`,
 | **Cluster agent to host** (read-only) | The cluster agent the host joined | The cluster signs each request with the certificate key it serves HTTPS with; the host accepts it only if that certificate hashes to the fingerprint it pinned when it joined. The signature covers the method, path, the target host, a timestamp and a one-time nonce. Only read routes use it (`GET /api/v1/cluster/runs`, which feeds the cluster's Runs page); nothing it reaches can change a host. The address and certificate to call come from the host's own signed check-in. |
 | **Enrollment** (becoming known) | An operator allowed this host to join | A one-time join token, minted by a signed-in person, valid up to 7 days, stored only as a hash. |
 
+Each install serves one trusted group, kept in one private recovery repository.
+Accounts and roles apply to the whole cluster, and the web page is not a boundary
+between teams or customers inside it.
+
 ## The cluster agent's TLS key
 
 Hosts pin the cluster agent's TLS **key** (not its certificate), so the certificate can be remade

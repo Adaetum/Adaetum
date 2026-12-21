@@ -16,9 +16,12 @@ branch. Rocky Linux 10 on one machine is the supported starting point. See
 [Project status and boundaries](#project-status-and-boundaries) and the
 [versioning policy](docs/versioning.md).
 
-Adaetum is an opinionated platform-activation project for homelab operators. It
-guides you from a new machine to an RKE2 cluster with GitOps, secrets, identity,
-recovery, observability, and host maintenance integrated from the beginning.
+Adaetum is an opinionated platform-activation project. It helps you deploy a
+private server stack and then operate it: from a new machine to an RKE2 cluster
+with GitOps, secrets, identity, recovery, observability, and host maintenance
+integrated from the beginning. It is built for operators, and for the families,
+small teams, and small businesses they run it for. Each install serves one
+trusted group; it is not multi-customer hosting.
 
 The name is a play on *adytum*: the inner sanctuary of a Greek temple. The idea
 is simple—your infrastructure should have a protected source of truth, a clear
@@ -122,7 +125,7 @@ it is where an operator sees the state of the platform and acts on it:
   resources, scaling and storage.
 - **Cluster:** which servers run the agent, host details, and Adaetum updates
   with a stable or beta channel.
-- **Find apps:** search public Helm charts and container images and turn a result
+- **Add an app:** search public Helm charts and container images and turn a result
   into a reviewable draft in the repository's own `pods/` layout.
 - **Automation, Security, People, Settings:** run catalogued Ansible playbooks
   (off by default, with a rehearsal first and a record of every launch),

@@ -474,7 +474,7 @@ Storage tabs show "now, then suggested" values and offer "Fix with assistant", b
 person has no button that turns the same suggestion into a change; `run_host_command` and
 the storage "grow a volume" proposal have assistant tools and no clear screen; the
 Cluster page does have join tokens and approving a machine; Security, Embedding, Memory,
-Automation and Find apps match their tools.
+Automation and Add an app match their tools.
 
 - [ ] Write the parity table and close its gaps. One row per assistant tool and per
   MCP tool: what it does, which web screen does the same, and whether both go through

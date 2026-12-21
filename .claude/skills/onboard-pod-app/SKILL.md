@@ -33,7 +33,7 @@ disagree, the repository wins; fix the skill and say so in the report.
 
 Ask only what you cannot read from the source; propose defaults.
 
-1. The source: a Find apps result (`kind` + `id`), an image, or a repository URL.
+1. The source: an Add an app result (`kind` + `id`), an image, or a repository URL.
    A GitHub repository must be built into an image first (see "Not covered").
 2. App name (lower-case, dashes) and **category**: the folder under `pods/`
    (`games`, `observability`, `portal`, ...). Reuse an existing category when one fits.
@@ -233,7 +233,7 @@ file: change its template or source and re-render.
    them inside `$SCRATCH` checks the scratch tree.
 3. **Gather facts** from the source: publisher, version, license, default values or
    Dockerfile, ports, data paths, whether it runs as root, what it needs to start.
-   `search_apps` / `preview_app_install` (Find apps) give publisher and security flags.
+   `search_apps` / `preview_app_install` (Add an app) give publisher and security flags.
 4. **Write Tier 0** into `$SCRATCH/pods/<c>/`.
 5. **Validate** inside `$SCRATCH`:
    ```bash

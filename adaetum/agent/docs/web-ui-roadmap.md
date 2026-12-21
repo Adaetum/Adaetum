@@ -86,11 +86,11 @@ Decided:
 
 To do:
 
-- [ ] Write the positioning into the README and the Find apps page (rename, and the note at the top).
-- [ ] **Single-tenant statement.** One sentence in `docs/auth.md`: roles are cluster-wide, and the UI is not a
+- [x] Write the positioning into the README, and rename Find apps to "Add an app" (the note stays at the top).
+- [x] **Single-tenant statement.** One sentence in `docs/auth.md`: roles are cluster-wide, and the UI is not a
       team isolation boundary. Add the same note beside the Workloads filters. This still holds with
       "deploy and operate": the product serves one trusted group per cluster.
-- [ ] **Logs and the boundary.** Record in `docs/security-boundary.md` that the agent holds `get pods/log`
+- [x] **Logs and the boundary.** Record in `docs/security-boundary.md` that the agent holds `get pods/log`
       cluster-wide, why, and the defaults above. Phase 3 can start after this.
 
 ## Phase 1: words and safety (frontend only, low risk)
@@ -146,13 +146,13 @@ Design settled from the research and the owner's answers:
 
 To do:
 
-- [ ] Add `container` names (regular and init) to the pod report in the Go inspector and the `Pod` type in
+- [x] Add `container` names (regular and init) to the pod report in the Go inspector and the `Pod` type in
       `web/src/api.ts`, so the UI can offer a container choice and "previous instance".
-- [ ] The RBAC rule and the `docs/security-boundary.md` paragraph (research drafted it: read-only API request,
+- [x] The RBAC rule and the `docs/security-boundary.md` paragraph (research drafted it: read-only API request,
       not host access; open to everyone signed in; every read recorded; best-effort redaction).
-- [ ] The endpoint, redaction, audit and Go tests (limits, exclusion, audit failure, truncation).
-- [ ] The assistant tool in `internal/clustertools`, calling the same endpoint.
-- [ ] UI: a "Logs" action on the app's Details tab: container choice, previous instance, time window, text search,
+- [x] The endpoint, redaction, audit and Go tests (limits, exclusion, audit failure, truncation).
+- [x] The assistant tool in `internal/clustertools`, calling the same endpoint.
+- [x] UI: a "Logs" action on the app's Details tab: container choice, previous instance, time window, text search,
       truncated and redaction notices, and unavailable, empty and refused states.
 - [ ] Try it on the dev VM with `task dev:push`, once it is up.
 
@@ -179,9 +179,11 @@ details. Shared-token actions show as "operator". The reader lives in a small ex
 
 Build in three steps:
 
-- [ ] **4a, timeline from sources that already work:** security changes, Ansible runs and the run journal. A
+- [x] **4a, timeline from sources that already work:** security changes, Ansible runs and the run journal. A
       cluster-agent endpoint and a "What changed" page with time and app filters and CSV export. Each attention
       item links to "what changed in the last hour".
+      Shipped with releases, backup volumes, notifications, backups and previews read from their existing
+      audit files. Not yet: the "last hour" link from each attention item, and a per-app filter.
 - [ ] **4b, make the missing changes recorded:** account role changes, removals and sign-ins; notification,
       backup, release and preview changes; all to one known, persistent, readable destination with a retention
       rule. Then add them to the timeline. This is the part that answers an auditor.
@@ -197,9 +199,9 @@ from data that exists today; the per-app backup status below follows once the ma
 
 - [ ] **App-to-volume mapping** in the backup data, so backup status can be shown per app. Where the mapping is
       unknown, say "cannot confirm". Do this before the page that depends on it.
-- [ ] A family view as a default page: "All okay / Needs help", last checked, backup status per named app,
+- [x] (Home shipped without per-app backup status, which waits on the mapping above) A family view as a default page: "All okay / Needs help", last checked, backup status per named app,
       open-app links, the message button from phase 2. Advanced pages stay one click away.
-- [ ] Sidebar wording: "Workloads" becomes a plain name for apps.
+- [x] Sidebar wording: "Workloads" becomes a plain name for apps.
 
 Click: as a look-only member on a phone.
 
@@ -269,6 +271,17 @@ Add each page or flow here as it ships. Clear a line only after a person has use
   Notifications; the "Copy a request" forgot-password button; the four new confirmations and the offline-host
   note; People and Alerts in the sidebar; the Workloads "display only" line; touch tap targets at 44px; the
   collapsed connection dot's text alternative. Also check the page at 360px width and 200% zoom.
+
+- Phase 2 (`e088e42`): the "Copy a message" button on Overview warnings, and the what, who and next lines.
+- Phase 3 Logs (`f244745`): pod and container choice, previous instance, time window, search, copy and
+  download, and the empty, truncated, refused, gone and unavailable messages. Check a member can read them.
+  Check the secret store's pods are refused on a live cluster (pod name prefix `openbao-csi-provider`).
+- Phase 4 What changed (`9ba895b`): admins and owners see it and members do not; filters; CSV export; the
+  sources shown as unavailable when a file is missing.
+- Phase 5 Basic and Advanced (`5c333e8`): the switch in the sidebar footer and Settings; Home; the choice
+  following the person across two devices; shared-token sign-in; a failed save note; the bare address landing
+  on Home in Basic and Overview in Advanced. Upgrade order matters: hosts and their sign-in service first.
+- The "Add an app" rename: sidebar label, page title and note.
 
 ## Not planned
 

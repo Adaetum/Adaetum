@@ -5,7 +5,7 @@ export const ROUTES = [
   { id: "home", label: "Home" },
   { id: "overview", label: "Overview" },
   { id: "workloads", label: "Workloads" },
-  { id: "explore", label: "Find apps" },
+  { id: "explore", label: "Add an app" },
   { id: "automation", label: "Automation" },
   { id: "cluster", label: "Cluster" },
   { id: "backups", label: "Backups" },

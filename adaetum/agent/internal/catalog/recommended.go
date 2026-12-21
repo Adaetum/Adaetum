@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// recommendedApps is the short, hand-picked list the Find apps page offers before anyone
+// recommendedApps is the short, hand-picked list the Add an app page offers before anyone
 // searches: well-known, self-hostable apps whose charts are maintained and widely used.
 //
 // It is a list of Artifact Hub package IDs, not copies of their details. Stars, version,
