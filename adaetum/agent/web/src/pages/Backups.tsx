@@ -1,9 +1,9 @@
-import { Button, Callout, Card, Code, Flex, Select, Tabs, Text, TextField } from "@radix-ui/themes";
+import { AlertDialog, Button, Callout, Card, Code, Flex, Select, Tabs, Text, TextField } from "@radix-ui/themes";
 import { CircleAlert } from "lucide-react";
 import { FormEvent, useEffect, useState } from "react";
 import { PageHeader } from "../components/PageHeader";
 import { StatusBadge } from "../components/StatusBadge";
-import { AccountChoice, BackupVolume, BackupsState, CloudflareAccount, Schedule, StorageInfo, StorageRequest, StorageResult, chooseStorage, getDefaultRule, saveSchedules, setDefaultRule, setVolumeMode, useBackups } from "../lib/backupsApi";
+import { AccountChoice, BackupVolume, BackupsState, CloudflareAccount, DEFAULT_SYNC_SETTINGS, SYNC_INTERVALS, Schedule, SyncSettings, StorageInfo, StorageRequest, StorageResult, chooseStorage, getDefaultRule, removeStorage, saveSchedules, saveSyncSettings, setDefaultRule, setVolumeMode, useBackups } from "../lib/backupsApi";
 import { formatBytes } from "../lib/format";
 
 // The Backups page. A volume is protected in one of two different ways, and each way has its own
@@ -290,13 +290,13 @@ function SyncTab({ state, refresh }: { state: BackupsState; refresh: () => void 
     : { tone: "amber" as const, label: "Starting", text: "VolSync is installed but its pod is not ready yet." };
   return (
     <Flex direction="column" gap="3">
-      <Text size="2" color="gray">A stream rather than a job: a separate pod (VolSync) keeps copying each volume on sync every 15 minutes, encrypted before it leaves the cluster. It is deployed by pull request when the first volume uses sync and removed when none do.</Text>
+      <Text size="2" color="gray">A stream rather than a job: a separate pod (VolSync) keeps copying each volume on sync on a short interval (set below), encrypted before it leaves the cluster. It is deployed by pull request when the first volume uses sync and removed when none do.</Text>
       <Card size="3">
         <Flex direction="column" gap="3">
           <Flex gap="2" align="center"><Text size="3" weight="medium">VolSync pod</Text><StatusBadge tone={pod.tone}>{pod.label}</StatusBadge></Flex>
           <Text size="2" color="gray">{pod.text}</Text>
           <Flex gap="3" wrap="wrap">
-            <Facts items={[["Pod replicas ready", state.syncInstalled ? `${state.sync.ready} of ${state.sync.desired}` : "—"], ["Copies every", "15 minutes"], ["Volumes on sync", String(synced.length)], ["In use now", formatBytes(synced.reduce((sum, volume) => sum + volume.usedBytes, 0))]]} />
+            <Facts items={[["Pod replicas ready", state.syncInstalled ? `${state.sync.ready} of ${state.sync.desired}` : "—"], ["Copies every", SYNC_INTERVALS.find((item) => item.minutes === (state.syncSettings ?? DEFAULT_SYNC_SETTINGS).intervalMinutes)?.label ?? "—"], ["Volumes on sync", String(synced.length)], ["In use now", formatBytes(synced.reduce((sum, volume) => sum + volume.usedBytes, 0))]]} />
           </Flex>
         </Flex>
       </Card>
@@ -310,10 +310,64 @@ function SyncTab({ state, refresh }: { state: BackupsState; refresh: () => void 
               <tbody>{synced.map((volume) => <tr key={volume.name}><td>{claimName(volume)}</td><td><Sizes volume={volume} /></td><td>{age(volume.lastSyncAt)}</td></tr>)}</tbody>
             </table></Scroll>
           )}
-          <Text size="1" color="gray">The copy interval and retention are declared per volume in the cluster repository (pods/volsync). Editing them from this page is not built yet.</Text>
         </Flex>
       </Card>
+      <SyncSettingsCard current={state.syncSettings ?? DEFAULT_SYNC_SETTINGS} ready={synced.length > 0} onDone={refresh} />
     </Flex>
+  );
+}
+
+// How often synced volumes are copied and how many copies are kept. One setting for all of them;
+// saving opens a pull request, because each volume's copy job is declared in the repository.
+function SyncSettingsCard({ current, ready, onDone }: { current: SyncSettings; ready: boolean; onDone: () => void }) {
+  const [draft, setDraft] = useState<SyncSettings>(current);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [proposal, setProposal] = useState<string | null>(null);
+  useEffect(() => setDraft(current), [current]);
+  const changed = JSON.stringify(draft) !== JSON.stringify(current);
+  const setCount = (key: "hourly" | "daily" | "weekly", value: string) => setDraft({ ...draft, [key]: Math.max(0, Math.min(60, Math.floor(Number(value) || 0))) });
+  async function save() {
+    setBusy(true);
+    setError(null);
+    try {
+      setProposal((await saveSyncSettings(draft)).proposalUrl);
+      onDone();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Card size="3">
+      <Flex direction="column" gap="2">
+        <Text size="3" weight="medium">Copy interval and copies kept</Text>
+        <Text size="2" color="gray">The same for every volume on sync. Shorter intervals lose less if something goes wrong but send more data. Copies kept is how many of each kind restic holds on to: the newest per hour, per day and per week.</Text>
+        {!ready ? <Text size="2" color="gray">Put a volume on sync first; these settings apply to the volumes that are.</Text> : (
+          <>
+            <Flex gap="3" wrap="wrap" align="end">
+              <label>
+                <Text as="div" size="1" color="gray">Copy every</Text>
+                <Select.Root size="1" value={String(draft.intervalMinutes)} onValueChange={(value) => setDraft({ ...draft, intervalMinutes: Number(value) })}>
+                  <Select.Trigger aria-label="Copy interval" />
+                  <Select.Content>{SYNC_INTERVALS.map((item) => <Select.Item key={item.minutes} value={String(item.minutes)}>{item.label}</Select.Item>)}</Select.Content>
+                </Select.Root>
+              </label>
+              {(["hourly", "daily", "weekly"] as const).map((key) => (
+                <label key={key}>
+                  <Text as="div" size="1" color="gray">Keep {key}</Text>
+                  <TextField.Root size="1" type="number" min={0} max={60} value={String(draft[key])} onChange={(event) => setCount(key, event.target.value)} aria-label={`Copies to keep, ${key}`} style={{ width: 80 }} />
+                </label>
+              ))}
+              <Button size="1" loading={busy} disabled={!changed || draft.hourly + draft.daily + draft.weekly === 0} onClick={save}>Save as a pull request</Button>
+            </Flex>
+            {error && <Problem message={error} />}
+            {proposal && <Text size="2">Review and merge <a href={proposal} target="_blank" rel="noreferrer">the pull request</a> to apply it. The page shows what is merged.</Text>}
+          </>
+        )}
+      </Flex>
+    </Card>
   );
 }
 
@@ -331,6 +385,21 @@ function StorageCard({ tier, info, scheduledInfo, onDone }: { tier: "scheduled" 
   const [done, setDone] = useState<StorageResult | null>(null);
   const set = (patch: Partial<StorageRequest>) => setForm({ ...form, ...patch });
   const canReuse = tier === "sync" && scheduledInfo?.configured;
+  const [removing, setRemoving] = useState(false);
+  const [removal, setRemoval] = useState<{ step: "merge" | "removed"; proposalUrl?: string } | null>(null);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+  async function remove() {
+    setRemoving(true);
+    setRemoveError(null);
+    try {
+      setRemoval(await removeStorage(tier));
+      onDone();
+    } catch (err) {
+      setRemoveError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRemoving(false);
+    }
+  }
 
   if (info?.configured && !done) {
     return (
@@ -338,7 +407,29 @@ function StorageCard({ tier, info, scheduledInfo, onDone }: { tier: "scheduled" 
         <Flex direction="column" gap="1">
           <Flex gap="2" align="center"><Text size="3" weight="medium">Storage</Text><StatusBadge tone="green">Set up</StatusBadge></Flex>
           <Text size="2">{PROVIDER_LABEL[info.provider ?? ""] ?? info.provider}: <Code>{info.bucket}</Code></Text>
-          <Text size="1" color="gray">The credentials are in OpenBao and are not shown. To change them, remove the secret there and choose storage again.</Text>
+          <Text size="1" color="gray">The credentials are in OpenBao and are not shown. To change the storage, remove it here and choose again.</Text>
+          <Flex gap="2" align="center" mt="1">
+            <AlertDialog.Root>
+              <AlertDialog.Trigger><Button size="1" variant="soft" color="red" loading={removing}>Remove this storage</Button></AlertDialog.Trigger>
+              <AlertDialog.Content maxWidth="460px">
+                <AlertDialog.Title>Remove {tier === "scheduled" ? "scheduled backup" : "sync"} storage?</AlertDialog.Title>
+                <AlertDialog.Description size="2">
+                  {tier === "scheduled"
+                    ? "This opens a pull request that turns scheduled backups off. After you merge it, remove the storage again to forget the credentials. "
+                    : "The credentials, including the encryption password, are taken out of OpenBao. "}
+                  Nothing is deleted at the provider and the copies in the bucket stay. The credentials are only set aside, so an operator can restore them
+                  {tier === "sync" ? ", which is the only way to read the copies already made" : ""}. It is refused while any volume still uses this storage.
+                </AlertDialog.Description>
+                <Flex gap="3" mt="4" justify="end">
+                  <AlertDialog.Cancel><Button variant="soft" color="gray">Keep it</Button></AlertDialog.Cancel>
+                  <AlertDialog.Action><Button color="red" onClick={remove}>Remove</Button></AlertDialog.Action>
+                </Flex>
+              </AlertDialog.Content>
+            </AlertDialog.Root>
+          </Flex>
+          {removeError && <Problem message={removeError} />}
+          {removal?.step === "merge" && <Text size="2">Review and merge <a href={removal.proposalUrl} target="_blank" rel="noreferrer">the pull request</a> to turn scheduled backups off, then remove the storage again to forget the credentials.</Text>}
+          {removal?.step === "removed" && <Text size="2">The credentials were set aside. Choose storage again below once the page refreshes.</Text>}
         </Flex>
       </Card>
     );

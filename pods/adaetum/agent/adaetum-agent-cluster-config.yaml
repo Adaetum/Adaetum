@@ -7,3 +7,6 @@ data:
   GITEA_REPO_NAME: 'cluster'
   GITOPS_REPO_BRANCH: 'main'
   GITEA_PUBLIC_HOST: 'gitea.adaetum.invalid'
+  PREVIEWS_MAX_OPEN: '2'
+  PREVIEWS_EXPIRE_HOURS: '24'
+  TAILSCALE_DOMAIN: 'example-tailnet.ts.net'

@@ -90,10 +90,10 @@ func call(t *testing.T, tools []mcp.Tool, name string, args any) (any, error) {
 
 func TestEveryToolThatChangesSomethingSaysSoAndReadersDoNot(t *testing.T) {
 	changes := map[string]bool{
-		"propose_agent_release": true, "launch_playbook": true, "cancel_playbook_run": true, "run_host_command": true, "create_join_token": true,
+		"propose_agent_release": true, "propose_change_with_preview": true, "set_volume_backup_mode": true, "set_backup_default_rule": true, "set_backup_schedules": true, "set_sync_settings": true, "remove_backup_storage": true, "launch_playbook": true, "cancel_playbook_run": true, "run_host_command": true, "create_join_token": true,
 		"approve_host": true, "set_security_setting": true, "forget": true, "set_embedding": true, "reembed_memories": true,
 	}
-	reads := []string{"get_embedding", "test_embedding", "get_cluster", "list_playbooks", "list_playbook_runs", "get_playbook_run", "get_security_settings", "recall", "remember", "search_apps", "preview_app_install"}
+	reads := []string{"get_embedding", "test_embedding", "get_cluster", "list_playbooks", "list_playbook_runs", "get_playbook_run", "get_security_settings", "recall", "remember", "search_apps", "preview_app_install", "get_backups", "get_backup_default_rule"}
 	seen := map[string]bool{}
 	for _, tool := range Tools(agentapi.Client{}, Options{}) {
 		seen[tool.Name] = true

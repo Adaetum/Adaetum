@@ -1,0 +1,7 @@
+# Set by the previews ApplicationSet (../applicationset.yaml.tmpl), never by hand.
+# With no service nothing is created: an app that does not declare a front door in its
+# .app.yaml (preview_service, preview_port) simply has no address.
+service: ""
+port: 80
+# The tailnet machine name, preview-<pull request number>-<app>.
+host: ""

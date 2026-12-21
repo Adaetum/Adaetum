@@ -87,6 +87,8 @@ type RKE2 struct {
 	KubeServices []Service `json:"kubeServices,omitempty"`
 	// Vault is whether OpenBao is open. Only the cluster agent fills it (additive field).
 	Vault *Vault `json:"vault,omitempty"`
+	// Previews are the running pull-request previews, found among ArgoApps (additive field).
+	Previews []Preview `json:"previews,omitempty"`
 }
 
 // Vault is OpenBao's lock state. A sealed OpenBao is a cluster-wide fault that shows up
@@ -145,6 +147,8 @@ type Inspector struct {
 	// Vault asks whether OpenBao is open. Only the cluster agent sets it; it never fails,
 	// so an OpenBao that cannot be reached comes back as Reachable false.
 	Vault func(ctx context.Context) *Vault
+	// TailnetDomain (such as example.ts.net) turns a preview's name into its private address.
+	TailnetDomain string
 
 	// The last directory measurement, so repeated reports do not re-walk it.
 	measureMutex  sync.Mutex

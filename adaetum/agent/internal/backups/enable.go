@@ -57,6 +57,9 @@ var dns1123 = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`)
 type Vault interface {
 	ReadFields(ctx context.Context, path string) (fields map[string]any, version int, found bool, err error)
 	WriteFields(ctx context.Context, path string, fields map[string]any, expectedVersion int) error
+	// DeleteFields soft-deletes the secret: OpenBao keeps the data, and only a person with its
+	// own access can bring it back. The agent can never destroy it.
+	DeleteFields(ctx context.Context, path string) error
 }
 
 // Changes is one pull request: files to add, files to replace, files to delete.

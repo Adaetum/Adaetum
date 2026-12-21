@@ -28,6 +28,8 @@ var branchName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]*$`)
 type Proposal struct {
 	URL    string `json:"url"`
 	Branch string `json:"branch"`
+	// Number is the pull request's number; previews use it in their address.
+	Number int `json:"number,omitempty"`
 }
 
 // GitOps proposes an update to exactly one known file on a new branch in the
@@ -327,5 +329,102 @@ func (g GitOps) ProposeChanges(ctx context.Context, branchPrefix, title, body st
 	if g.PublicHost != "" {
 		base = "https://" + g.PublicHost
 	}
-	return Proposal{URL: fmt.Sprintf("%s/%s/%s/pulls/%d", base, url.PathEscape(g.Owner), url.PathEscape(g.Repository), pull.Number), Branch: branch}, nil
+	return Proposal{URL: fmt.Sprintf("%s/%s/%s/pulls/%d", base, url.PathEscape(g.Owner), url.PathEscape(g.Repository), pull.Number), Branch: branch, Number: pull.Number}, nil
+}
+
+// ReadFile returns one file from the repository's base branch, for checking what a change
+// would sit next to. A missing file is an error.
+func (g GitOps) ReadFile(ctx context.Context, path string) ([]byte, error) {
+	if err := g.configured(); err != nil {
+		return nil, err
+	}
+	prefix := "/api/v1/repos/" + url.PathEscape(g.Owner) + "/" + url.PathEscape(g.Repository)
+	var file struct {
+		Content string `json:"content"`
+	}
+	if err := g.call(ctx, "GET", prefix+"/contents/"+path+"?ref="+url.QueryEscape(g.Branch), nil, &file); err != nil {
+		return nil, err
+	}
+	return base64.StdEncoding.DecodeString(strings.ReplaceAll(file.Content, "\n", ""))
+}
+
+// CountOpenPulls counts open pull requests whose branch starts with branchPrefix. It reads
+// at most 10 pages of 50, which is far more than any cap the previews allow; reaching the
+// end of that range is reported as an error rather than a short count, so a caller that
+// enforces a cap fails closed.
+func (g GitOps) CountOpenPulls(ctx context.Context, branchPrefix string) (int, error) {
+	if err := g.configured(); err != nil {
+		return 0, err
+	}
+	prefix := "/api/v1/repos/" + url.PathEscape(g.Owner) + "/" + url.PathEscape(g.Repository)
+	count := 0
+	for page := 1; page <= 10; page++ {
+		var pulls []struct {
+			Head struct {
+				Ref string `json:"ref"`
+			} `json:"head"`
+		}
+		if err := g.call(ctx, "GET", fmt.Sprintf("%s/pulls?state=open&limit=50&page=%d", prefix, page), nil, &pulls); err != nil {
+			return 0, err
+		}
+		for _, pull := range pulls {
+			if strings.HasPrefix(pull.Head.Ref, branchPrefix) {
+				count++
+			}
+		}
+		if len(pulls) < 50 {
+			return count, nil
+		}
+	}
+	return 0, errors.New("there are too many open pull requests to count")
+}
+
+// ClosePullsOlderThan closes open pull requests whose branch starts with branchPrefix and
+// that were opened more than maxAge before now, and deletes their branches. For previews,
+// closing the pull request is what makes Argo CD remove the deployment. Each closure is
+// passed to record BEFORE it happens, and if record fails nothing further is closed. It
+// returns the numbers it closed. A branch that cannot be deleted is not an error: the
+// preview is already gone once the pull request is closed.
+func (g GitOps) ClosePullsOlderThan(ctx context.Context, branchPrefix string, maxAge time.Duration, now time.Time, record func(any) error) ([]int, error) {
+	if err := g.configured(); err != nil {
+		return nil, err
+	}
+	prefix := "/api/v1/repos/" + url.PathEscape(g.Owner) + "/" + url.PathEscape(g.Repository)
+	type pull struct {
+		Number  int       `json:"number"`
+		Created time.Time `json:"created_at"`
+		Head    struct {
+			Ref string `json:"ref"`
+		} `json:"head"`
+	}
+	var expired []pull
+	for page := 1; ; page++ {
+		if page > 10 {
+			return nil, errors.New("there are too many open pull requests to check")
+		}
+		var pulls []pull
+		if err := g.call(ctx, "GET", fmt.Sprintf("%s/pulls?state=open&limit=50&page=%d", prefix, page), nil, &pulls); err != nil {
+			return nil, err
+		}
+		for _, p := range pulls {
+			if strings.HasPrefix(p.Head.Ref, branchPrefix) && branchName.MatchString(p.Head.Ref) && now.Sub(p.Created) > maxAge {
+				expired = append(expired, p)
+			}
+		}
+		if len(pulls) < 50 {
+			break
+		}
+	}
+	var closed []int
+	for _, p := range expired {
+		if err := record(map[string]any{"action": "expire_preview", "pull": p.Number, "branch": p.Head.Ref, "opened": p.Created}); err != nil {
+			return closed, err
+		}
+		if err := g.call(ctx, "PATCH", fmt.Sprintf("%s/pulls/%d", prefix, p.Number), map[string]string{"state": "closed"}, nil); err != nil {
+			return closed, fmt.Errorf("closing pull request %d: %w", p.Number, err)
+		}
+		closed = append(closed, p.Number)
+		_ = g.call(ctx, "DELETE", prefix+"/branches/"+p.Head.Ref, nil, nil)
+	}
+	return closed, nil
 }

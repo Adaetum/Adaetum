@@ -1,0 +1,9 @@
+name: argocd-previews
+project: default
+annotations:
+  # After secret delivery (the read-only Gitea token) and Argo CD itself.
+  argocd.argoproj.io/sync-wave: "-12"
+source_type: git
+source_target_revision: HEAD
+source_path: pods/argocd/previews
+destination_namespace: argocd

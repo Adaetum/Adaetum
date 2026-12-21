@@ -45,6 +45,26 @@ export interface Schedule {
   volumes?: number;
 }
 
+// How often every synced volume is copied and how many copies are kept. The intervals match
+// the ones the agent accepts (agent/internal/backups/syncsettings.go).
+export interface SyncSettings {
+  intervalMinutes: number;
+  hourly: number;
+  daily: number;
+  weekly: number;
+}
+
+export const SYNC_INTERVALS: { minutes: number; label: string }[] = [
+  { minutes: 5, label: "5 minutes" },
+  { minutes: 15, label: "15 minutes" },
+  { minutes: 30, label: "30 minutes" },
+  { minutes: 60, label: "Hour" },
+  { minutes: 360, label: "6 hours" },
+  { minutes: 1440, label: "Day (03:00)" },
+];
+
+export const DEFAULT_SYNC_SETTINGS: SyncSettings = { intervalMinutes: 15, hourly: 6, daily: 7, weekly: 4 };
+
 export interface StorageInfo {
   configured: boolean;
   provider?: string;
@@ -61,6 +81,8 @@ export interface BackupsState {
   jobs: BackupJob[];
   volumes: BackupVolume[];
   syncInstalled: boolean;
+  // What is in use now; absent when no volume is on sync.
+  syncSettings?: SyncSettings;
   summary: "off" | "failing" | "attention" | "unprotected" | "ok";
 }
 
@@ -148,10 +170,26 @@ export async function chooseStorage(request: StorageRequest): Promise<StorageRes
   return response.json();
 }
 
+// Removes a tier's storage so it can be chosen again. For scheduled backups the first call opens
+// a pull request (step "merge") and the second, once it is merged, forgets the credentials
+// (step "removed"). Nothing is deleted at the provider.
+export async function removeStorage(tier: "scheduled" | "sync"): Promise<{ step: "merge" | "removed"; proposalUrl?: string }> {
+  const response = await authedFetch(`/api/v1/backups/storage/${tier}`, { method: "DELETE", quiet: true });
+  if (!response.ok) return failure(response, "Could not remove the storage");
+  return response.json();
+}
+
 // Replaces the list of schedules, as a pull request.
 export async function saveSchedules(schedules: Schedule[]): Promise<{ proposalUrl: string }> {
   const response = await authedFetch("/api/v1/backups/schedules", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ schedules: schedules.map(({ name, cron, retain }) => ({ name, cron, retain })) }), quiet: true });
   if (!response.ok) return failure(response, "Could not save the schedules");
+  return response.json();
+}
+
+// Changes how often synced volumes are copied and how many copies are kept, as a pull request.
+export async function saveSyncSettings(settings: SyncSettings): Promise<{ proposalUrl: string }> {
+  const response = await authedFetch("/api/v1/backups/sync-settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(settings), quiet: true });
+  if (!response.ok) return failure(response, "Could not save the sync settings");
   return response.json();
 }
 

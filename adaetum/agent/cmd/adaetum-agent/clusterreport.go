@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/Adaetum/Adaetum/agent/internal/automation"
@@ -28,6 +29,7 @@ func registerClusterReport(mux *http.ServeMux, sshTarget, openbaoURL string, gua
 		inspector = newInspector(sshTarget)
 	} else if reader := cluster.InClusterReader(); reader != nil {
 		inspector = inspect.NewClusterInspector(reader.Get, reader.Raw)
+		inspector.TailnetDomain = os.Getenv("TAILSCALE_DOMAIN")
 		if openbaoURL != "" {
 			inspector.Vault = func(ctx context.Context) *inspect.Vault {
 				status, err := openbao.SealStatus(ctx, openbaoURL, &http.Client{Timeout: 5 * time.Second})

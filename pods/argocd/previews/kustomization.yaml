@@ -1,0 +1,4 @@
+resources:
+  - project.yaml
+  - external-secret.yaml
+  - applicationset.yaml

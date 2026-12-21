@@ -203,6 +203,26 @@ func (s *KeyStore) ReadFields(ctx context.Context, path string) (fields map[stri
 	}
 }
 
+// DeleteFields soft-deletes the newest version of a KV v2 secret. The data stays in OpenBao and
+// can be restored by an operator (bao kv undelete); the agent's policy has no way to destroy
+// it. Deleting a secret that is already gone is not an error.
+func (s *KeyStore) DeleteFields(ctx context.Context, path string) error {
+	token, err := s.login(ctx)
+	if err != nil {
+		return err
+	}
+	status, _, err := s.do(ctx, http.MethodDelete, "/v1/secret/data/"+path, token, nil)
+	if err != nil {
+		return err
+	}
+	switch status {
+	case http.StatusOK, http.StatusNoContent, http.StatusNotFound:
+		return nil
+	default:
+		return fmt.Errorf("OpenBao refused to remove it (HTTP %d)", status)
+	}
+}
+
 // WriteFields replaces a KV v2 secret's fields, but only if its version is still
 // expectedVersion (0 means "only if it does not exist yet"). The check stops two writers
 // from silently overwriting each other, and means a caller must send back every field it

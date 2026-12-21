@@ -97,8 +97,11 @@ type State struct {
 	// Schedules are the named backup schedules a volume can be put on.
 	Schedules []Schedule `json:"schedules"`
 	// SyncInstalled is whether VolSync's custom resources exist; Sync says whether its pod runs.
-	SyncInstalled bool      `json:"syncInstalled"`
-	Sync          SyncState `json:"sync"`
+	SyncInstalled bool `json:"syncInstalled"`
+	// SyncSettings are the copy interval and retention in use now (nil when no volume is on sync
+	// or its schedule is not one the page offers); DefaultSyncSettings applies then.
+	SyncSettings *SyncSettings `json:"syncSettings,omitempty"`
+	Sync         SyncState     `json:"sync"`
 	// Storage says where each tier copies to (never the credentials). Filled by the API.
 	Storage map[string]StorageInfo `json:"storage,omitempty"`
 }
@@ -131,7 +134,10 @@ func Collect(ctx context.Context, get Getter, now time.Time) (State, error) {
 	if deployments, err := get(ctx, "deployments", "-n", "volsync-system"); err == nil {
 		state.Sync = parseSyncPods(deployments)
 	}
-	state.Volumes = parseVolumes(volumesJSON, syncJSON, state.Jobs, now)
+	if syncErr == nil {
+		state.SyncSettings = parseSyncSettings(syncJSON)
+	}
+	state.Volumes = parseVolumes(volumesJSON, syncJSON, state.Jobs, now, state.SyncSettings)
 	fillScheduleCounts(&state)
 	state.Summary = summarize(state)
 	return state, nil
@@ -233,11 +239,23 @@ func reaching(labels map[string]string, jobs []Job, task string) string {
 	return ""
 }
 
-// SyncStaleAfter is how old a sync may be before the volume is called stale; syncs run every
-// fifteen minutes.
+// SyncStaleAfter is how old a sync may be before the volume is called stale with the default
+// fifteen-minute interval. A longer interval (changed on the Sync tab) widens it: a daily copy
+// is not "behind" an hour after it ran. See syncStaleAfter.
 const SyncStaleAfter = 2 * time.Hour
 
-func parseVolumes(data, syncData []byte, jobs []Job, now time.Time) []Volume {
+// syncStaleAfter is three missed copies, and never less than SyncStaleAfter.
+func syncStaleAfter(settings *SyncSettings) time.Duration {
+	if settings == nil {
+		return SyncStaleAfter
+	}
+	if missed := time.Duration(settings.IntervalMinutes) * 3 * time.Minute; missed > SyncStaleAfter {
+		return missed
+	}
+	return SyncStaleAfter
+}
+
+func parseVolumes(data, syncData []byte, jobs []Job, now time.Time, settings *SyncSettings) []Volume {
 	synced := map[string]*time.Time{}
 	for _, source := range items(syncData) {
 		claim := text(source.Spec["sourcePVC"])
@@ -286,7 +304,7 @@ func parseVolumes(data, syncData []byte, jobs []Job, now time.Time) []Volume {
 		}
 		switch {
 		case volume.Sync:
-			if volume.LastSyncAt == nil || now.Sub(*volume.LastSyncAt) > SyncStaleAfter {
+			if volume.LastSyncAt == nil || now.Sub(*volume.LastSyncAt) > syncStaleAfter(settings) {
 				volume.State = "stale"
 			} else {
 				volume.State = "protected"

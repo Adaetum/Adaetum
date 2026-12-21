@@ -801,6 +801,11 @@ def validate_secret_reference_ownership() -> list[str]:
 
     for path in sorted((REPO_ROOT / "pods").rglob("*.yaml")):
         relative_path = str(path.relative_to(REPO_ROOT))
+        # A Helm chart's templates hold template syntax, not YAML, so they cannot be parsed
+        # here (the previews route chart is one; its rendered output is checked by
+        # validate-previews.py).
+        if path.parent.name == "templates" and (path.parent.parent / "Chart.yaml").is_file():
+            continue
         try:
             documents = list(yaml.safe_load_all(path.read_text(encoding="utf-8")))
         except yaml.YAMLError as exc:

@@ -86,6 +86,7 @@ func (i *Inspector) collectCluster(ctx context.Context, rke2 *RKE2, fail func(st
 	if i.Vault != nil {
 		rke2.Vault = i.Vault(ctx)
 	}
+	rke2.Previews = derivePreviews(rke2.ArgoApps, rke2.Ingresses, i.TailnetDomain)
 	// Usage is merged into the pods, so it waits for the pod query to finish.
 	i.collectUsage(ctx, rke2, fail)
 	i.collectNodeUsage(ctx, rke2, fail)

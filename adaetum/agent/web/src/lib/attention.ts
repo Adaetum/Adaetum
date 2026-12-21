@@ -1,4 +1,5 @@
 import { Report } from "../api";
+import { BackupsState } from "./backupsApi";
 import { Destination } from "../app/routes";
 import { summarizeApps } from "./apps";
 import { formatBytes, plural, shorten } from "./format";
@@ -25,7 +26,11 @@ function names(values: string[], limit = 3): string {
 // read first. Anything not listed here is, by these rules, fine. Critical items
 // mean something is broken now; warnings mean something will need attention.
 // Wording follows lib/vocabulary.ts: apps, servers, deployments.
-export function summarizeAttention(report: Report): AttentionItem[] {
+//
+// Backups are read separately from the report (they come from Longhorn through their own
+// route), so they are passed in when known. Nothing is said while no backup target is set:
+// that is a choice the Backups page explains, not a fault.
+export function summarizeAttention(report: Report, backups?: BackupsState | null): AttentionItem[] {
   const items: AttentionItem[] = [];
   const now = new Date(report.collectedAt);
   const { host, rke2 } = report;
@@ -136,6 +141,26 @@ export function summarizeAttention(report: Report): AttentionItem[] {
         to: { path: "workloads", params: { focus: "certificates" } },
       });
     }
+  }
+
+  if (backups?.summary === "failing") {
+    items.push({
+      id: "backups-failing",
+      severity: "critical",
+      title: "Backups can't reach their storage",
+      detail: backups.target.message ?? "No new backup can complete until it is reachable.",
+      to: { path: "backups" },
+    });
+  } else if (backups?.summary === "attention" || backups?.summary === "unprotected") {
+    const behind = backups.volumes.filter((volume) => volume.state === "stale");
+    const unprotected = backups.volumes.filter((volume) => volume.state === "unprotected");
+    items.push({
+      id: "backups-gaps",
+      severity: "warning",
+      title: behind.length > 0 ? `${plural(behind.length, "volume")} behind on backups` : `${plural(unprotected.length, "volume")} not backed up`,
+      detail: names((behind.length > 0 ? behind : unprotected).map((volume) => volume.name)),
+      to: { path: "backups" },
+    });
   }
 
   const recent = (rke2.events ?? []).filter(

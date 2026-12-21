@@ -1,0 +1,134 @@
+# Pull request previews (off unless platform.yaml spec.previews.enabled is true).
+#
+# For each open pull request whose branch is adaetum/preview-<app>-<id>, deploy
+# pods/<namespace>/<app>.app.yaml as it exists on that branch into its own namespace,
+# preview-<pull request number>-<app>. Closing the pull request removes the preview.
+#
+# This is a separate ApplicationSet from `apps` on purpose: a failing generator here (a
+# missing token, Gitea down) must never stop production apps from reconciling.
+#
+# Limits (today):
+#   - An app is previewable if it is a git app with a kustomization.yaml, or a helm app whose
+#     chart is namespaced (the project allows nothing cluster-wide, so a chart that creates
+#     CRDs or cluster roles shows a sync error on the preview and deploys only what it may).
+#     A helm preview may only use a chart repository some merged app already uses (project.yaml
+#     lists them); values come from the pull request's commit.
+#   - Safety comes from the adaetum-preview project (project.yaml): no cluster-wide
+#     resources and no namespace outside preview-*.
+#   - Each preview namespace gets a resource quota and default container limits from
+#     quota/, read from the merged branch so the pull request cannot loosen them.
+#   - How many previews may be open at once is limited by the agent when it opens one
+#     (platform.yaml spec.previews.maxOpen), not here: an ApplicationSet has no such cap, so
+#     a pull request opened by hand in Gitea is not counted.
+#   - An app is reachable only if its .app.yaml names a front door (preview_service and
+#     preview_port). Then route/ gives it a private tailnet address,
+#     https://preview-<pull request number>-<app>.<tailnet>. The agent tells people that
+#     address; route/ comes from the merged branch like the quota.
+#   - Expiry is the agent's: it closes preview pull requests older than
+#     platform.yaml spec.previews.expireHours, which removes the preview.
+#
+# When off, the branch filter below is "^$", which matches no branch, so no preview exists.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: previews
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions:
+    - missingkey=default
+  generators:
+    - matrix:
+        generators:
+          - pullRequest:
+              gitea:
+                owner: __GITEA_REPO_OWNER__
+                repo: __GITEA_REPO_NAME__
+                api: http://gitea-http.gitea.svc.cluster.local:3000
+                tokenRef:
+                  secretName: argocd-preview-gitea
+                  key: token
+              filters:
+                - branchMatch: '__PREVIEWS_BRANCH_MATCH__'
+              requeueAfterSeconds: 60
+          - git:
+              repoURL: __INTERNAL_GIT_REPO_URL__
+              revision: '{{ .head_sha }}'
+              files:
+                # The app name is the part of the branch between "adaetum/preview-" and the
+                # trailing 12-character id the agent adds.
+                - path: 'pods/*/{{ regexReplaceAll "^adaetum/preview-(.+)-[0-9a-f]{12}$" .branch "${1}" }}.app.yaml'
+  template:
+    metadata:
+      name: 'preview-{{ .number }}-{{ .name }}'
+    spec:
+      project: adaetum-preview
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: 'preview-{{ .number }}-{{ .name }}'
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+
+  # The sources depend on the kind of app, so they are patched in, as the production `apps`
+  # ApplicationSet does for its own. Every value that comes from the pull request is quoted.
+  templatePatch: |
+    spec:
+      sources:
+    {{- if eq (default "git" .source_type) "helm" }}
+        # The chart and its values, from the pull request's commit.
+        - repoURL: {{ .source_repo_url | quote }}
+          chart: {{ .source_chart | quote }}
+          targetRevision: {{ .source_target_revision | quote }}
+          helm:
+            {{- if hasKey . "source_helm_skip_crds" }}
+            skipCrds: {{ .source_helm_skip_crds }}
+            {{- end }}
+            {{- if .source_helm_value_files }}
+            valueFiles:
+            {{- range .source_helm_value_files }}
+              - {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if .source_helm_values }}
+            values: |
+    {{ .source_helm_values | nindent 14 }}
+            {{- end }}
+        {{- if .source_helm_value_files }}
+        # What the value files above refer to, at the pull request's commit.
+        - repoURL: __INTERNAL_GIT_REPO_URL__
+          targetRevision: '{{ .head_sha }}'
+          ref: {{ default "values" .source_values_ref | quote }}
+        {{- end }}
+    {{- else }}
+        # The app, from the pull request's branch.
+        - repoURL: __INTERNAL_GIT_REPO_URL__
+          targetRevision: '{{ .head_sha }}'
+          path: {{ default "not-a-previewable-app" .source_path | quote }}
+          kustomize:
+            # Puts every namespaced resource in the preview's namespace, even ones whose
+            # manifests name production's.
+            namespace: 'preview-{{ .number }}-{{ .name }}'
+    {{- end }}
+        # The limits, from the merged branch: the pull request cannot change them.
+        - repoURL: __INTERNAL_GIT_REPO_URL__
+          targetRevision: '__GITOPS_REPO_BRANCH__'
+          path: pods/argocd/previews/quota
+          kustomize:
+            namespace: 'preview-{{ .number }}-{{ .name }}'
+        # The private address, from the merged branch. Only the front door's name and port
+        # come from the pull request; with none declared, nothing is created.
+        - repoURL: __INTERNAL_GIT_REPO_URL__
+          targetRevision: '__GITOPS_REPO_BRANCH__'
+          path: pods/argocd/previews/route
+          helm:
+            parameters:
+              - name: service
+                value: '{{ default "" .preview_service }}'
+              - name: port
+                value: '{{ default "80" .preview_port }}'
+              - name: host
+                value: 'preview-{{ .number }}-{{ .name }}'

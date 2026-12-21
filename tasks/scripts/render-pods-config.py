@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import yaml
 from pathlib import Path
 
 
@@ -53,6 +54,8 @@ TEMPLATE_TARGETS = [
     ("pods/ingress/observability-routing/prometheus-ingress.yaml.tmpl", "pods/ingress/observability-routing/prometheus-ingress.yaml"),
     ("pods/ingress/observability-routing/prometheus-public-ingress.yaml.tmpl", "pods/ingress/observability-routing/prometheus-public-ingress.yaml"),
     ("pods/operations/kured.app.yaml.tmpl", "pods/operations/kured.app.yaml"),
+    ("pods/argocd/previews/applicationset.yaml.tmpl", "pods/argocd/previews/applicationset.yaml"),
+    ("pods/argocd/previews/project.yaml.tmpl", "pods/argocd/previews/project.yaml"),
 ]
 
 # ConfigMap fields that Kustomize copies into manifests after template render.
@@ -61,7 +64,7 @@ APP_CONFIG_TARGETS = [
     (
         "pods/adaetum/agent/adaetum-agent-cluster-config.yaml",
         "adaetum-agent-cluster-config",
-        ("GITEA_REPO_OWNER", "GITEA_REPO_NAME", "GITOPS_REPO_BRANCH", "GITEA_PUBLIC_HOST"),
+        ("GITEA_REPO_OWNER", "GITEA_REPO_NAME", "GITOPS_REPO_BRANCH", "GITEA_PUBLIC_HOST", "PREVIEWS_MAX_OPEN", "PREVIEWS_EXPIRE_HOURS", "TAILSCALE_DOMAIN"),
     ),
     (
         "pods/ansible/ansible/ansible-cluster-config.yaml",
@@ -174,6 +177,9 @@ ENV_KEYS = (
     "HOST_MAINTENANCE_METRICS",
     "HOST_MAINTENANCE_ANNOTATE_NODES",
     "HOST_MAINTENANCE_SENTINEL_COMMAND",
+    "PREVIEWS_BRANCH_MATCH",
+    "PREVIEWS_MAX_OPEN",
+    "PREVIEWS_EXPIRE_HOURS",
 )
 
 # Gitea maps environment variables into app.ini with
@@ -194,6 +200,16 @@ def parse_env_file(path: Path) -> dict[str, str]:
     return values
 
 
+def helm_chart_repos() -> list[str]:
+    """The distinct chart repository URLs of every helm app in pods/, sorted."""
+    urls: set[str] = set()
+    for path in (REPO_ROOT / "pods").glob("*/*.app.yaml"):
+        app = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        if app.get("source_type") == "helm" and app.get("source_repo_url"):
+            urls.add(str(app["source_repo_url"]))
+    return sorted(urls)
+
+
 def render_templates(config: dict[str, str], check: bool) -> list[str]:
     """Render tracked templates, or compare them without mutating the checkout."""
     derived = dict(config)
@@ -201,6 +217,8 @@ def render_templates(config: dict[str, str], check: bool) -> list[str]:
         f"http://gitea-http.gitea.svc.cluster.local:3000/"
         f"{config['GITEA_REPO_OWNER']}/{config['GITEA_REPO_NAME']}.git"
     )
+    # The chart repositories previews may use: exactly those the merged helm apps already use.
+    derived["PREVIEW_CHART_REPOS"] = "\n".join(f"    - {url}" for url in helm_chart_repos())
     # TLS terminates at ingress-nginx while Gitea continues serving HTTP on its
     # cluster-local Service. Advertise HTTPS so clone and OAuth URLs use the
     # client-facing scheme without routing internal GitOps traffic externally.

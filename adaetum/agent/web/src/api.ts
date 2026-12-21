@@ -31,6 +31,8 @@ export interface Report {
     storageCapacity?: StorageCapacity;
     ingresses?: Ingress[];
     certificates?: Certificate[];
+    // Running pull-request previews (see inspect.Preview).
+    previews?: Preview[];
   };
   metrics?: Metrics;
   errors?: string[];
@@ -163,6 +165,16 @@ export interface Certificate {
   notAfter?: string;
   dnsNames?: string[];
   message?: string;
+}
+
+// A change being tried in its own namespace before it is merged.
+export interface Preview {
+  // The deployment's name, also its namespace: preview-<pull request number>-<app>.
+  name: string;
+  app: string;
+  number: number;
+  // Opens the running preview; absent when the app names no front door.
+  address?: string;
 }
 
 export interface ArgoApp {

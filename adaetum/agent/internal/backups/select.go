@@ -112,7 +112,7 @@ func (a *VolumeAPI) change(ctx context.Context, name, mode string) (string, erro
 				others++
 			}
 		}
-		proposal, err = a.Sync.Change(ctx, SyncChange{Namespace: volume.Namespace, Claim: volume.Claim, Enable: mode == "sync", FirstUse: mode == "sync" && !state.SyncInstalled && others == 0, LastUse: mode != "sync" && others == 0})
+		proposal, err = a.Sync.Change(ctx, SyncChange{Namespace: volume.Namespace, Claim: volume.Claim, Enable: mode == "sync", FirstUse: mode == "sync" && !state.SyncInstalled && others == 0, LastUse: mode != "sync" && others == 0, Settings: syncSettingsIn(state)})
 		if err != nil {
 			return "", err
 		}
@@ -129,6 +129,13 @@ func (a *VolumeAPI) change(ctx context.Context, name, mode string) (string, erro
 		}
 	}
 	return proposal, a.SetLabels(ctx, name, labels)
+}
+
+func syncSettingsIn(state State) SyncSettings {
+	if state.SyncSettings != nil {
+		return *state.SyncSettings
+	}
+	return SyncSettings{}
 }
 
 func hasSchedule(state State, name string) bool {

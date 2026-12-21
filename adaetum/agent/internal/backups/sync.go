@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -34,6 +35,9 @@ type SyncChange struct {
 	// FirstUse is true when no other volume is on sync, so VolSync itself must be deployed;
 	// LastUse is true when this is the last volume leaving, so VolSync can be removed.
 	FirstUse, LastUse bool
+	// Settings is the copy interval and retention the volume starts with: the ones already in
+	// use, so a new volume does not reset them. Zero means the defaults.
+	Settings SyncSettings
 }
 
 // SyncChanger prepares and proposes sync changes.
@@ -47,6 +51,13 @@ var ErrSyncStorage = errors.New("Choose storage for sync first (on the Sync tab)
 
 func directory(namespace, claim string) string {
 	return "pods/volsync/sync/" + namespace + "-" + claim
+}
+
+func settingsOrDefault(s SyncSettings) SyncSettings {
+	if s.check() != nil {
+		return DefaultSyncSettings()
+	}
+	return s
 }
 
 // Change makes the change. Putting a volume on sync first makes sure the repository secrets exist.
@@ -74,7 +85,7 @@ func (c *SyncChanger) Change(ctx context.Context, change SyncChange) (string, er
 		app:                              "name: volsync-" + change.Namespace + "-" + change.Claim + "\nproject: default\nsource_type: git\nsource_target_revision: HEAD\nsource_path: " + dir + "\ndestination_namespace: " + change.Namespace + "\n",
 		dir + "/kustomization.yaml":      "resources:\n  - restic-secret.yaml\n  - replication-source.yaml\n",
 		dir + "/restic-secret.yaml":      resticSecret(change.Namespace, change.Claim, fields),
-		dir + "/replication-source.yaml": replicationSource(change.Claim),
+		dir + "/replication-source.yaml": replicationSource(change.Claim, settingsOrDefault(change.Settings)),
 	}
 	if change.FirstUse {
 		files[volsyncApp] = volsyncAppFile
@@ -121,22 +132,22 @@ spec:
 ` + template + "  data:\n" + data
 }
 
-func replicationSource(claim string) string {
-	return `apiVersion: volsync.backube/v1alpha1
+func replicationSource(claim string, settings SyncSettings) string {
+	return fmt.Sprintf(`apiVersion: volsync.backube/v1alpha1
 kind: ReplicationSource
 metadata:
   name: sync
 spec:
-  sourcePVC: ` + claim + `
+  sourcePVC: %s
   trigger:
-    schedule: "*/15 * * * *"
+    schedule: "%s"
   restic:
     repository: volsync-restic
     # Copy from a clone of the volume, so the app keeps running and the copy is consistent.
     copyMethod: Clone
     pruneIntervalDays: 7
-    retain: {hourly: 6, daily: 7, weekly: 4}
-`
+    retain: {hourly: %d, daily: %d, weekly: %d}
+`, claim, syncIntervals[settings.IntervalMinutes], settings.Hourly, settings.Daily, settings.Weekly)
 }
 
 const volsyncAppFile = `name: volsync
@@ -157,7 +168,7 @@ destination_namespace: volsync-system
 `
 
 func syncBody(change SyncChange) string {
-	body := "Copies `" + change.Namespace + "/" + change.Claim + "` to the R2 bucket every 15 minutes, encrypted before it leaves the cluster.\n\n" +
+	body := "Copies `" + change.Namespace + "/" + change.Claim + "` to the sync storage on a schedule (every " + strconv.Itoa(settingsOrDefault(change.Settings).IntervalMinutes) + " minutes unless changed on the Sync tab), encrypted before it leaves the cluster.\n\n" +
 		"- The repository key is in OpenBao, not in this change.\n" +
 		"- Once this is merged the volume leaves the daily-backup schedule automatically (one mode at a time).\n"
 	if change.FirstUse {

@@ -153,6 +153,39 @@ mint_agent_gitops() {
   log "agent-gitops: issued a new token and stored it."
 }
 
+# Argo CD's pull request generator (pods/argocd/previews) lists open pull requests with this
+# token. It can read repositories and nothing else, so it cannot merge, push or comment.
+# Like the agent token it is issued by the Gitea administrator account, so "read only" is
+# what the token's scope allows, not a separate account.
+mint_argocd_previews() {
+  local admin user password current token response name
+  admin="$(bao_read gitea/admin)"
+  user="$(jq -er '.username' <<<"${admin}")"
+  password="$(jq -er '.password' <<<"${admin}")"
+  current="$(bao_read argocd/preview-gitea)"
+  token="$(jq -r '.token // empty' <<<"${current}")"
+  if [[ -n "${token}" ]] && curl --silent --fail --max-time 20 --output /dev/null \
+      --header "Authorization: token ${token}" "${GITEA_URL}/api/v1/user"; then
+    log "argocd-previews: the stored token is valid."
+    return 0
+  fi
+  name="adaetum-argocd-previews-$(date +%s)"
+  response="$(jq -n --arg name "${name}" '{name: $name, scopes: ["read:repository"]}' |
+    curl --silent --show-error --fail --max-time 20 --user "${user}:${password}" \
+      --header 'Content-Type: application/json' --request POST --data @- \
+      "${GITEA_URL}/api/v1/users/${user}/tokens")"
+  token="$(jq -er '.sha1 // .token' <<<"${response}")"
+  persist argocd/preview-gitea "$(jq -c --arg token "${token}" '. + {token: $token}' <<<"${current}")"
+  curl --silent --show-error --fail --max-time 20 --user "${user}:${password}" \
+    "${GITEA_URL}/api/v1/users/${user}/tokens" |
+    jq -r --arg keep "${name}" '.[] | select(.name | startswith("adaetum-argocd-previews-")) | select(.name != $keep) | .id' |
+    while read -r id; do
+      curl --silent --show-error --fail --max-time 20 --user "${user}:${password}" \
+        --request DELETE --output /dev/null "${GITEA_URL}/api/v1/users/${user}/tokens/${id}"
+    done
+  log "argocd-previews: issued a new token and stored it."
+}
+
 # --- Argo CD --------------------------------------------------------------------
 
 mint_argocd() {
@@ -284,7 +317,7 @@ mint_grafana() {
 
 bao_login
 failed=0
-for service in gitea agent_gitops argocd grafana; do
+for service in gitea agent_gitops argocd_previews argocd grafana; do
   # A subshell run as its own command keeps `set -e` in force inside it, so the first
   # failing step stops that product only; the others still get their turn.
   set +e

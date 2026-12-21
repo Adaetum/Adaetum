@@ -59,6 +59,7 @@ func (c cluster) get(_ context.Context, resource string, _ ...string) ([]byte, e
 type fakeVault struct {
 	data    map[string]map[string]any
 	written map[string]map[string]any
+	deleted []string
 }
 
 func newVault() *fakeVault {
@@ -72,6 +73,12 @@ func (f *fakeVault) ReadFields(_ context.Context, path string) (map[string]any, 
 func (f *fakeVault) WriteFields(_ context.Context, path string, fields map[string]any, _ int) error {
 	f.written[path] = fields
 	f.data[path] = fields
+	return nil
+}
+
+func (f *fakeVault) DeleteFields(_ context.Context, path string) error {
+	delete(f.data, path)
+	f.deleted = append(f.deleted, path)
 	return nil
 }
 

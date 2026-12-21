@@ -97,6 +97,122 @@ func Tools(api agentapi.Client, options Options) []mcp.Tool {
 			},
 		},
 		{
+			Name: "propose_change_with_preview", Group: "cluster", Mutates: true,
+			Description: "Open a pull request that changes one app's files in pods/<dir>/, on a branch the cluster can deploy as a temporary preview before anything is merged (when the cluster has previews turned on). " +
+				"Nothing is merged or deployed to the real app; a person reviews the pull request and merges or closes it. Git (kustomize) apps and Helm apps can be previewed; a chart that creates cluster-wide objects (CRDs, cluster roles) will show an error on the preview, and a Helm preview can only use chart repositories the cluster already uses. Apps that need secrets will not have them in a preview. " +
+				"The reply includes preview_address, a private tailnet link to the running preview, when the app's .app.yaml names its front door (preview_service and preview_port); give it to the person, and say it works a minute or two after the cluster deploys the preview. If there is no address, say why. " +
+				"Give whole new file contents; use update for files that exist, create for new ones, remove to delete. Paths must be under pods/<dir>/. " +
+				"Assistant-only for now: a person makes the same change by editing in Gitea, where the same branch name starts the preview.",
+			InputSchema: object(map[string]any{
+				"app":    text("The app's name, as in pods/<dir>/<app>.app.yaml (lower case)."),
+				"dir":    text("The folder under pods/ that holds the app."),
+				"reason": text("What the change is for, in plain words. It becomes the pull request description."),
+				"update": map[string]any{"type": "object", "description": "Existing file path -> its complete new content.", "additionalProperties": map[string]any{"type": "string"}},
+				"create": map[string]any{"type": "object", "description": "New file path -> its content.", "additionalProperties": map[string]any{"type": "string"}},
+				"remove": map[string]any{"type": "array", "description": "Paths of files to delete.", "items": map[string]any{"type": "string"}},
+			}, "app", "dir", "reason"),
+			Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
+				var in map[string]any
+				if err := json.Unmarshal(raw, &in); err != nil {
+					return nil, errors.New("give the app, its folder, a reason and the files to change")
+				}
+				var out any
+				err := api.Do(ctx, "POST", "/api/v1/previews", in, &out)
+				return out, err
+			},
+		},
+		{
+			Name: "get_backups", Group: "backups",
+			Description: "How every volume is protected: the backup target, the named schedules, which volumes are on a schedule, on sync (a stream copied by a pod) or on neither, how long ago each last copied, and the sync copy interval and copies kept. Read-only.",
+			InputSchema: object(map[string]any{}), Call: get("/api/v1/backups"),
+		},
+		{
+			Name: "get_backup_default_rule", Group: "backups",
+			Description: "What happens to a new volume: left alone, or put on a named schedule. Read-only.",
+			InputSchema: object(map[string]any{}), Call: get("/api/v1/backups/default"),
+		},
+		{
+			Name: "set_volume_backup_mode", Group: "backups", Mutates: true,
+			Description: "Choose how one volume is backed up: \"off\", \"schedule:<name>\" (a schedule from get_backups) or \"sync\". A schedule takes effect at once; sync opens a pull request (which also deploys the sync pod when it is the first volume), returned as proposalUrl. Needs the volume's name from get_backups.",
+			InputSchema: object(map[string]any{"volume": text("The volume's name, as get_backups lists it."), "mode": text("off, schedule:<name>, or sync.")}, "volume", "mode"),
+			Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
+				var in struct {
+					Volume string `json:"volume"`
+					Mode   string `json:"mode"`
+				}
+				if err := json.Unmarshal(raw, &in); err != nil || in.Volume == "" || in.Mode == "" {
+					return nil, errors.New("give the volume and the mode")
+				}
+				var out any
+				err := api.Do(ctx, "POST", "/api/v1/backups/volumes/"+url.PathEscape(in.Volume), map[string]string{"mode": in.Mode}, &out)
+				return out, err
+			},
+		},
+		{
+			Name: "set_backup_default_rule", Group: "backups", Mutates: true,
+			Description: "Choose what happens to new volumes: \"off\" (left alone) or \"schedule:<name>\". Volumes that already exist, and any with a mode chosen, are not changed.",
+			InputSchema: object(map[string]any{"mode": text("off, or schedule:<name>.")}, "mode"),
+			Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
+				var in struct {
+					Mode string `json:"mode"`
+				}
+				if err := json.Unmarshal(raw, &in); err != nil || in.Mode == "" {
+					return nil, errors.New("give the mode")
+				}
+				var out any
+				err := api.Do(ctx, "POST", "/api/v1/backups/default", in, &out)
+				return out, err
+			},
+		},
+		{
+			Name: "set_backup_schedules", Group: "backups", Mutates: true,
+			Description: "Replace the list of named backup schedules (a name, a cron time such as 0 3 * * *, and how many backups to keep) as a reviewable pull request, returned as proposalUrl. Send the WHOLE list, starting from get_backups: a schedule left out is removed, which is refused while volumes are on it.",
+			InputSchema: object(map[string]any{"schedules": map[string]any{"type": "array", "description": "Every schedule that should exist.", "items": object(map[string]any{
+				"name": text("Lower-case name."), "cron": text("Five-field cron time."), "retain": integer("How many backups to keep."),
+			}, "name", "cron", "retain")}}, "schedules"),
+			Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
+				var in struct {
+					Schedules []map[string]any `json:"schedules"`
+				}
+				if err := json.Unmarshal(raw, &in); err != nil || len(in.Schedules) == 0 {
+					return nil, errors.New("give the whole list of schedules")
+				}
+				var out any
+				err := api.Do(ctx, "PUT", "/api/v1/backups/schedules", in, &out)
+				return out, err
+			},
+		},
+		{
+			Name: "remove_backup_storage", Group: "backups", Mutates: true,
+			Description: "Remove a tier's backup storage so it can be chosen again (this is also how storage is changed). tier is \"scheduled\" or \"sync\". Refused while any volume, or the default rule, still uses it. Nothing is deleted at the provider and copies in the bucket stay; the stored credentials are only soft-deleted, so an operator can restore them. Scheduled backups take two calls: the first opens a pull request (step \"merge\"; wait for it to be merged), the second, once the target is gone, forgets the credentials (step \"removed\"). Choosing NEW storage is not available here: it needs provider keys, which are entered on the Backups page.",
+			InputSchema: object(map[string]any{"tier": text("scheduled or sync.")}, "tier"),
+			Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
+				var in struct {
+					Tier string `json:"tier"`
+				}
+				if err := json.Unmarshal(raw, &in); err != nil || (in.Tier != "scheduled" && in.Tier != "sync") {
+					return nil, errors.New("tier must be scheduled or sync")
+				}
+				var out any
+				err := api.Do(ctx, "DELETE", "/api/v1/backups/storage/"+in.Tier, nil, &out)
+				return out, err
+			},
+		},
+		{
+			Name: "set_sync_settings", Group: "backups", Mutates: true,
+			Description: "Change how often every synced volume is copied and how many copies are kept, as a reviewable pull request returned as proposalUrl. intervalMinutes is one of 5, 15, 30, 60, 360 or 1440; keep at least one copy in total. Applies to all volumes on sync; there must be at least one.",
+			InputSchema: object(map[string]any{"intervalMinutes": integer("5, 15, 30, 60, 360 or 1440."), "hourly": integer("Hourly copies to keep, 0 to 60."), "daily": integer("Daily copies to keep, 0 to 60."), "weekly": integer("Weekly copies to keep, 0 to 60.")}, "intervalMinutes"),
+			Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
+				var in map[string]any
+				if err := json.Unmarshal(raw, &in); err != nil || in["intervalMinutes"] == nil {
+					return nil, errors.New("give the copy interval and the copies to keep")
+				}
+				var out any
+				err := api.Do(ctx, "PUT", "/api/v1/backups/sync-settings", in, &out)
+				return out, err
+			},
+		},
+		{
 			Name:        "get_cluster",
 			Group:       "cluster",
 			Description: "Which of the cluster's servers are running the Adaetum agent: missing, quiet, out of date or fine; machines waiting for approval; agents on machines outside the cluster; and the install plan. Read-only.",

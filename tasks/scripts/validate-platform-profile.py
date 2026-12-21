@@ -58,7 +58,7 @@ def validate_profile(profile: dict[str, Any]) -> list[str]:
     spec = profile.get("spec")
     if not isinstance(spec, dict):
         return errors + ["spec must be a mapping"]
-    unknown_spec_fields = set(spec) - {"installation", "cluster", "delivery", "hostMaintenance", "imageCleanup"}
+    unknown_spec_fields = set(spec) - {"installation", "cluster", "delivery", "hostMaintenance", "imageCleanup", "previews"}
     if unknown_spec_fields:
         errors.append(f"unknown spec fields: {', '.join(sorted(unknown_spec_fields))}")
     if spec.get("installation") != "rocky10":
@@ -269,6 +269,24 @@ def validate_profile(profile: dict[str, Any]) -> list[str]:
         if isinstance(disk_floor, bool) or not isinstance(disk_floor, int) or not 0 <= disk_floor <= 99:
             errors.append("spec.imageCleanup.onlyIfDiskOverPercent must be an integer from 0 to 99")
 
+    # Pod-change previews are optional so older profiles stay valid; absence means off.
+    previews = spec.get("previews")
+    if previews is not None:
+        if not isinstance(previews, dict):
+            errors.append("spec.previews must be a mapping")
+        else:
+            unknown_previews = set(previews) - {"enabled", "maxOpen", "expireHours"}
+            if unknown_previews:
+                errors.append("unknown spec.previews fields: " + ", ".join(sorted(unknown_previews)))
+            if not isinstance(previews.get("enabled"), bool):
+                errors.append("spec.previews.enabled must be a boolean")
+            max_open = previews.get("maxOpen", 2)
+            if isinstance(max_open, bool) or not isinstance(max_open, int) or not 1 <= max_open <= 10:
+                errors.append("spec.previews.maxOpen must be an integer from 1 to 10")
+            expire_hours = previews.get("expireHours", 24)
+            if isinstance(expire_hours, bool) or not isinstance(expire_hours, int) or not 1 <= expire_hours <= 168:
+                errors.append("spec.previews.expireHours must be an integer from 1 to 168")
+
     def contains_secret_key(value: Any, path: str = "") -> None:
         if isinstance(value, dict):
             for key, child in value.items():
@@ -322,6 +340,18 @@ def run_self_test() -> list[str]:
     invalid_time["spec"]["imageCleanup"]["time"] = "25:99"
     if not any("imageCleanup.time" in error for error in validate_profile(invalid_time)):
         failures.append("invalid image-cleanup time was accepted")
+    invalid_previews = copy.deepcopy(profile)
+    invalid_previews["spec"]["previews"] = {"enabled": "yes"}
+    if not any("previews.enabled" in error for error in validate_profile(invalid_previews)):
+        failures.append("non-boolean previews.enabled was accepted")
+    too_many_previews = copy.deepcopy(profile)
+    too_many_previews["spec"]["previews"] = {"enabled": True, "maxOpen": 50}
+    if not any("previews.maxOpen" in error for error in validate_profile(too_many_previews)):
+        failures.append("previews.maxOpen above 10 was accepted")
+    never_expiring = copy.deepcopy(profile)
+    never_expiring["spec"]["previews"] = {"enabled": True, "expireHours": 0}
+    if not any("previews.expireHours" in error for error in validate_profile(never_expiring)):
+        failures.append("previews.expireHours of 0 was accepted")
     return failures
 
 

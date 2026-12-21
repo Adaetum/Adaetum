@@ -229,6 +229,10 @@ Phases:
   last success, age and size, a warning when stale, and a restore test.
   **Acceptance:** a missing or failing backup appears in the attention list
   defined in `agent/web/src/lib/attention.ts`.
+  **Partly built 2026-11-17, not seen in a browser:** the attention list shows unreachable backup
+  storage (critical) and volumes behind or not backed up (warning), nothing while no target is
+  set; Overview has a Backups tile (volumes protected) once a target exists. Still to do: last
+  success, size and a restore test on Overview. The tab-title count does not include backups.
 
 ### Day-2 operations
 
@@ -243,6 +247,51 @@ Ansible path, never by the agent running commands itself.
   version with a notice when a newer one exists. **Acceptance:** a bad RKE2 or
   host upgrade can be rehearsed first and rolled back; the choice is saved as
   agent or `platform.yaml` policy as appropriate and every change is recorded.
+- [ ] Pod-change previews, first slice **built 2026-11-16, never run on a cluster** (dev has no
+  room): `platform.yaml` `spec.previews.enabled` (off by default); `pods/argocd/previews/` holds a
+  separate ApplicationSet (pull request generator x git file generator, so a failure cannot stop
+  production apps), an `adaetum-preview` project that allows nothing cluster-wide and only
+  `preview-*` namespaces, and an ExternalSecret for a read-only Gitea token the cluster mints
+  itself (`mint_argocd_previews`; the OpenBao policy `mcp-credentials.hcl` needs reloading). A
+  branch named `adaetum/preview-<app>-<12 hex>` becomes `preview-<pr>-<app>`. Checked by
+  `.validator/validate-previews.py` (off and on). **Agent opening previews built 2026-11-16, not run
+  on a cluster:** `POST /api/v1/previews` (`internal/previews`) and the assistant tool
+  `propose_change_with_preview` open the pull request on that branch (recorded first, files kept
+  under `pods/<dir>/`); assistant-only for now, a person edits in Gitea and uses the same branch
+  name, so the parity table needs a row or a screen. **Quota and cap built 2026-11-16, not run:** each preview namespace gets a ResourceQuota and
+  LimitRange from `pods/argocd/previews/quota` (read from the merged branch, so the pull request cannot
+  loosen them), and the agent refuses a preview past `platform.yaml` `previews.maxOpen` (default 2;
+  fails closed if it cannot count; a pull request opened by hand in Gitea is not stopped).
+  **Expiry built 2026-11-17, not run:** the agent checks every 15 minutes and closes a preview pull
+  request (and deletes its branch) once it is older than `platform.yaml` `previews.expireHours`
+  (default 24, 1 to 168), recording each closure first; closing it is what makes Argo CD remove the
+  preview. It also closes previews opened by hand in Gitea, and reopening restarts nothing: the age
+  is from when the pull request was opened.
+  **Preview address built 2026-11-17, not run:** an app names its front door in its `.app.yaml`
+  (`preview_service`, `preview_port`); a small chart in `pods/argocd/previews/route` (read from the
+  merged branch) then gives the preview a private Tailscale address,
+  `https://preview-<pull request number>-<app>.<tailnet>`, and the agent returns it when it opens
+  the preview. No app declares a front door yet, a pull request opened by hand gets no link from
+  the agent, and nothing has run on a cluster (the Tailscale ProxyGroup serving a new host per
+  preview is unverified).
+  **Shown in the agent 2026-11-17:** the cluster report lists running previews (found by their Argo CD
+  project and name), with the address only when the preview's namespace really has a Tailscale
+  ingress. Overview has a Previews card (only while any exist); the Deployments table marks each
+  preview and links to it. Hand-opened pull requests show too. Not run on a cluster.
+  **Finding 2026-11-17:** no git app could be previewed as it stood, so none was given a front door.
+  Every git (kustomize) app with a service mounts OpenBao secrets (which a preview deliberately
+  cannot get) or creates cluster-wide objects (which the preview project blocks).
+  **Helm previews built 2026-11-17, not run:** the previews ApplicationSet now patches in the chart
+  and values from the pull request's commit for `source_type: helm` apps (the same shape as the
+  production `apps` set), and `project.yaml` is rendered from the chart repositories the merged
+  helm apps already use, so a preview cannot pull a chart from anywhere new. Charts that create
+  cluster-wide objects still fail on the preview (by design). Unverified: `templatePatch`
+  behaviour, `$values` refs at the pull request's commit, and the quota/route sources next to a
+  chart. Not covered: previewing a NEW app from a new chart repository (add the app first), and
+  apps that need secrets (a preview gets none; which ones it may get is undecided).
+  **Still to do:** apps whose manifests
+  need real data, a screen for people, and a live run (the Argo `kustomize.namespace` and
+  Gitea generator behavior are unverified). Original brief follows.
 - [ ] Pod-change previews. An optional setting, off by default. When on, the
   agent may only open a pull request for a pod change, never merge it, and Argo
   CD (ApplicationSet with the Pull Request generator, against Gitea) deploys the
@@ -518,7 +567,12 @@ Use `area/bootstrap`, `area/config`, `area/integrations`, `area/docs`,
   for you), S3-compatible (AWS, Google through interoperability keys, others, typed in) or
   Azure. Not verified against any real provider; Azure for Longhorn (`azblob://`) and for
   restic is the least certain. Credentials are write-once from the page.
-- [ ] Sync interval and retention are still fixed in the generated files (15 minutes; hourly 6,
-  daily 7, weekly 4): give the Sync tab the same editable settings as schedules.
+- [x] Sync interval and retention are editable on the Sync tab (built 2026-11-17, not run on a
+  cluster): one setting for every synced volume (intervals 5, 15, 30 minutes, hour, 6 hours, day;
+  hourly, daily and weekly copies kept), saved as a pull request that rewrites each synced
+  volume's `replication-source.yaml`; the page reads what is merged from the live
+  ReplicationSources, and a volume put on sync later starts with the settings in use. Not done:
+  a different rhythm per volume, and an assistant tool (the Backups page has none for any of its
+  settings).
 - [ ] Changing a tier's storage after it is set needs a "remove" path (today: delete the OpenBao
   secret by hand).

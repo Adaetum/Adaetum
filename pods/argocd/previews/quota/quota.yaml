@@ -1,0 +1,37 @@
+# Applied to every preview namespace from the merged branch, never from the pull request,
+# so a preview cannot loosen its own limits (a quota it adds itself can only tighten them,
+# because the strictest quota wins). The namespace is set by the preview ApplicationSet.
+#
+# Sized for a homelab node: one preview is a small app, not a second copy of production.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: adaetum-preview
+spec:
+  hard:
+    pods: "10"
+    requests.cpu: 500m
+    requests.memory: 1Gi
+    limits.cpu: "1"
+    limits.memory: 2Gi
+    persistentvolumeclaims: "2"
+    requests.storage: 5Gi
+    # No public addresses for a preview.
+    services.loadbalancers: "0"
+    services.nodeports: "0"
+---
+# A quota on requests and limits rejects any pod that sets neither, so give containers
+# modest defaults. A container that sets its own values is unaffected.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: adaetum-preview
+spec:
+  limits:
+    - type: Container
+      defaultRequest:
+        cpu: 50m
+        memory: 64Mi
+      default:
+        cpu: 500m
+        memory: 512Mi

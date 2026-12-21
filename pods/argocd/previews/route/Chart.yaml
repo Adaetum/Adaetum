@@ -1,0 +1,4 @@
+apiVersion: v2
+name: preview-route
+description: A private tailnet address for one preview, so its running app can be opened.
+version: 0.1.0

@@ -29,3 +29,8 @@ path "secret/data/apps/mcp/grafana" {
 path "secret/data/apps/adaetum/gitops-update" {
   capabilities = ["create", "read", "update"]
 }
+
+# Read-only Gitea token for Argo CD's pull request previews.
+path "secret/data/apps/argocd/preview-gitea" {
+  capabilities = ["create", "read", "update"]
+}

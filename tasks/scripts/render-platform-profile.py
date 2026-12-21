@@ -75,6 +75,7 @@ def config_from_profile(profile: dict) -> dict[str, str]:
     reboots = maintenance["reboots"]
     safety = maintenance["safety"]
     observability = maintenance["observability"]
+    previews_enabled = bool(profile["spec"].get("previews", {}).get("enabled", False))
     owner = repository["owner"]
     name = repository["name"]
     host = lambda service, suffix: f"{service}.{suffix}"
@@ -137,6 +138,14 @@ def config_from_profile(profile: dict) -> dict[str, str]:
         ),
         "HOST_MAINTENANCE_METRICS": str(observability["metrics"]).lower(),
         "HOST_MAINTENANCE_ANNOTATE_NODES": str(observability["annotateNodes"]).lower(),
+        # Argo CD's pull request generator only deploys branches that match this
+        # expression. "^$" matches no branch, which is how "off" is expressed without
+        # removing the ApplicationSet (a missing file would need the renderer to delete
+        # tracked output). Keep the enabled value in step with the branch name the agent
+        # uses for preview pull requests (adaetum/preview-<app>-<id>).
+        "PREVIEWS_MAX_OPEN": str(profile["spec"].get("previews", {}).get("maxOpen", 2)),
+        "PREVIEWS_EXPIRE_HOURS": str(profile["spec"].get("previews", {}).get("expireHours", 24)),
+        "PREVIEWS_BRANCH_MATCH": "^adaetum/preview-.+$" if previews_enabled else "^$",
         "HOST_MAINTENANCE_SENTINEL_COMMAND": json.dumps(
             'sh -c "! needs-restarting --reboothint"'
             if maintenance["enabled"] and reboots["enabled"]

@@ -127,6 +127,7 @@ repos:
         name: Validate rendered pods config
         entry: python3 tasks/scripts/render-pods-config.py
         language: python
+        additional_dependencies: [pyyaml]
         args:
           - --check
         pass_filenames: false
@@ -160,6 +161,7 @@ repos:
         name: Validate pods template inventory
         entry: python3 .validator/validate-pods-template-inventory.py
         language: python
+        additional_dependencies: [pyyaml]
         pass_filenames: false
         files: ^(pods/.+\.tmpl|pods/argocd/.+\.ya?ml|pods/gitea/gitea\.app\.yaml|pods/ingress/ingress-cluster-config\.yaml|tasks/scripts/render-pods-config\.py|\.validator/validate-pods-template-inventory\.py)
       - id: validate-runner-inventory
@@ -189,6 +191,13 @@ repos:
         additional_dependencies: [pyyaml]
         pass_filenames: false
         files: ^(pods/argocd/bootstrap/applicationset\.yaml|pods/.+\.app\.yaml|\.validator/validate-applicationset-smoke\.py)
+      - id: validate-previews
+        name: Validate preview boundary
+        entry: python3 .validator/validate-previews.py
+        language: python
+        additional_dependencies: [pyyaml]
+        pass_filenames: false
+        files: ^(platform\.yaml|pods/argocd/previews/|\.validator/validate-previews\.py)
       - id: validate-pods-docs
         name: Validate pods docs contract
         entry: python3 .validator/validate-pods-docs.py

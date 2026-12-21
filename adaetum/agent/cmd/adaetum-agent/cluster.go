@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,6 +30,7 @@ import (
 	"github.com/Adaetum/Adaetum/agent/internal/notify"
 	"github.com/Adaetum/Adaetum/agent/internal/openbao"
 	"github.com/Adaetum/Adaetum/agent/internal/policy"
+	"github.com/Adaetum/Adaetum/agent/internal/previews"
 	"github.com/Adaetum/Adaetum/agent/internal/releases"
 	"github.com/Adaetum/Adaetum/agent/internal/runsapi"
 	"github.com/Adaetum/Adaetum/agent/internal/tlscert"
@@ -309,6 +311,65 @@ func runCluster(args []string) {
 			}).Register(mux)
 			if reader := cluster.InClusterReader(); reader != nil {
 				(&backups.SchedulesAPI{Get: reader.Get, Propose: propose, Audit: audit.Record, RequireUser: guard, Who: personName}).Register(mux)
+				(&backups.RemoveAPI{Get: reader.Get, Vault: &openbao.KeyStore{Addr: *openbaoURL, Role: *openbaoRole}, Propose: propose, DefaultMode: func() string {
+					return (&backups.DefaultStore{Path: filepath.Join(*dataDir, "backup-default.json")}).Get().Mode
+				}, Audit: audit.Record, RequireUser: guard, Who: personName}).Register(mux)
+				(&backups.SyncSettingsAPI{Get: reader.Get, Propose: propose, Audit: audit.Record, RequireUser: guard, Who: personName}).Register(mux)
+			}
+		}
+	}
+	// Preview pull requests: a change to one app on a branch the cluster can deploy to its own
+	// namespace before it is merged. Only opens the pull request; it needs the repository
+	// credential and a record to write to, and refuses without either.
+	if tokenFile := os.Getenv("ADAETUM_GITOPS_TOKEN_FILE"); tokenFile != "" {
+		if audit, err := auditlog.Open(filepath.Join(*dataDir, "previews.log")); err != nil {
+			fmt.Fprintln(os.Stderr, "previews: cannot open the change record, so preview pull requests are unavailable:", err)
+		} else {
+			defer audit.Close()
+			gitops := releases.NewGitOps(os.Getenv("GITEA_REPO_OWNER"), os.Getenv("GITEA_REPO_NAME"), os.Getenv("GITOPS_REPO_BRANCH"), os.Getenv("GITEA_PUBLIC_HOST"), tokenFile)
+			(&previews.API{
+				Propose: func(ctx context.Context, changes previews.Changes) (string, string, int, error) {
+					proposal, err := gitops.ProposeChanges(ctx, changes.Prefix, changes.Title, changes.Body, changes.Create, changes.Update, changes.Remove)
+					return proposal.URL, proposal.Branch, proposal.Number, err
+				},
+				TailnetDomain: os.Getenv("TAILSCALE_DOMAIN"),
+				// The app file as the change leaves it: the version in the change if it edits
+				// the file, otherwise the one on the base branch.
+				AppFile: func(ctx context.Context, request previews.Request) ([]byte, error) {
+					path := "pods/" + request.Dir + "/" + request.App + ".app.yaml"
+					if content, ok := request.Update[path]; ok {
+						return []byte(content), nil
+					}
+					if content, ok := request.Create[path]; ok {
+						return []byte(content), nil
+					}
+					return gitops.ReadFile(ctx, path)
+				},
+				// The cap comes from platform.yaml through the cluster config. Unset or invalid means
+				// no previews are opened (Max below 1 is refused), not an unlimited number.
+				Open: func(ctx context.Context) (int, error) {
+					return gitops.CountOpenPulls(ctx, "adaetum/preview-")
+				},
+				Max:   previewLimit(os.Getenv("PREVIEWS_MAX_OPEN")),
+				Audit: audit.Record, RequireUser: guard, Who: personName,
+			}).Register(mux)
+			// Expiry: a preview left open is closed after its lifetime, which removes it. The
+			// sweep records each closure first, and an unset or invalid lifetime means no
+			// sweep is run (previews then stay until someone closes them).
+			if lifetime := previewLifetime(os.Getenv("PREVIEWS_EXPIRE_HOURS")); lifetime > 0 {
+				go func() {
+					for {
+						ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+						closed, err := gitops.ClosePullsOlderThan(ctx, "adaetum/preview-", lifetime, time.Now(), audit.Record)
+						cancel()
+						if err != nil {
+							fmt.Fprintln(os.Stderr, "previews: expiry sweep failed (will retry):", err)
+						} else if len(closed) > 0 {
+							fmt.Fprintln(os.Stderr, "previews: closed expired preview pull requests:", closed)
+						}
+						time.Sleep(15 * time.Minute)
+					}
+				}()
 			}
 		}
 	}
@@ -561,4 +622,25 @@ func startKeySync(certificates *tlscert.Manager, url, sshTarget string) {
 			time.Sleep(keySyncEvery)
 		}
 	}()
+}
+
+// previewLimit reads how many preview pull requests may be open. Anything that is not a
+// number from 1 to 10 is 0, which refuses new previews instead of allowing too many.
+func previewLimit(value string) int {
+	n, err := strconv.Atoi(strings.TrimSpace(value))
+	if err != nil || n < 1 || n > 10 {
+		return 0
+	}
+	return n
+}
+
+// previewLifetime reads how long a preview pull request may stay open, in hours. Anything
+// that is not a number from 1 to 168 is 0, which turns the sweep off rather than closing
+// previews on a guessed schedule.
+func previewLifetime(value string) time.Duration {
+	n, err := strconv.Atoi(strings.TrimSpace(value))
+	if err != nil || n < 1 || n > 168 {
+		return 0
+	}
+	return time.Duration(n) * time.Hour
 }

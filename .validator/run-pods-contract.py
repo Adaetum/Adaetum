@@ -18,6 +18,7 @@ COMMANDS = [
     ("pods template inventory", [sys.executable, ".validator/validate-pods-template-inventory.py"]),
     ("setup pods roundtrip", [sys.executable, ".validator/validate-setup-pods-roundtrip.py"]),
     ("ApplicationSet smoke", [sys.executable, ".validator/validate-applicationset-smoke.py"]),
+    ("preview boundary", [sys.executable, ".validator/validate-previews.py"]),
     ("pods docs contract", [sys.executable, ".validator/validate-pods-docs.py"]),
     ("pods secret patterns", [sys.executable, ".validator/validate-pods-secrets.py"]),
     ("pods consistency", [sys.executable, ".validator/validate-pods-consistency.py"]),

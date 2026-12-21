@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -125,5 +127,48 @@ func TestGitOpsCreatesASeparateReviewBranchAndPullRequest(t *testing.T) {
 	}
 	if !sawCommit || !sawPR || !strings.HasSuffix(proposal.URL, "/pulls/1") {
 		t.Fatalf("proposal=%+v commit=%v pull=%v", proposal, sawCommit, sawPR)
+	}
+}
+
+func TestOnlyOldPreviewPullRequestsAreClosedAndTheClosureIsRecordedFirst(t *testing.T) {
+	now := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	var calls, recorded []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.Method+" "+r.URL.Path)
+		switch {
+		case r.Method == "GET" && strings.HasSuffix(r.URL.Path, "/pulls"):
+			fmt.Fprintf(w, `[
+			 {"number":1,"created_at":%q,"head":{"ref":"adaetum/preview-plex-0123456789ab"}},
+			 {"number":2,"created_at":%q,"head":{"ref":"adaetum/preview-plex-ba9876543210"}},
+			 {"number":3,"created_at":%q,"head":{"ref":"adaetum/update-v1-aaaaaaaaaaaa"}}]`,
+				now.Add(-30*time.Hour).Format(time.RFC3339), now.Add(-2*time.Hour).Format(time.RFC3339), now.Add(-90*time.Hour).Format(time.RFC3339))
+		default:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	defer server.Close()
+	token := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(token, []byte("t"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	g := GitOps{BaseURL: server.URL, Owner: "o", Repository: "r", Branch: "main", TokenFile: token, HTTP: server.Client()}
+	closed, err := g.ClosePullsOlderThan(context.Background(), "adaetum/preview-", 24*time.Hour, now, func(entry any) error {
+		recorded = append(recorded, fmt.Sprint(len(calls)))
+		return nil
+	})
+	if err != nil || len(closed) != 1 || closed[0] != 1 {
+		t.Fatalf("closed %v err %v", closed, err)
+	}
+	// Recorded when only the listing call had been made, i.e. before the pull request was closed.
+	if len(recorded) != 1 || recorded[0] != "1" {
+		t.Errorf("recorded %v", recorded)
+	}
+	if strings.Join(calls, "|") != "GET /api/v1/repos/o/r/pulls|PATCH /api/v1/repos/o/r/pulls/1|DELETE /api/v1/repos/o/r/branches/adaetum/preview-plex-0123456789ab" {
+		t.Errorf("calls %v", calls)
+	}
+	// A refused record closes nothing.
+	calls = nil
+	if closed, err := g.ClosePullsOlderThan(context.Background(), "adaetum/preview-", 24*time.Hour, now, func(any) error { return errors.New("no") }); err == nil || len(closed) != 0 || len(calls) != 1 {
+		t.Errorf("closed %v err %v calls %v", closed, err, calls)
 	}
 }

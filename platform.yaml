@@ -57,3 +57,13 @@ spec:
     maxImagesPerRun: 100
     onlyIfDiskOverPercent: 0
     checkOnly: false
+  # Preview deployments: a pull request the agent opens on a branch named
+  # adaetum/preview-<app>-<id> is deployed from that branch into its own namespace so a
+  # change can be tried before it is merged. Off by default.
+  previews:
+    enabled: false
+    # Most preview pull requests the agent will keep open at once.
+    maxOpen: 2
+    # The agent closes a preview pull request this many hours after it was opened, which
+    # removes the preview. The age counts from when the pull request was first opened.
+    expireHours: 24
