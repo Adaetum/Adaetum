@@ -92,8 +92,10 @@ function StorageTile({ rke2 }: { rke2: Rke2 }) {
 const backupCaptions: Partial<Record<BackupsState["summary"], { caption: string; tone: Tone }>> = {
   ok: { caption: "Copies are being made", tone: "green" },
   failing: { caption: "Storage unreachable", tone: "red" },
+  attention: { caption: "Recent copies exist; restore not tested", tone: "green" },
+  unprotected: { caption: "Some data areas have no recent copy", tone: "amber" },
 };
-const backupAttention: { caption: string; tone: Tone } = { caption: "Some stored data needs attention", tone: "amber" };
+const backupAttention: { caption: string; tone: Tone } = { caption: "Backup status needs review", tone: "amber" };
 
 function BackupsTile({ backups }: { backups: BackupsState }) {
   const protectedCount = backups.volumes.filter((volume) => volume.state === "protected").length;

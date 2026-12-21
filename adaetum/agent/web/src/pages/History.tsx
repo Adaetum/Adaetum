@@ -29,7 +29,7 @@ export function History() {
   const { me, loading: meLoading } = useMe();
   const allowed = Boolean(me?.viaToken || me?.role === "admin" || me?.role === "owner");
   if (meLoading) return <Skeleton height="160px" aria-busy="true" aria-label="Loading access" />;
-  if (!allowed) return <Card><Text>Only admins and owners can see this</Text></Card>;
+  if (!allowed) return <><PageHeader title="Partial history" description="A read-only record of recent changes." /><Card><Flex direction="column" gap="2"><Text>Only admins and owners can see this</Text><a href="/">Back to Home</a></Flex></Card></>;
   return <HistoryContent allowed={allowed} />;
 }
 
@@ -74,7 +74,7 @@ function HistoryContent({ allowed }: { allowed: boolean }) {
   return (
     <>
       <PageHeader title="Partial history" description="A read-only record of recent changes." actions={
-        <Button onClick={controls.exportCsv} disabled={controls.exporting} style={{ minHeight: 44 }}>
+          <Button onClick={controls.exportCsv} disabled={controls.exporting} style={{ minHeight: 44, maxWidth: "100%", whiteSpace: "normal" }}>
           <Download size={16} aria-hidden /> {controls.exporting ? "Preparing CSV…" : "Export CSV"}
         </Button>
       } />
@@ -142,14 +142,14 @@ function HistoryFilters(props: {
 }) {
   const { range, setRange, customSince, setCustomSince, customUntil, setCustomUntil, source, setSource, who, setWho, target, setTarget } = props;
   return <Flex gap="3" wrap="wrap" align="end">
-    <div><Text as="div" size="2" mb="1">Time range</Text><Select.Root value={range} onValueChange={(value) => setRange(value as Range)}><Select.Trigger aria-label="Time range" style={{ minHeight: 44 }} /><Select.Content><Select.Item value="24h">Last 24 hours</Select.Item><Select.Item value="7d">Last 7 days</Select.Item><Select.Item value="30d">Last 30 days</Select.Item><Select.Item value="custom">Custom</Select.Item></Select.Content></Select.Root></div>
+    <div style={{ flex: "1 1 140px", minWidth: 0 }}><Text as="div" size="2" mb="1">Time range</Text><Select.Root value={range} onValueChange={(value) => setRange(value as Range)}><Select.Trigger aria-label="Time range" style={{ minHeight: 44 }} /><Select.Content><Select.Item value="24h">Last 24 hours</Select.Item><Select.Item value="7d">Last 7 days</Select.Item><Select.Item value="30d">Last 30 days</Select.Item><Select.Item value="custom">Custom</Select.Item></Select.Content></Select.Root></div>
     {range === "custom" && <>
-      <div><Text as="div" size="2" mb="1">From</Text><TextField.Root type="datetime-local" value={customSince} onChange={(event) => setCustomSince(event.target.value)} aria-label="From" style={{ minHeight: 44 }} /></div>
-      <div><Text as="div" size="2" mb="1">Until</Text><TextField.Root type="datetime-local" value={customUntil} onChange={(event) => setCustomUntil(event.target.value)} aria-label="Until" style={{ minHeight: 44 }} /></div>
+      <div style={{ flex: "1 1 140px", minWidth: 0 }}><Text as="div" size="2" mb="1">From</Text><TextField.Root type="datetime-local" value={customSince} onChange={(event) => setCustomSince(event.target.value)} aria-label="From" style={{ minHeight: 44 }} /></div>
+      <div style={{ flex: "1 1 140px", minWidth: 0 }}><Text as="div" size="2" mb="1">Until</Text><TextField.Root type="datetime-local" value={customUntil} onChange={(event) => setCustomUntil(event.target.value)} aria-label="Until" style={{ minHeight: 44 }} /></div>
     </>}
-    <div><Text as="div" size="2" mb="1">Source</Text><Select.Root value={source || "all"} onValueChange={(value) => setSource(value === "all" ? "" : value)}><Select.Trigger aria-label="Source" style={{ minHeight: 44 }} /><Select.Content><Select.Item value="all">All sources</Select.Item><Select.Item value="security">Security</Select.Item><Select.Item value="ansible">Ansible</Select.Item><Select.Item value="runs">Runs</Select.Item><Select.Item value="releases">Releases</Select.Item><Select.Item value="backup-volumes">Backup volumes</Select.Item><Select.Item value="notifications">Notifications</Select.Item><Select.Item value="backups">Backups</Select.Item><Select.Item value="previews">Previews</Select.Item></Select.Content></Select.Root></div>
-    <div><Text as="div" size="2" mb="1">Who</Text><TextField.Root value={who} onChange={(event) => setWho(event.target.value)} placeholder="Name or email" aria-label="Who" style={{ minHeight: 44 }} /></div>
-    <div><Text as="div" size="2" mb="1">Target</Text><TextField.Root value={target} onChange={(event) => setTarget(event.target.value)} placeholder="Search target" aria-label="Target" style={{ minHeight: 44 }} /></div>
+    <div style={{ flex: "1 1 140px", minWidth: 0 }}><Text as="div" size="2" mb="1">Source</Text><Select.Root value={source || "all"} onValueChange={(value) => setSource(value === "all" ? "" : value)}><Select.Trigger aria-label="Source" style={{ minHeight: 44 }} /><Select.Content><Select.Item value="all">All sources</Select.Item><Select.Item value="security">Security</Select.Item><Select.Item value="ansible">Ansible</Select.Item><Select.Item value="runs">Runs</Select.Item><Select.Item value="releases">Releases</Select.Item><Select.Item value="backup-volumes">Backup volumes</Select.Item><Select.Item value="notifications">Notifications</Select.Item><Select.Item value="backups">Backups</Select.Item><Select.Item value="previews">Previews</Select.Item></Select.Content></Select.Root></div>
+    <div style={{ flex: "1 1 140px", minWidth: 0 }}><Text as="div" size="2" mb="1">Who</Text><TextField.Root value={who} onChange={(event) => setWho(event.target.value)} placeholder="Name or email" aria-label="Who" style={{ minHeight: 44 }} /></div>
+    <div style={{ flex: "1 1 140px", minWidth: 0 }}><Text as="div" size="2" mb="1">Target</Text><TextField.Root value={target} onChange={(event) => setTarget(event.target.value)} placeholder="Search target" aria-label="Target" style={{ minHeight: 44 }} /></div>
   </Flex>;
 }
 

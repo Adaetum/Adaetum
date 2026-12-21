@@ -42,9 +42,9 @@ export function Overview({ report }: { report: Report }) {
         description={`${report.host.hostname || "This server system"} · checked ${formatAgo(report.collectedAt, new Date())}`}
       />
       <Flex direction="column" gap="5">
+        {hostAgent && <HostRecovery runs={runs} />}
         <HealthCard attention={attention} critical={critical} checkedAt={report.collectedAt} />
         {hostAgent && connection?.cluster === "unreachable" && <HostClusterNotice />}
-        {hostAgent && <HostRecovery runs={runs} />}
         <Tiles report={report} now={now} backups={backups} />
         <BackupsCard backups={backups} now={now} />
         <PreviewsCard report={report} />

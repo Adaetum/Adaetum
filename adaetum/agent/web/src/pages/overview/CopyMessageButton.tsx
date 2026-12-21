@@ -45,8 +45,14 @@ export function CopyMessageButton({
   };
   return (
     <>
-      <Button variant="soft" size="2" onClick={copy} style={{ minHeight: 44 }}>
-        {all ? "Copy a message about everything" : "Copy a message"}
+      <Button
+        variant={all ? "soft" : "ghost"}
+        size={all ? "2" : "1"}
+        onClick={copy}
+        aria-label={all ? "Copy a message about everything" : "Copy a message"}
+        style={{ minHeight: 44, width: "fit-content" }}
+      >
+        {all ? "Copy a message about everything" : "Copy message"}
       </Button>
       <Text size="1" color="gray" aria-live="polite">{status}</Text>
       {failedMessage && (

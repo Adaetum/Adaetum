@@ -1,4 +1,4 @@
-import { Box, Card, Flex, Heading, Text } from "@radix-ui/themes";
+import { Box, Card, Flex, Text } from "@radix-ui/themes";
 import { ChevronRight } from "lucide-react";
 import { ReactNode } from "react";
 import { Destination, hrefFor } from "../app/routes";
@@ -29,7 +29,7 @@ export function StatTile({ icon, label, value, caption, tone, to }: StatTileProp
             <ChevronRight size={16} className="tile-chevron" aria-hidden />
           </Flex>
           <Box>
-            <Heading size="7" weight="medium">{value}</Heading>
+            <Text as="div" size="7" weight="medium">{value}</Text>
             <Text size="2" style={{ color: `var(--${tone}-11)` }}>{caption}</Text>
           </Box>
         </Flex>

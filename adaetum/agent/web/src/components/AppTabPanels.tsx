@@ -84,7 +84,7 @@ function DetailsTab({ card, report, selectedPod, selectedContainer }: TabPanelPr
   return (
     <>
       <Section title="Its pieces"><PiecesPanel card={card} /></Section>
-      <Section title="Logs"><LogsPanel pods={card.instances} selectedPod={selectedPod} selectedContainer={selectedContainer} /></Section>
+      <LogsPanel pods={card.instances} selectedPod={selectedPod} selectedContainer={selectedContainer} />
       <Events card={card} report={report} />
       <DetailsAdvanced card={card} />
     </>

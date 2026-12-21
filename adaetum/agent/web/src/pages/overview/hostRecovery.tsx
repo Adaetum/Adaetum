@@ -21,7 +21,7 @@ export function HostRecovery({ runs }: { runs: RunSnapshot[] }) {
       <Callout.Text>
         <Text as="span" weight="bold">{failed ? "First setup stopped" : "First setup is unfinished"}.</Text>{" "}
         {stepName ? <>Step: <Text as="span" weight="medium">{stepName}</Text>. </> : null}
-        This server's initial setup has not finished, so the cluster services it depends on may not be ready.
+        The cluster will not finish setting up until this step passes.{" "}
         {errorLine ? <> Latest detail: {errorLine}</> : null}{" "}
         {run.state === "failed" || run.state === "needs-human" || run.state === "cancelled"
           ? <>Open <Link href="#/automation">Automation → Runs</Link> to review this run and try it again if appropriate; retry starts from the top and leaves completed steps alone.</>

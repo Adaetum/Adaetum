@@ -146,6 +146,8 @@ body { margin: 0; }
 .lock-screen { box-sizing: border-box; min-height: 100vh; padding: var(--space-4); display: flex; align-items: center; justify-content: center; }
 .lock-screen > * { margin: 0 !important; width: 100%; }
 .content { box-sizing: border-box; padding: var(--space-6) var(--space-6) var(--space-9); min-width: 0; max-width: 1400px; }
+/* Placeholders sit on the field background; the default grey measured 3.8:1, so use the readable step. */
+.rt-TextFieldInput::placeholder { color: var(--gray-11); opacity: 1; }
 
 /* Radix callouts are translucent; a sticky one needs an opaque base or the
    content scrolling underneath shows through the text. */

@@ -47,8 +47,8 @@ export function Backups() {
         <Card size="3">
           <Flex direction="column" gap="2">
             <Flex gap="2" align="center"><Text size="3" weight="medium">Status</Text><StatusBadge tone={headline.tone}>{headline.label}</StatusBadge></Flex>
-            <Text size="2" color="gray">{headline.text}</Text>
-            {state.target.configured && <Text size="2">Backup storage outside this server: <Code>{state.target.url}</Code>{state.target.message && !state.target.available ? ` (${state.target.message})` : ""}</Text>}
+            <Text size="2" color="gray" style={{ overflowWrap: "anywhere" }}>{headline.text}</Text>
+            {state.target.configured && <Text size="2" style={{ overflowWrap: "anywhere" }}>Backup storage outside this server: <Code style={{ overflowWrap: "anywhere" }}>{state.target.url}</Code>{state.target.message && !state.target.available ? ` (${state.target.message})` : ""}</Text>}
           </Flex>
         </Card>
         <Tabs.Root defaultValue="volumes">
@@ -68,16 +68,14 @@ export function Backups() {
 
 // The two ways to copy stored data are different kinds of thing, so say so where the choice is made.
 function ModeExplainer() {
-  const side = (title: string, text: string) => (
-    <Flex direction="column" gap="1" style={{ flex: "1 1 280px", borderLeft: "3px solid var(--accent-8)", paddingLeft: 12 }}>
-      <Text size="2" weight="bold">{title}</Text>
-      <Text size="2" color="gray">{text}</Text>
-    </Flex>
-  );
   return (
-    <Flex gap="5" wrap="wrap" mb="3">
-      {side("Scheduled: copies on a schedule", "At times you choose (such as daily), a copy is made. Only the newest few are kept; each new copy replaces the oldest. You can lose changes made since the last copy.")}
-      {side("Sync: keeps copying changes automatically", "A background part of the app keeps copying changes every 15 minutes, with encryption. Choosing it needs approval before the change takes effect. You can lose about 15 minutes of changes.")}
+    <Flex gap="3" align="start" wrap="wrap" mb="3">
+      <Text size="2" color="gray" style={{ flex: "1 1 240px" }}>Scheduled: makes copies at times you choose.</Text>
+      <Text size="2" color="gray" style={{ flex: "1 1 240px" }}>Sync: automatically copies changes every 15 minutes.</Text>
+      <details style={{ flex: "1 1 180px" }}>
+        <summary>How these differ</summary>
+        <Text as="p" size="2" color="gray">Scheduled copies keep only the newest few, replacing the oldest; changes since the last copy may be lost. Sync uses encryption and may lose about 15 minutes of changes. Choosing sync needs approval before it takes effect.</Text>
+      </details>
     </Flex>
   );
 }
@@ -209,7 +207,7 @@ function ScheduledTab({ state, refresh }: { state: BackupsState; refresh: () => 
   const chosen = state.volumes.filter((volume) => volume.schedule);
   return (
     <Flex direction="column" gap="3">
-      <Text size="2" color="gray">At each schedule below, a copy is made in the storage here. The newest few are kept and older copies are replaced. No background part of the app is needed. Choose which stored data to copy on the Stored data tab.</Text>
+        <Text size="2" color="gray" style={{ overflowWrap: "anywhere" }}>At each schedule below, a copy is made in the storage here. The newest few are kept and older copies are replaced. No background part of the app is needed. Choose which stored data to copy on the Stored data tab.</Text>
       <Flex gap="3" wrap="wrap">
         <Facts items={[["Items on a schedule", String(chosen.length)], ["Stored data in use", formatBytes(chosen.reduce((sum, volume) => sum + volume.usedBytes, 0))], ["Schedules", String(state.schedules.length)]]} />
       </Flex>

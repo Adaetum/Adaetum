@@ -157,7 +157,8 @@ function LogsControls({ logs, controlStyle }: { logs: LogsState; controlStyle: R
   return (
     <Flex gap="3" wrap="wrap" align="end">
       <label style={{ display: "grid", gap: 4 }}>
-        <Text size="2">Copy</Text>
+        <Text size="2">Pod</Text>
+        <Text size="1" color="gray">A running copy of this app</Text>
         <select style={controlStyle} value={podName} onChange={(event) => logs.selectPod(event.target.value)}>
           {availablePods.map((item) => <option key={item.name} value={item.name}>{item.name} · {item.restarts} {item.restarts === 1 ? "restart" : "restarts"}</option>)}
         </select>
