@@ -1,7 +1,8 @@
 import { Callout, Card, Flex, SegmentedControl, Switch, Tabs, Text } from "@radix-ui/themes";
 import { Info } from "lucide-react";
 import { AppLocation, hrefFor } from "../app/routes";
-import { PageHeader, SettingsSection } from "../components/PageHeader";
+import { PageHeader } from "../components/PageHeader";
+import { SettingsSection } from "../components/settingsSection";
 import { AssistantMode, setAdvancedUser, setAssistantMode, setShowAbout, useAdvancedUser, useAssistantMode, useShowAbout } from "../lib/preferences";
 import { AiModel } from "./AiModel";
 import { Embedding } from "./Embedding";

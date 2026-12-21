@@ -1,6 +1,6 @@
 import { authedFetch } from "./auth";
 
-export interface Binary { url: string; sha256: string }
+interface Binary { url: string; sha256: string }
 export interface ReleaseCheck {
   current: string;
   updateAvailable: boolean;
@@ -27,7 +27,7 @@ export const modeText = {
 export const errorMessage = (err: unknown) => err instanceof Error ? err.message : String(err);
 
 // A failed response's body is the agent's own message; fall back to the status.
-export async function failIfNotOk(response: Response) {
+async function failIfNotOk(response: Response) {
   if (!response.ok) throw new Error((await response.text()).trim() || `Request failed (${response.status})`);
 }
 

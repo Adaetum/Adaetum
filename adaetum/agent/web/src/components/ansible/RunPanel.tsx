@@ -2,6 +2,7 @@ import { Button, Callout, Card, Code, Flex, Heading, Text } from "@radix-ui/them
 import { CircleAlert, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { cancelRun, LaunchedRunStatus as RunStatus, useRun } from "../../lib/ansibleApi";
+import { PendingCard } from "../PendingCard";
 import { StatusBadge } from "../StatusBadge";
 import { Tone } from "../../lib/status";
 
@@ -40,18 +41,7 @@ export function RunPanel({ id, onClose }: { id: string; onClose: () => void }) {
   };
 
   if (!run) {
-    return (
-      <Card size="2">
-        {error ? (
-          <Callout.Root color="red" role="alert">
-            <Callout.Icon><CircleAlert size={16} /></Callout.Icon>
-            <Callout.Text>{error}</Callout.Text>
-          </Callout.Root>
-        ) : (
-          <Text size="2" color="gray">Starting…</Text>
-        )}
-      </Card>
-    );
+    return <PendingCard error={error} waiting="Starting…" />;
   }
 
   const status = STATUS[run.status];

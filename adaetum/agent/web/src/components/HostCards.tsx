@@ -2,10 +2,11 @@ import { Badge, Button, Card, Code, Dialog, Flex, Separator, Text } from "@radix
 import { MessageCircle } from "lucide-react";
 import { useState } from "react";
 import { Node } from "../api";
-import { ServerState, ServerStatus } from "../lib/clusterApi";
+import { ServerState } from "../lib/clusterApi";
 import { formatAgo, formatBytes, plural } from "../lib/format";
-import { HostScore, hostFixAsk, scoreHost } from "../lib/hostScore";
+import { HostScore, hostFixAsk } from "../lib/hostScore";
 import { Tone } from "../lib/status";
+import type { HostCard } from "./hostCardList";
 import { useAssistant } from "./assistant/AssistantProvider";
 import { Meter } from "./Meter";
 import { Radar, SectionChips } from "./Scorecard";
@@ -19,23 +20,6 @@ const STATE: Record<ServerState, { label: string; tone: Tone; meaning: string }>
   stale: { label: "Not heard from lately", tone: "amber", meaning: "The agent reported before but has gone quiet. The server may be off, or the agent stopped." },
   outdated: { label: "Needs an update", tone: "amber", meaning: "The agent is running an older version than the others." },
 };
-
-interface HostCard {
-  server: ServerStatus;
-  node?: Node;
-  score: HostScore | null;
-}
-
-// Joins each server in the cluster with what Kubernetes already says about it, so a server
-// Kubernetes has not reported on still gets a card that says so. Nothing is measured on the
-// machine for this: the cluster's own view is the source.
-export function hostCards(servers: ServerStatus[], nodes: Node[]): HostCard[] {
-  const byName = new Map(nodes.map((node) => [node.name, node]));
-  return servers.map((server) => {
-    const node = byName.get(server.server);
-    return { server, node, score: scoreHost(node, nodes, server.status === "outdated") };
-  });
-}
 
 // The few facts a person most wants about a machine without opening it.
 function Facts({ node, now }: { node: Node; now: Date }) {

@@ -10,7 +10,8 @@ import { Login } from "./Login";
 import { DataTable } from "../components/DataTable";
 import { PageHeader } from "../components/PageHeader";
 import { StatusBadge } from "../components/StatusBadge";
-import { HostCards, hostCards } from "../components/HostCards";
+import { HostCards } from "../components/HostCards";
+import { hostCards } from "../components/hostCardList";
 import { ThisServer } from "../components/ThisServer";
 import { ReleaseCard } from "../components/ReleaseCard";
 import {

@@ -20,7 +20,7 @@ export function People() {
       setData(await fetchPeople());
       setError("");
     } catch (failure) {
-      setError(failure instanceof AuthRequiredError ? "Sign in to see who has an account." : failure instanceof Error ? failure.message : String(failure));
+      setError(loadMessage(failure));
     }
   }, []);
   useEffect(() => {
@@ -58,47 +58,68 @@ export function People() {
         )}
 
         {!data && !error && <Skeleton height="160px" aria-busy="true" aria-label="Loading people" />}
-        {data && (
-          <Card size="2">
-            <div className="advanced-scroll">
-              <table className="sizing-table">
-                <thead><tr><th>Name</th><th>Email</th><th>Role</th>{owner && !replica && <th aria-label="Actions" />}</tr></thead>
-                <tbody>
-                  {data.people.map((person) => (
-                    <tr key={person.id}>
-                      <td>{person.name}{me?.id === person.id && <> <Badge variant="outline" color="gray">you</Badge></>}</td>
-                      <td>{person.email}</td>
-                      <td>
-                        {owner && !replica ? (
-                          <Select.Root size="1" value={person.role} onValueChange={(role) => void change(() => setPersonRole(person.id, role), `${person.name} is now ${role === "admin" ? "an admin" : `a${role === "owner" ? "n" : ""} ${role}`}.`)}>
-                            <Select.Trigger aria-label={`Role for ${person.name}`} />
-                            <Select.Content>
-                              <Select.Item value="owner">owner</Select.Item>
-                              <Select.Item value="admin">admin</Select.Item>
-                              <Select.Item value="member">member</Select.Item>
-                            </Select.Content>
-                          </Select.Root>
-                        ) : person.role}
-                      </td>
-                      {owner && !replica && (
-                        <td>
-                          <Flex gap="2" justify="end">
-                            <Button size="1" variant="ghost" color="gray" onClick={() => void change(() => signPersonOut(person.id), `${person.name} was signed out everywhere.`)}>Sign out everywhere</Button>
-                            <Remove person={person} onConfirm={() => change(() => removePerson(person.id), `${person.name} was removed.`)} />
-                          </Flex>
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Card>
-        )}
+        {data && <PeopleTable people={data.people} meId={me?.id} editable={owner && !replica} change={change} />}
 
         {owner && data && !replica && <AddPerson onAdd={(person) => change(() => addPerson(person), `${person.name} can now sign in.`)} />}
       </Flex>
     </>
+  );
+}
+
+function loadMessage(failure: unknown): string {
+  if (failure instanceof AuthRequiredError) return "Sign in to see who has an account.";
+  return failure instanceof Error ? failure.message : String(failure);
+}
+
+// "owner" and "admin" take an article of their own; the rest follow the usual a/an rule.
+function roleSentence(role: string): string {
+  if (role === "admin") return "an admin";
+  return `a${role === "owner" ? "n" : ""} ${role}`;
+}
+
+type Change = (action: () => Promise<void>, done: string) => Promise<void>;
+
+function PeopleTable({ people, meId, editable, change }: { people: Person[]; meId?: string; editable: boolean; change: Change }) {
+  return (
+    <Card size="2">
+      <div className="advanced-scroll">
+        <table className="sizing-table">
+          <thead><tr><th>Name</th><th>Email</th><th>Role</th>{editable && <th aria-label="Actions" />}</tr></thead>
+          <tbody>
+            {people.map((person) => <PersonRow key={person.id} person={person} isMe={meId === person.id} editable={editable} change={change} />)}
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  );
+}
+
+function PersonRow({ person, isMe, editable, change }: { person: Person; isMe: boolean; editable: boolean; change: Change }) {
+  return (
+    <tr>
+      <td>{person.name}{isMe && <> <Badge variant="outline" color="gray">you</Badge></>}</td>
+      <td>{person.email}</td>
+      <td>
+        {editable ? (
+          <Select.Root size="1" value={person.role} onValueChange={(role) => void change(() => setPersonRole(person.id, role), `${person.name} is now ${roleSentence(role)}.`)}>
+            <Select.Trigger aria-label={`Role for ${person.name}`} />
+            <Select.Content>
+              <Select.Item value="owner">owner</Select.Item>
+              <Select.Item value="admin">admin</Select.Item>
+              <Select.Item value="member">member</Select.Item>
+            </Select.Content>
+          </Select.Root>
+        ) : person.role}
+      </td>
+      {editable && (
+        <td>
+          <Flex gap="2" justify="end">
+            <Button size="1" variant="ghost" color="gray" onClick={() => void change(() => signPersonOut(person.id), `${person.name} was signed out everywhere.`)}>Sign out everywhere</Button>
+            <Remove person={person} onConfirm={() => change(() => removePerson(person.id), `${person.name} was removed.`)} />
+          </Flex>
+        </td>
+      )}
+    </tr>
   );
 }
 

@@ -1,10 +1,11 @@
-import { AlertDialog, Button, Callout, Card, Code, Flex, Select, Tabs, Text, TextField } from "@radix-ui/themes";
-import { CircleAlert } from "lucide-react";
-import { FormEvent, useEffect, useId, useState } from "react";
+import { Button, Card, Code, Flex, Select, Tabs, Text, TextField } from "@radix-ui/themes";
+import { useEffect, useId, useState } from "react";
 import { PageHeader } from "../components/PageHeader";
 import { StatusBadge } from "../components/StatusBadge";
-import { AccountChoice, BackupVolume, BackupsState, CloudflareAccount, DEFAULT_SYNC_SETTINGS, SYNC_INTERVALS, Schedule, SyncSettings, StorageInfo, StorageRequest, StorageResult, chooseStorage, getDefaultRule, removeStorage, saveSchedules, saveSyncSettings, setDefaultRule, setVolumeMode, useBackups } from "../lib/backupsApi";
+import { BackupVolume, BackupsState, DEFAULT_SYNC_SETTINGS, SYNC_INTERVALS, Schedule, SyncSettings, getDefaultRule, saveSchedules, saveSyncSettings, setDefaultRule, setVolumeMode, useBackups } from "../lib/backupsApi";
 import { formatBytes } from "../lib/format";
+import { Problem } from "./backups/Problem";
+import { StorageCard } from "./backups/StorageCard";
 
 // The Backups page. A volume is protected in one of two different ways, and each way has its own
 // tab holding its own settings (where it copies to, and when). The Volumes tab only chooses which
@@ -21,7 +22,6 @@ const HEADLINE: Record<BackupsState["summary"], { tone: "green" | "amber" | "red
 
 const VOLUME_TONE = { protected: "green", stale: "amber", unprotected: "gray" } as const;
 const VOLUME_LABEL = { protected: "Protected", stale: "Behind", unprotected: "Not backed up" } as const;
-const PROVIDER_LABEL: Record<string, string> = { r2: "Cloudflare R2", s3: "S3-compatible", azure: "Azure Blob Storage" };
 
 function age(iso?: string): string {
   if (!iso) return "never";
@@ -34,10 +34,6 @@ function age(iso?: string): string {
 // A wide table scrolls sideways inside its card on a narrow screen instead of being cut off.
 function Scroll({ children }: { children: React.ReactNode }) {
   return <div style={{ overflowX: "auto" }}>{children}</div>;
-}
-
-function Problem({ message }: { message: string }) {
-  return <Callout.Root color="red" role="alert"><Callout.Icon><CircleAlert size={16} /></Callout.Icon><Callout.Text>{message}</Callout.Text></Callout.Root>;
 }
 
 export function Backups() {
@@ -377,164 +373,6 @@ function SyncSettingsCard({ current, ready, onDone }: { current: SyncSettings; r
             {error && <Problem message={error} />}
             {proposal && <Text size="2">Review and merge <a href={proposal} target="_blank" rel="noreferrer">the pull request</a> to apply it. The page shows what is merged.</Text>}
           </>
-        )}
-      </Flex>
-    </Card>
-  );
-}
-
-// ---- Storage (each tier has its own) ----
-
-// Where a tier copies to. The two tiers are set up separately, so one can use Cloudflare R2 and
-// the other AWS, Google or Azure. Credentials go to OpenBao and are not shown again; to change
-// them, remove the secret in OpenBao and choose again.
-function StorageCard({ tier, info, scheduledInfo, onDone }: { tier: "scheduled" | "sync"; info?: StorageInfo; scheduledInfo?: StorageInfo; onDone: () => void }) {
-  const [open, setOpen] = useState(false);
-  const [form, setForm] = useState<StorageRequest>({ tier, provider: "r2" });
-  const [accounts, setAccounts] = useState<CloudflareAccount[] | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<StorageResult | null>(null);
-  const set = (patch: Partial<StorageRequest>) => setForm({ ...form, ...patch });
-  const canReuse = tier === "sync" && scheduledInfo?.configured;
-  const [removing, setRemoving] = useState(false);
-  const [removal, setRemoval] = useState<{ step: "merge" | "removed"; proposalUrl?: string } | null>(null);
-  const [removeError, setRemoveError] = useState<string | null>(null);
-  async function remove() {
-    setRemoving(true);
-    setRemoveError(null);
-    try {
-      setRemoval(await removeStorage(tier));
-      onDone();
-    } catch (err) {
-      setRemoveError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setRemoving(false);
-    }
-  }
-
-  if (info?.configured && !done) {
-    return (
-      <Card size="3">
-        <Flex direction="column" gap="1">
-          <Flex gap="2" align="center"><Text size="3" weight="medium">Storage</Text><StatusBadge tone="green">Set up</StatusBadge></Flex>
-          <Text size="2">{PROVIDER_LABEL[info.provider ?? ""] ?? info.provider}: <Code>{info.bucket}</Code></Text>
-          <Text size="1" color="gray">The credentials are in OpenBao and are not shown. To change the storage, remove it here and choose again.</Text>
-          <Flex gap="2" align="center" mt="1">
-            <AlertDialog.Root>
-              <AlertDialog.Trigger><Button size="1" variant="soft" color="red" loading={removing}>Remove this storage</Button></AlertDialog.Trigger>
-              <AlertDialog.Content maxWidth="460px">
-                <AlertDialog.Title>Remove {tier === "scheduled" ? "scheduled backup" : "sync"} storage?</AlertDialog.Title>
-                <AlertDialog.Description size="2">
-                  {tier === "scheduled"
-                    ? "This opens a pull request that turns scheduled backups off. After you merge it, remove the storage again to forget the credentials. "
-                    : "The credentials, including the encryption password, are taken out of OpenBao. "}
-                  Nothing is deleted at the provider and the copies in the bucket stay. The credentials are only set aside, so an operator can restore them
-                  {tier === "sync" ? ", which is the only way to read the copies already made" : ""}. It is refused while any volume still uses this storage.
-                </AlertDialog.Description>
-                <Flex gap="3" mt="4" justify="end">
-                  <AlertDialog.Cancel><Button variant="soft" color="gray">Keep it</Button></AlertDialog.Cancel>
-                  <AlertDialog.Action><Button color="red" onClick={remove}>Remove</Button></AlertDialog.Action>
-                </Flex>
-              </AlertDialog.Content>
-            </AlertDialog.Root>
-          </Flex>
-          {removeError && <Problem message={removeError} />}
-          {removal?.step === "merge" && <Text size="2">Review and merge <a href={removal.proposalUrl} target="_blank" rel="noreferrer">the pull request</a> to turn scheduled backups off, then remove the storage again to forget the credentials.</Text>}
-          {removal?.step === "removed" && <Text size="2">The credentials were set aside. Choose storage again below once the page refreshes.</Text>}
-        </Flex>
-      </Card>
-    );
-  }
-  if (done) {
-    return (
-      <Callout.Root color="green"><Callout.Text>
-        {tier === "scheduled"
-          ? <>Storage <Code>{done.bucket}</Code> is ready and its credentials are in OpenBao. Review and merge <a href={done.proposalUrl} target="_blank" rel="noreferrer">the pull request</a> to turn scheduled backups on.</>
-          : <>Sync storage <Code>{done.bucket}</Code> is ready. Choose Sync for a volume on the Volumes tab.</>}
-      </Callout.Text></Callout.Root>
-    );
-  }
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      setDone(await chooseStorage(form.same ? { tier, same: true } : form));
-      setForm({ tier, provider: "r2" });
-      onDone();
-    } catch (err) {
-      if (err instanceof AccountChoice) setAccounts(err.accounts);
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-  const provider = form.same ? "same" : form.provider ?? "r2";
-  const field = (label: string, key: keyof StorageRequest, options: { secret?: boolean; hint?: string; placeholder?: string } = {}) => (
-    <div>
-      <Text as="div" size="2" weight="medium" mb="1">{label}</Text>
-      <TextField.Root type={options.secret ? "password" : "text"} value={String(form[key] ?? "")} onChange={(event) => set({ [key]: event.target.value })} autoComplete="off" spellCheck={false} placeholder={options.placeholder} />
-      {options.hint && <Text as="div" size="1" color="gray" mt="1">{options.hint}</Text>}
-    </div>
-  );
-  return (
-    <Card size="3">
-      <Flex direction="column" gap="2">
-        <Flex gap="2" align="center"><Text size="3" weight="medium">Storage</Text><StatusBadge tone="gray">Not set up</StatusBadge></Flex>
-        <Text size="2" color="gray">
-          {tier === "scheduled" ? "Where scheduled backups are copied to." : "Where sync copies to. It can be the same place as scheduled backups, or somewhere else."}
-        </Text>
-        {!open ? <Button onClick={() => setOpen(true)} style={{ alignSelf: "start" }}>Choose storage</Button> : (
-          <form onSubmit={submit}>
-            <Flex direction="column" gap="3" style={{ maxWidth: 520 }}>
-              <div>
-                <Text as="div" size="2" weight="medium" mb="1">Provider</Text>
-                <Select.Root value={provider} onValueChange={(value) => (value === "same" ? setForm({ tier, same: true }) : setForm({ tier, provider: value as "r2" | "s3" | "azure" }))}>
-                  <Select.Trigger />
-                  <Select.Content>
-                    {canReuse && <Select.Item value="same">Same as scheduled backups</Select.Item>}
-                    <Select.Item value="r2">Cloudflare R2 (the bucket is made for you)</Select.Item>
-                    <Select.Item value="s3">S3-compatible: AWS, Google Cloud, others</Select.Item>
-                    <Select.Item value="azure">Azure Blob Storage</Select.Item>
-                  </Select.Content>
-                </Select.Root>
-              </div>
-              {provider === "r2" && field("Cloudflare API token", "token", { secret: true, hint: "Needs Account API Tokens Write and Workers R2 Storage Write on the account. It is used once to make a bucket and a key that reaches only that bucket, and is not kept." })}
-              {provider === "s3" && (
-                <>
-                  {field("Bucket", "bucket", { hint: "It must already exist." })}
-                  {field("Endpoint", "endpoint", { placeholder: "https://storage.googleapis.com", hint: "Leave empty for AWS S3. For Google Cloud Storage use https://storage.googleapis.com with its interoperability (HMAC) keys." })}
-                  {field("Region", "region", { placeholder: "us-east-1", hint: "Required for AWS S3. Use auto when the service has none." })}
-                  {field("Access key id", "accessKeyId", { secret: true })}
-                  {field("Secret access key", "secretAccessKey", { secret: true })}
-                </>
-              )}
-              {provider === "azure" && (
-                <>
-                  {field("Storage account name", "account")}
-                  {field("Container", "container", { hint: "It must already exist." })}
-                  {field("Account key", "accountKey", { secret: true })}
-                </>
-              )}
-              {provider === "same" && <Text size="2" color="gray">Sync will copy to the same storage as scheduled backups, in its own folder, with its own encryption password.</Text>}
-              {accounts && (
-                <div>
-                  <Text as="div" size="2" weight="medium" mb="1">Cloudflare account</Text>
-                  <Select.Root value={form.accountId ?? ""} onValueChange={(value) => set({ accountId: value })}>
-                    <Select.Trigger placeholder="Choose an account" />
-                    <Select.Content>{accounts.map((account) => <Select.Item key={account.id} value={account.id}>{account.name}</Select.Item>)}</Select.Content>
-                  </Select.Root>
-                </div>
-              )}
-              {error && <Problem message={error} />}
-              <Flex gap="2">
-                <Button type="submit" loading={busy} disabled={accounts !== null && !form.accountId}>{tier === "scheduled" ? "Save and open the pull request" : "Save"}</Button>
-                <Button type="button" variant="soft" color="gray" onClick={() => { setOpen(false); setError(null); setForm({ tier, provider: "r2" }); }}>Cancel</Button>
-              </Flex>
-            </Flex>
-          </form>
         )}
       </Flex>
     </Card>

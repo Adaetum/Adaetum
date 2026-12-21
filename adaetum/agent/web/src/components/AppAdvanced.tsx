@@ -8,6 +8,7 @@ import { argoConverged, volumeStatus } from "../lib/status";
 import { Trace } from "../lib/trace";
 import { componentKind, healthState, instanceState, syncState } from "../lib/vocabulary";
 import { Advanced, AdvancedBlock } from "./Advanced";
+import { SizingTable } from "./SizingTable";
 import { StatusBadge } from "./StatusBadge";
 
 // What each tab shows under its "Advanced" line: the detail the dedicated Apps, Storage
@@ -47,9 +48,7 @@ export function SizingAdvanced({ card, report }: { card: AppCard; report: Report
     <Advanced>
       <AdvancedBlock title="Every copy, right now" note="One reading of what each running copy uses against what it reserves and is allowed.">
         {card.instances.length === 0 ? <Text size="2" color="gray">Nothing is running.</Text> : (
-          <table className="sizing-table">
-            <thead><tr><th>Copy</th><th>Server</th><th>CPU now</th><th>Memory now</th><th>Reserves</th><th>Allowed</th></tr></thead>
-            <tbody>
+          <SizingTable columns={["Copy", "Server", "CPU now", "Memory now", "Reserves", "Allowed"]}>
               {card.instances.map((pod) => (
                 <tr key={pod.name}>
                   <td>{pod.name}</td>
@@ -60,18 +59,14 @@ export function SizingAdvanced({ card, report }: { card: AppCard; report: Report
                   <td>{cpu(pod.cpuLimitMillis)} · {memory(pod.memoryLimitBytes)}</td>
                 </tr>
               ))}
-            </tbody>
-          </table>
+            </SizingTable>
         )}
       </AdvancedBlock>
       <AdvancedBlock title="Autoscalers" note="Rules that add or remove copies when the app is busy.">
         {autoscalers.length === 0 ? <Text size="2" color="gray">None: this app runs a fixed number of copies.</Text> : (
-          <table className="sizing-table">
-            <thead><tr><th>Autoscaler</th><th>Scales</th><th>Fewest</th><th>Most</th><th>Now</th></tr></thead>
-            <tbody>
+          <SizingTable columns={["Autoscaler", "Scales", "Fewest", "Most", "Now"]}>
               {autoscalers.map((item) => <tr key={item.name}><td>{item.name}</td><td>{item.targetName}</td><td>{item.min}</td><td>{item.max}</td><td>{item.current}</td></tr>)}
-            </tbody>
-          </table>
+            </SizingTable>
         )}
       </AdvancedBlock>
     </Advanced>
@@ -83,9 +78,7 @@ export function StorageAdvanced({ card }: { card: AppCard }) {
     <Advanced>
       <AdvancedBlock title="Every volume" note="Disk really used counts every copy Longhorn keeps for safety, so it is the data times the number of copies.">
         {card.volumes.length === 0 ? <Text size="2" color="gray">This app has no volumes.</Text> : (
-          <table className="sizing-table">
-            <thead><tr><th>Volume</th><th>Stored on</th><th>Class</th><th>Size</th><th>In use</th><th>Copies</th><th>Disk really used</th><th>Status</th><th>Volume id</th></tr></thead>
-            <tbody>
+          <SizingTable columns={["Volume", "Stored on", "Class", "Size", "In use", "Copies", "Disk really used", "Status", "Volume id"]}>
               {card.volumes.map((volume) => {
                 const status = volumeStatus(volume);
                 return (
@@ -102,8 +95,7 @@ export function StorageAdvanced({ card }: { card: AppCard }) {
                   </tr>
                 );
               })}
-            </tbody>
-          </table>
+            </SizingTable>
         )}
       </AdvancedBlock>
     </Advanced>
@@ -121,26 +113,17 @@ export function TraceAdvanced({ card, report, trace }: { card: AppCard; report: 
     <Advanced>
       <AdvancedBlock title="Services" note="What sends traffic to this app's copies inside the cluster.">
         {services.length === 0 ? <Text size="2" color="gray">None.</Text> : (
-          <table className="sizing-table">
-            <thead><tr><th>Service</th><th>Type</th><th>Ports</th><th>Copies behind it</th></tr></thead>
-            <tbody>{services.map((service) => <tr key={service.name}><td>{service.name}</td><td>{service.type ?? "ClusterIP"}</td><td>{(service.ports ?? []).join(", ") || "—"}</td><td>{(service.pods ?? []).join(", ") || "none"}</td></tr>)}</tbody>
-          </table>
+          <SizingTable columns={["Service", "Type", "Ports", "Copies behind it"]}>{services.map((service) => <tr key={service.name}><td>{service.name}</td><td>{service.type ?? "ClusterIP"}</td><td>{(service.ports ?? []).join(", ") || "—"}</td><td>{(service.pods ?? []).join(", ") || "none"}</td></tr>)}</SizingTable>
         )}
       </AdvancedBlock>
       <AdvancedBlock title="Web address rules" note="The ingress rules that send a name to a service.">
         {rules.length === 0 ? <Text size="2" color="gray">None.</Text> : (
-          <table className="sizing-table">
-            <thead><tr><th>Ingress</th><th>Class</th><th>Host</th><th>Path</th><th>To</th><th>Secure</th></tr></thead>
-            <tbody>{rules.map(({ ingress, route }) => <tr key={`${ingress.name}/${route.host}/${route.path}/${route.service}`}><td>{ingress.name}</td><td>{ingress.class ?? "—"}</td><td>{route.host || "—"}</td><td>{route.path || "/"}</td><td>{route.service}</td><td>{ingress.tls ? "yes" : "no"}</td></tr>)}</tbody>
-          </table>
+          <SizingTable columns={["Ingress", "Class", "Host", "Path", "To", "Secure"]}>{rules.map(({ ingress, route }) => <tr key={`${ingress.name}/${route.host}/${route.path}/${route.service}`}><td>{ingress.name}</td><td>{ingress.class ?? "—"}</td><td>{route.host || "—"}</td><td>{route.path || "/"}</td><td>{route.service}</td><td>{ingress.tls ? "yes" : "no"}</td></tr>)}</SizingTable>
         )}
       </AdvancedBlock>
       <AdvancedBlock title="Services named in each copy's settings" note="Where the connections shown above were found.">
         {calling.length === 0 ? <Text size="2" color="gray">No copy names another service.</Text> : (
-          <table className="sizing-table">
-            <thead><tr><th>Copy</th><th>Names</th></tr></thead>
-            <tbody>{calling.map((pod) => <tr key={pod.name}><td>{pod.name}</td><td>{(pod.calls ?? []).join(", ")}</td></tr>)}</tbody>
-          </table>
+          <SizingTable columns={["Copy", "Names"]}>{calling.map((pod) => <tr key={pod.name}><td>{pod.name}</td><td>{(pod.calls ?? []).join(", ")}</td></tr>)}</SizingTable>
         )}
       </AdvancedBlock>
     </Advanced>
@@ -152,23 +135,17 @@ export function DetailsAdvanced({ card }: { card: AppCard }) {
     <Advanced>
       <AdvancedBlock title="Components in full">
         {card.components.length === 0 ? <Text size="2" color="gray">None.</Text> : (
-          <table className="sizing-table">
-            <thead><tr><th>Component</th><th>Type</th><th>Kind</th><th>Copies running</th></tr></thead>
-            <tbody>{card.components.map((component) => <tr key={`${component.kind}/${component.name}`}><td>{component.name}</td><td>{componentKind(component.kind)}</td><td><Code size="1" variant="ghost">{component.kind}</Code></td><td>{component.ready} of {component.desired}</td></tr>)}</tbody>
-          </table>
+          <SizingTable columns={["Component", "Type", "Kind", "Copies running"]}>{card.components.map((component) => <tr key={`${component.kind}/${component.name}`}><td>{component.name}</td><td>{componentKind(component.kind)}</td><td><Code size="1" variant="ghost">{component.kind}</Code></td><td>{component.ready} of {component.desired}</td></tr>)}</SizingTable>
         )}
       </AdvancedBlock>
       <AdvancedBlock title="Instances in full">
         {card.instances.length === 0 ? <Text size="2" color="gray">None.</Text> : (
-          <table className="sizing-table">
-            <thead><tr><th>Instance</th><th>Server</th><th>Ready</th><th>Restarts</th><th>Status</th><th>Reason</th></tr></thead>
-            <tbody>
+          <SizingTable columns={["Instance", "Server", "Ready", "Restarts", "Status", "Reason"]}>
               {card.instances.map((pod) => {
                 const state = instanceState(pod);
                 return <tr key={pod.name}><td>{pod.name}</td><td>{pod.node || "—"}</td><td>{pod.readyContainers} of {pod.totalContainers}</td><td>{pod.restarts}</td><td><StatusBadge tone={state.tone}>{state.label}</StatusBadge></td><td>{pod.reason ?? "—"}</td></tr>;
               })}
-            </tbody>
-          </table>
+            </SizingTable>
         )}
       </AdvancedBlock>
     </Advanced>
@@ -180,9 +157,7 @@ export function DeploymentsAdvanced({ card }: { card: AppCard }) {
     <Advanced>
       <AdvancedBlock title="Deployments in full" note="Raw Argo CD values are shown under the plain labels.">
         {card.deployments.length === 0 ? <Text size="2" color="gray">None recorded.</Text> : (
-          <table className="sizing-table">
-            <thead><tr><th>Deployment</th><th>Project</th><th>Into</th><th>Matches repository</th><th>Health</th><th>Activity</th><th>Version</th></tr></thead>
-            <tbody>
+          <SizingTable columns={["Deployment", "Project", "Into", "Matches repository", "Health", "Activity", "Version"]}>
               {card.deployments.map((deployment) => {
                 const sync = syncState(deployment.sync);
                 const health = healthState(deployment.health);
@@ -198,8 +173,7 @@ export function DeploymentsAdvanced({ card }: { card: AppCard }) {
                   </tr>
                 );
               })}
-            </tbody>
-          </table>
+            </SizingTable>
         )}
       </AdvancedBlock>
     </Advanced>

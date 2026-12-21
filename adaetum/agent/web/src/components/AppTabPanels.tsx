@@ -13,7 +13,7 @@ import { Events, Section } from "./AppPageParts";
 import { TracePanel } from "./AppTracePanel";
 
 // What every tab body is given; each one uses only the part it needs.
-export interface TabPanelProps {
+interface TabPanelProps {
   card: AppCard;
   report: Report;
   sizing: Sizing | null;

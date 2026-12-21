@@ -8,7 +8,7 @@ import { useSeries } from "../lib/historyApi";
 import { Sizing } from "../lib/sizing";
 import { traceFor } from "../lib/trace";
 import { argoLink, rancherLink, toolHosts } from "../lib/toolLinks";
-import { fixAsk } from "./AppDetail";
+import { fixAsk } from "./appAsk";
 import { AppLogo } from "./AppLogo";
 import { AppTabPanel } from "./AppTabPanels";
 import { ToolLink } from "./AppPageParts";

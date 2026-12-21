@@ -1,14 +1,12 @@
 import { Flex, Heading, Text } from "@radix-ui/themes";
-import { createContext, ReactNode, useContext } from "react";
+import { ReactNode, useContext } from "react";
+import { SettingsSection } from "./settingsSection";
 
 interface PageHeaderProps {
   title: string;
   description?: string;
   actions?: ReactNode;
 }
-
-// Inside a Settings tab the page is a section, not the whole screen, so its title steps down.
-export const SettingsSection = createContext(false);
 
 export function PageHeader({ title, description, actions }: PageHeaderProps) {
   if (useContext(SettingsSection)) {
