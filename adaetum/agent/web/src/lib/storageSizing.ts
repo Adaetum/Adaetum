@@ -32,11 +32,9 @@ export interface VolumeSizing {
 
 // Sizes people would actually choose, so a suggestion reads "20 GiB" and not "17.3 GiB".
 const NICE = [1, 2, 3, 5, 8, 10, 16, 20, 32, 50, 64, 100, 128, 200, 256, 500, 1000, 2000].map((value) => value * GIB);
-export const niceSize = (bytes: number): number => NICE.find((size) => size >= bytes) ?? Math.ceil(bytes / GIB) * GIB;
+const niceSize = (bytes: number): number => NICE.find((size) => size >= bytes) ?? Math.ceil(bytes / GIB) * GIB;
 
-export const formatSize = (bytes: number): string => formatBytes(bytes).replace("iB", "iB");
-
-export function sizeVolume(volume: Volume, recorded?: HistoryVolume): VolumeSizing {
+function sizeVolume(volume: Volume, recorded?: HistoryVolume): VolumeSizing {
   const capacity = volume.capacityBytes ?? 0;
   const result: VolumeSizing = {
     name: volume.name, capacityBytes: capacity, usedBytes: volume.usedBytes, replicas: volume.replicas,

@@ -3,14 +3,14 @@ import { authedFetch } from "./auth";
 
 // Client for Settings > Backups (agent/internal/backups): what Longhorn backs up, read-only.
 
-export interface BackupTarget {
+interface BackupTarget {
   configured: boolean;
   available: boolean;
   url?: string;
   message?: string;
 }
 
-export interface BackupJob {
+interface BackupJob {
   name: string;
   task: string;
   cron: string;
@@ -215,7 +215,7 @@ export async function setVolumeMode(volume: string, mode: string): Promise<{ pro
   return response.json();
 }
 
-export interface DefaultRule {
+interface DefaultRule {
   // "off" or "schedule:<name>".
   mode: string;
   since: string;

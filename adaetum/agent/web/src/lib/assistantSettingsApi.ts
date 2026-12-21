@@ -11,7 +11,7 @@ export interface AssistantSettings {
   model?: string;
 }
 
-export interface Preset {
+interface Preset {
   id: string;
   label: string;
   url?: string;

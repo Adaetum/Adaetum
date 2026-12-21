@@ -1,7 +1,7 @@
 import { Button, Callout, Card, Code, Flex, Heading, Text } from "@radix-ui/themes";
 import { CircleAlert, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { cancelRun, RunStatus, useRun } from "../../lib/ansibleApi";
+import { cancelRun, LaunchedRunStatus as RunStatus, useRun } from "../../lib/ansibleApi";
 import { StatusBadge } from "../StatusBadge";
 import { Tone } from "../../lib/status";
 

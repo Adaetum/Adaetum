@@ -13,7 +13,7 @@ import { StatusBadge } from "./StatusBadge";
 
 // What each agent state means to a person, not to the code. "Agent" is the Adaetum program
 // that runs on a server; "server" is a machine in the cluster.
-export const STATE: Record<ServerState, { label: string; tone: Tone; meaning: string }> = {
+const STATE: Record<ServerState, { label: string; tone: Tone; meaning: string }> = {
   ok: { label: "Running", tone: "green", meaning: "The agent is running and up to date." },
   missing: { label: "Agent not installed", tone: "red", meaning: "This server is in the cluster, but no agent has ever reported from it." },
   stale: { label: "Not heard from lately", tone: "amber", meaning: "The agent reported before but has gone quiet. The server may be off, or the agent stopped." },

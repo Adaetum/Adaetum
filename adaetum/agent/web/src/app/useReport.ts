@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchReport, Report } from "../api";
 import { AuthRequiredError } from "../lib/auth";
 
-export interface ReportState {
+interface ReportState {
   report: Report | null;
   error: string | null;
   refreshing: boolean;

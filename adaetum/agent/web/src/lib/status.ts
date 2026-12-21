@@ -4,7 +4,7 @@ import { ArgoApp, Certificate, Node, Pod, Volume, Workload } from "../api";
 // means "what counts as unhealthy" is defined once for the whole UI.
 export type Tone = "green" | "amber" | "red" | "gray" | "blue";
 
-export const CERT_WARN_DAYS = 30;
+const CERT_WARN_DAYS = 30;
 const MS_PER_DAY = 86_400_000;
 
 export function podHealthy(pod: Pod): boolean {
@@ -24,7 +24,7 @@ export function volumeProblem(volume: Volume): boolean {
   return volume.phase !== "Bound" || volume.robustness === "degraded" || volume.robustness === "faulted";
 }
 
-export interface VolumeStatus {
+interface VolumeStatus {
   label: string;
   tone: Tone;
   // Higher is worse; used to find an app's worst volume and to sort problems first.
@@ -60,7 +60,7 @@ export function daysUntil(iso: string, now: Date): number {
   return Math.floor((new Date(iso).getTime() - now.getTime()) / MS_PER_DAY);
 }
 
-export type CertState = "not-ready" | "expiring" | "ok";
+type CertState = "not-ready" | "expiring" | "ok";
 
 export function certState(certificate: Certificate, now: Date): CertState {
   if (!certificate.ready) return "not-ready";

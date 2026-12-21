@@ -13,7 +13,7 @@ import { StatusBadge } from "./StatusBadge";
 import { UsageChart } from "./UsageChart";
 import { useAssistant } from "./assistant/AssistantProvider";
 
-export type Series = ReturnType<typeof useSeries>;
+type Series = ReturnType<typeof useSeries>;
 
 const cpu = (value?: number) => (value ? formatCpu(value) : "not set");
 const memory = (value?: number) => (value ? formatMemory(value) : "not set");
@@ -46,7 +46,7 @@ const volumeLine = (volume: VolumeSizing) => `${volume.name}: ${formatBytes(volu
 
 // What to ask the assistant to do about one volume. Growing happens in place; shrinking
 // never does, so it is a migration, and the old volume is not removed until a person says so.
-export function volumeFixAsk(card: AppCard, volume: VolumeSizing): string {
+function volumeFixAsk(card: AppCard, volume: VolumeSizing): string {
   const fix = volume.suggestion;
   if (!fix) return "";
   const head = `The dashboard says the storage volume ${volume.name} for ${card.name} is the wrong size (${volumeLine(volume)}).`;

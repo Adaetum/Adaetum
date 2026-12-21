@@ -5,14 +5,14 @@ import { authedFetch } from "./auth";
 // Client for Settings > Notifications (agent/internal/notify). Destination addresses usually
 // contain a token, so the agent never sends them back: the page only ever sees a masked label.
 
-export interface Destination {
+interface Destination {
   id: string;
   label: string;
   builtIn?: boolean;
   custom?: boolean;
 }
 
-export interface NotificationsState {
+interface NotificationsState {
   destinations: Destination[];
   editable: boolean;
   reason?: string;

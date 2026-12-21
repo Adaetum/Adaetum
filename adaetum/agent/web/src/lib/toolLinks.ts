@@ -4,7 +4,7 @@ import { AppCard } from "./apps";
 // Links out to the tools that show the same thing in more depth. The addresses are read
 // from the cluster's own ingresses, so nothing here is configured: a tool with no web
 // address in the cluster simply has no link.
-export interface ToolHosts {
+interface ToolHosts {
   rancher?: string;
   argocd?: string;
   longhorn?: string;

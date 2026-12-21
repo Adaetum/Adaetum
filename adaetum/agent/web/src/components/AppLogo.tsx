@@ -30,7 +30,7 @@ function load(query: string): Promise<Blob | null> {
 
 // Either a known Artifact Hub image id (search results) or an app name (installed apps,
 // matched to a trusted chart of exactly that name by the agent).
-export type LogoSource = { image: string } | { name: string; chart?: string; repo?: string; parts?: string[] };
+type LogoSource = { image: string } | { name: string; chart?: string; repo?: string; parts?: string[] };
 
 function queryFor(source: LogoSource): string {
   const query = new URLSearchParams();

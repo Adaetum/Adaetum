@@ -38,7 +38,7 @@ export interface Report {
   errors?: string[];
 }
 
-export interface Disk {
+interface Disk {
   mount: string;
   filesystem: string;
   totalBytes: number;
@@ -46,7 +46,7 @@ export interface Disk {
   availableBytes: number;
 }
 
-export interface Metrics {
+interface Metrics {
   uptimeSeconds: number;
   cpuCount: number;
   load1: number;
@@ -116,7 +116,7 @@ export interface ContainerImages {
   contentBytes?: number;
 }
 
-export interface StorageDisk {
+interface StorageDisk {
   node: string;
   path: string;
   maxBytes: number;
@@ -143,7 +143,7 @@ export interface Ingress {
   routes?: Route[];
 }
 
-export interface Route {
+interface Route {
   host?: string;
   path?: string;
   service: string;

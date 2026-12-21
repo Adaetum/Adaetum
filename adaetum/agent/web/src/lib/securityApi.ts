@@ -32,7 +32,7 @@ async function failure(response: Response, fallback: string): Promise<Error> {
   return new Error(`${fallback} (${response.status})`);
 }
 
-export async function fetchLevers(signal?: AbortSignal): Promise<Lever[]> {
+async function fetchLevers(signal?: AbortSignal): Promise<Lever[]> {
   const response = await authedFetch("/api/v1/security", { signal, quiet: true });
   if (!response.ok) throw await failure(response, "Could not read the security settings");
   return (await response.json()).levers ?? [];
@@ -48,7 +48,7 @@ export async function setLever(key: string, enabled: boolean, durationMinutes: n
   return response.json();
 }
 
-export interface LeversState {
+interface LeversState {
   levers: Lever[] | null;
   error: string | null;
   refresh: () => void;

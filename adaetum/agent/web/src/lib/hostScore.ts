@@ -20,9 +20,9 @@ import { Tone } from "./status";
 // becomes one plain sentence with what to do about it. The weights and bands are judgement,
 // kept in this one file and deliberately strict.
 
-export type HostSectionKey = "health" | "resources" | "versions";
+type HostSectionKey = "health" | "resources" | "versions";
 
-export interface HostSection {
+interface HostSection {
   key: HostSectionKey;
   label: string;
   asks: string;
@@ -32,7 +32,7 @@ export interface HostSection {
 }
 
 // One thing worth fixing, in words a person can read, with what to ask the assistant.
-export interface HostIssue {
+interface HostIssue {
   section: HostSectionKey;
   cost: number;
   text: string;

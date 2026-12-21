@@ -21,7 +21,7 @@ const subscribeWide = (listener: () => void) => {
 };
 const useIsWide = () => useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE).matches);
 
-export interface AssistantApi {
+interface AssistantApi {
   isOpen: boolean;
   // The panel is open beside the page rather than on top of it: the page has made room.
   docked: boolean;

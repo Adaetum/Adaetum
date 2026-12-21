@@ -35,7 +35,7 @@ export interface PreviewFlag {
   text: string;
 }
 
-export interface PreviewFile {
+interface PreviewFile {
   path: string;
   content: string;
 }

@@ -29,7 +29,7 @@ import "./assistant.css";
 // Whatever the assistant can draw must be a component named here. The agent sends data
 // and a name, never markup, so nothing it says can add a script or a link to the page.
 
-export interface DrawerProps {
+interface DrawerProps {
   conversation: ConversationHook;
   status: AssistantStatus | null;
   statusError: string | null;

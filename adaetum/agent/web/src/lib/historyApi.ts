@@ -29,7 +29,7 @@ export interface HistoryVolume {
   spanHours: number;
 }
 
-export interface HistoryWindow {
+interface HistoryWindow {
   days: number;
   since?: string;
   hours: number;
@@ -51,17 +51,17 @@ export interface HistoryPoint {
   cpuAvg: number;
 }
 
-export interface HistorySeries {
+interface HistorySeries {
   workload: string;
   points: HistoryPoint[];
 }
 
-export interface VolumeSeries {
+interface VolumeSeries {
   volume: string;
   points: { hour: string; usedBytes: number; capacityBytes: number }[];
 }
 
-export const HISTORY_DAYS = 7;
+const HISTORY_DAYS = 7;
 // History must span at least this many hours before it is trusted to say a value can be
 // made smaller: a shorter record can still catch an app on a quiet day.
 export const TRUSTED_HOURS = 48;

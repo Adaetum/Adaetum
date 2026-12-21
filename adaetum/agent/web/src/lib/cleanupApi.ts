@@ -24,7 +24,7 @@ export interface PlanItem {
   compressedBytes: number;
 }
 
-export interface PlanExclusion {
+interface PlanExclusion {
   id: string;
   name: string;
   reason: string;
@@ -42,7 +42,7 @@ export interface CleanupPlan {
   notes?: string[];
 }
 
-export interface PlanRequest {
+interface PlanRequest {
   level: Level;
   includeOrphans: boolean;
   allowRegistries: string[];

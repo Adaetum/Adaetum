@@ -13,7 +13,7 @@ import { chapterNumerals, journey } from "./journey";
 // Wails generates TypeScript only for types in bound method signatures; these travel
 // in events, so they are declared here to match app.go.
 interface Instruction { text: string; link?: string; command?: string }
-export interface Screen {
+interface Screen {
   stepId: string; id: string; kind: string; prompt: string; options: string[]; default: string; error?: string;
   title?: string; intro?: string; steps?: Instruction[]; listTitle?: string; list?: string[]; yesLabel?: string; noLabel?: string;
 }

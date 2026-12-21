@@ -9,9 +9,9 @@ import { Tone } from "./status";
 // checks first, so running again only does what is still missing: that is why Retry
 // is always safe, and why this page can offer it freely.
 
-export type RunState = "running" | "succeeded" | "failed" | "needs-human" | "cancelled";
-export type StepState = "pending" | "applying" | "waiting" | "done" | "failed";
-export type StepKind = "convergent" | "once-only" | "destructive";
+type RunState = "running" | "succeeded" | "failed" | "needs-human" | "cancelled";
+type StepState = "pending" | "applying" | "waiting" | "done" | "failed";
+type StepKind = "convergent" | "once-only" | "destructive";
 
 export interface StepStatus {
   name: string;
@@ -40,7 +40,7 @@ export interface RunSnapshot {
 }
 
 // One fact about a run, as the agent journaled it.
-export interface RunRecord {
+interface RunRecord {
   runId: string;
   kind: string;
   at: string;
@@ -54,7 +54,7 @@ export interface RunRecord {
   ms?: number;
 }
 
-export interface StepInfo {
+interface StepInfo {
   name: string;
   needs?: string[];
   locks?: string[];
@@ -73,13 +73,13 @@ export interface RunCapabilities {
   reason?: string;
 }
 
-export interface RunDetail {
+interface RunDetail {
   run: RunSnapshot;
   events: RunRecord[];
   total: number;
 }
 
-export interface StartRequest {
+interface StartRequest {
   procedure: string;
   inputs: Record<string, string>;
   approved: string[];
@@ -109,7 +109,7 @@ const REASONS: Record<string, string> = {
   journal: "Couldn't be recorded",
 };
 
-export function reasonText(code?: string): string {
+function reasonText(code?: string): string {
   return (code && REASONS[code]) || "";
 }
 
@@ -123,7 +123,7 @@ const FAILURES: Record<string, string> = {
   journal: "It couldn't be recorded",
 };
 
-export function failureText(failure?: string): string {
+function failureText(failure?: string): string {
   return (failure && FAILURES[failure]) || "";
 }
 
@@ -135,7 +135,7 @@ export const RUN_STATE: Record<RunState, { label: string; tone: Tone }> = {
   cancelled: { label: "Stopped", tone: "gray" },
 };
 
-export const STEP_STATE: Record<StepState, { label: string; tone: Tone }> = {
+const STEP_STATE: Record<StepState, { label: string; tone: Tone }> = {
   pending: { label: "Waiting its turn", tone: "gray" },
   applying: { label: "Working", tone: "blue" },
   waiting: { label: "Waiting", tone: "blue" },
@@ -227,25 +227,25 @@ async function failure(response: Response, fallback: string): Promise<Error> {
   return new Error(`${fallback} (${response.status})`);
 }
 
-export async function fetchRunCapabilities(signal?: AbortSignal): Promise<RunCapabilities> {
+async function fetchRunCapabilities(signal?: AbortSignal): Promise<RunCapabilities> {
   const response = await authedFetch("/api/v1/runs/capabilities", { signal, quiet: true });
   if (!response.ok) throw await failure(response, "Could not read whether runs are available");
   return response.json();
 }
 
-export async function fetchProcedures(signal?: AbortSignal): Promise<ProcedureInfo[]> {
+async function fetchProcedures(signal?: AbortSignal): Promise<ProcedureInfo[]> {
   const response = await authedFetch("/api/v1/runs/procedures", { signal, quiet: true });
   if (!response.ok) throw await failure(response, "Could not read the procedures");
   return (await response.json()).procedures ?? [];
 }
 
-export async function fetchRuns(signal?: AbortSignal): Promise<RunSnapshot[]> {
+async function fetchRuns(signal?: AbortSignal): Promise<RunSnapshot[]> {
   const response = await authedFetch("/api/v1/runs", { signal, quiet: true });
   if (!response.ok) throw await failure(response, "Could not read the runs");
   return (await response.json()).runs ?? [];
 }
 
-export async function fetchRunDetail(id: string, after: number, signal?: AbortSignal): Promise<RunDetail> {
+async function fetchRunDetail(id: string, after: number, signal?: AbortSignal): Promise<RunDetail> {
   const response = await authedFetch(`/api/v1/runs/${encodeURIComponent(id)}?after=${after}`, { signal, quiet: true });
   if (!response.ok) throw await failure(response, "Could not read the run");
   return response.json();
@@ -285,7 +285,7 @@ export interface ServerRuns {
 
 // The cluster agent has no runs of its own; it reaches out to each server when asked.
 // null means this agent does not offer that (a host agent), which is not an error.
-export async function fetchFleetRuns(signal?: AbortSignal): Promise<ServerRuns[] | null> {
+async function fetchFleetRuns(signal?: AbortSignal): Promise<ServerRuns[] | null> {
   const response = await authedFetch("/api/v1/fleet/runs", { signal, quiet: true });
   if (response.status === 404) return null;
   if (!response.ok) throw await failure(response, "Could not read the servers' runs");
@@ -294,7 +294,7 @@ export async function fetchFleetRuns(signal?: AbortSignal): Promise<ServerRuns[]
 
 // ---- hooks -----------------------------------------------------------------
 
-export interface FleetRunsState {
+interface FleetRunsState {
   servers: ServerRuns[] | null;
   error: string | null;
   loading: boolean;
@@ -332,7 +332,7 @@ export function useFleetRuns(enabled: boolean): FleetRunsState {
   return { servers, error, loading, refresh };
 }
 
-export interface RunsOverview {
+interface RunsOverview {
   capabilities: RunCapabilities | null;
   procedures: ProcedureInfo[];
   runs: RunSnapshot[];
@@ -392,7 +392,7 @@ export function useRunsOverview(): RunsOverview {
   return { capabilities, procedures, runs, error, loading, refresh };
 }
 
-export interface RunDetailState {
+interface RunDetailState {
   detail: RunDetail | null;
   events: RunRecord[];
   error: string | null;

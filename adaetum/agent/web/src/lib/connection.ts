@@ -3,13 +3,13 @@ import { authedFetch, AuthRequiredError } from "./auth";
 
 // What the agent says about itself and, on a host, about the cluster agent (the pod).
 // Mirrors cmd/adaetum-agent/connection.go.
-export interface Connection {
+interface Connection {
   role: "host" | "cluster";
   // Host only. "none" means this host has not joined a cluster, which is normal.
   cluster?: "reachable" | "unreachable" | "none";
 }
 
-export interface ConnectionState {
+interface ConnectionState {
   connection: Connection | null;
   // The agent itself did not answer: the page cannot reach its back end at all.
   offline: boolean;

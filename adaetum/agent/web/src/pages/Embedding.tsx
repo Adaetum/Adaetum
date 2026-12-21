@@ -1,11 +1,23 @@
-import { Button, Callout, Card, Checkbox, Code, Flex, Heading, RadioGroup, Skeleton, Text, TextField } from "@radix-ui/themes";
+import { Button, Callout, Code, Flex, Text, TextField } from "@radix-ui/themes";
 import { Check, CircleAlert } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import {
+  ChooseSection,
+  ErrorCallout,
+  ExternalConfirm,
+  InUseCard,
+  OptionCard,
+  SettingsGate,
+  TestFailure,
+  TestUseButtons,
+} from "../components/ai/SettingsPageParts";
 import { PageHeader } from "../components/PageHeader";
-import { AuthRequiredError, useToken } from "../lib/auth";
+import { useToken } from "../lib/auth";
 import { EmbeddingConfig, EmbeddingKind, EmbeddingState, TestResult, fetchEmbedding, reembed, saveEmbedding, testEmbedding } from "../lib/embeddingApi";
 import { plural } from "../lib/format";
-import { Login } from "./Login";
+import { useSettingsPage } from "../lib/useSettingsPage";
+
+type Busy = "test" | "save" | "reembed";
 
 const OPTIONS: { kind: EmbeddingKind; title: string; blurb: string }[] = [
   {
@@ -30,35 +42,17 @@ const OPTIONS: { kind: EmbeddingKind; title: string; blurb: string }[] = [
   },
 ];
 
-// Embedding is where you choose what turns your memories into something searchable by
-// meaning: the dedicated service in the cluster, another service, or nothing. Every
-// choice is tested before it is used, and a change never loses a memory.
-export function Embedding() {
+// The form's values and what changes them. Typing in a field or choosing another kind
+// clears the last test, since it no longer describes what would be saved.
+function useEmbeddingForm() {
+  const page = useSettingsPage<EmbeddingState, Busy>(fetchEmbedding);
+  const { load } = page;
   const token = useToken();
-  const [state, setState] = useState<EmbeddingState | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [needsSignIn, setNeedsSignIn] = useState(false);
   const [kind, setKind] = useState<EmbeddingKind>("service");
   const [url, setUrl] = useState("");
   const [model, setModel] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [test, setTest] = useState<TestResult | null>(null);
-  const [busy, setBusy] = useState<"test" | "save" | "reembed" | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    try {
-      const next = await fetchEmbedding();
-      setState(next);
-      setError(null);
-      setNeedsSignIn(false);
-      return next;
-    } catch (err) {
-      if (err instanceof AuthRequiredError) setNeedsSignIn(true);
-      else setError(err instanceof Error ? err.message : String(err));
-      return null;
-    }
-  }, []);
 
   // Start the form at what is in use, once.
   useEffect(() => {
@@ -70,160 +64,171 @@ export function Embedding() {
     });
   }, [load, token]);
 
-  const candidate = (): EmbeddingConfig => ({ kind, url: kind === "service" || kind === "openai" ? url.trim() : undefined, model: kind === "openai" ? model.trim() : undefined });
-  const external = !!test?.external || kind === "openai";
-
-  const run = async (what: "test" | "save" | "reembed", action: () => Promise<void>) => {
-    setBusy(what);
-    setError(null);
-    setNotice(null);
-    try {
-      await action();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(null);
-    }
+  const edit = (setter: (value: string) => void) => (value: string) => {
+    setter(value);
+    setTest(null);
   };
+  const choose = (value: string) => {
+    setKind(value as EmbeddingKind);
+    setTest(null);
+    setConfirm(false);
+  };
+  const candidate = (): EmbeddingConfig => ({ kind, url: kind === "service" || kind === "openai" ? url.trim() : undefined, model: kind === "openai" ? model.trim() : undefined });
 
+  return { page, token, kind, url, model, confirm, test, setConfirm, setTest, choose, candidate, editUrl: edit(setUrl), editModel: edit(setModel) };
+}
+
+// Embedding is where you choose what turns your memories into something searchable by
+// meaning: the dedicated service in the cluster, another service, or nothing. Every
+// choice is tested before it is used, and a change never loses a memory.
+export function Embedding() {
+  const form = useEmbeddingForm();
+  const { state, error, needsSignIn, load } = form.page;
   return (
     <>
       <PageHeader title="Embedding" description="What turns your memories into something searchable by meaning." />
-      {needsSignIn ? (
-        <Login rejected={token !== ""} onSignedIn={() => void load()} />
-      ) : !state ? (
-        error ? (
-          <Callout.Root color="red" role="alert"><Callout.Icon><CircleAlert size={16} /></Callout.Icon><Callout.Text>{error}</Callout.Text></Callout.Root>
-        ) : (
-          <Skeleton height="200px" />
-        )
-      ) : (
-        <Flex direction="column" gap="5">
-          <Card size="2">
-            <Flex direction="column" gap="1">
-              <Text size="2" color="gray">In use right now</Text>
-              <Heading size="4" as="h2">{state.enabled ? state.model : "Off (keyword search only)"}</Heading>
-              <Text size="2" color="gray">
-                {state.status.embedded} of {plural(state.status.total, "memory", "memories")} searchable by meaning
-                {state.status.queued > 0 ? `, ${state.status.queued} waiting` : ""}
-                {state.status.failed > 0 ? `, ${state.status.failed} gave up` : ""}.
-                {state.status.degraded && state.status.lastError ? ` Last problem: ${state.status.lastError}.` : ""}
-              </Text>
-            </Flex>
-          </Card>
-
-          {state.staleVectors > 0 && (
-            <Callout.Root color="amber" highContrast role="status">
-              <Callout.Icon><CircleAlert size={16} /></Callout.Icon>
-              <Callout.Text>
-                {plural(state.staleVectors, "memory", "memories")} {state.staleVectors === 1 ? "was" : "were"} made searchable by a different
-                setup, so {state.staleVectors === 1 ? "it doesn't" : "they don't"} count for meaning search now. Re-embedding makes them searchable again
-                with what is in use.{" "}
-                <Button size="1" variant="soft" disabled={busy !== null || !state.enabled} onClick={() => void run("reembed", async () => {
-                  const queued = await reembed();
-                  setNotice(`${plural(queued, "memory", "memories")} queued. It happens in the background.`);
-                  await load();
-                })}>Re-embed memories</Button>
-              </Callout.Text>
-            </Callout.Root>
-          )}
-          {notice && <Text size="2" color="green">{notice}</Text>}
-
-          <Flex direction="column" gap="3" asChild>
-            <section>
-              <Heading size="4" as="h2">Choose</Heading>
-              <RadioGroup.Root value={kind} onValueChange={(value) => { setKind(value as EmbeddingKind); setTest(null); setConfirm(false); }} aria-label="Where embeddings come from">
-                <Flex direction="column" gap="3">
-                  {OPTIONS.map((option) => {
-                    const unavailable = option.kind === "openai" && !state.keyAvailable;
-                    return (
-                      <Card key={option.kind} size="2" style={{ opacity: unavailable ? 0.65 : 1 }}>
-                        <Text as="label" size="2">
-                          <Flex gap="3" align="start">
-                            <RadioGroup.Item value={option.kind} disabled={unavailable} aria-label={option.title} />
-                            <Flex direction="column" gap="1" style={{ flex: 1 }}>
-                              <Text weight="medium">{option.title}</Text>
-                              <Text size="2" color="gray">{option.blurb}</Text>
-                              {unavailable && (
-                                <Text size="1" color="gray">
-                                  Not available: this agent was started without an API key for outside services (<Code variant="ghost">-embedder-key-file</Code>).
-                                </Text>
-                              )}
-                              {kind === option.kind && (option.kind === "service" || option.kind === "openai") && (
-                                <Flex direction="column" gap="2" mt="2">
-                                  <TextField.Root value={url} onChange={(event) => { setUrl(event.target.value); setTest(null); }} placeholder={option.kind === "service" ? state.defaultService : "https://…/v1/embeddings"} aria-label="Service address" spellCheck={false} />
-                                  {option.kind === "openai" && (
-                                    <TextField.Root value={model} onChange={(event) => { setModel(event.target.value); setTest(null); }} placeholder="Model name, for example text-embedding-3-small" aria-label="Model name" spellCheck={false} />
-                                  )}
-                                </Flex>
-                              )}
-                            </Flex>
-                          </Flex>
-                        </Text>
-                      </Card>
-                    );
-                  })}
-                </Flex>
-              </RadioGroup.Root>
-
-              {error && (
-                <Callout.Root color="red" role="alert">
-                  <Callout.Icon><CircleAlert size={16} /></Callout.Icon>
-                  <Callout.Text>{error}</Callout.Text>
-                </Callout.Root>
-              )}
-
-              {test && <TestCard result={test} />}
-
-              {external && (
-                <Text as="label" size="2">
-                  <Flex gap="2" align="start">
-                    <Checkbox checked={confirm} onCheckedChange={(checked) => setConfirm(checked === true)} aria-label="I understand what I remember will be sent to this service" />
-                    <span>I understand that what I remember will be sent to this service, outside the cluster.</span>
-                  </Flex>
-                </Text>
-              )}
-
-              <Flex gap="2">
-                <Button variant="soft" disabled={busy !== null} onClick={() => void run("test", async () => setTest(await testEmbedding(candidate())))}>
-                  {busy === "test" ? "Testing…" : "Test it"}
-                </Button>
-                <Button disabled={busy !== null || (external && !confirm)} onClick={() => void run("save", async () => {
-                  await saveEmbedding(candidate(), confirm);
-                  setNotice("Saved. It is in use now.");
-                  setTest(null);
-                  await load();
-                })}>
-                  {busy === "save" ? "Saving…" : "Use this"}
-                </Button>
-              </Flex>
-              <Text size="1" color="gray">“Use this” tests first and only switches if it works, so a typo cannot leave you without search.</Text>
-            </section>
-          </Flex>
-        </Flex>
-      )}
+      <SettingsGate needsSignIn={needsSignIn} rejected={form.token !== ""} onSignedIn={() => void load()} ready={!!state} error={error}>
+        {state && <EmbeddingBody state={state} form={form} />}
+      </SettingsGate>
     </>
   );
 }
 
-function TestCard({ result }: { result: TestResult }) {
-  if (!result.ok) {
-    return (
-      <Callout.Root color="red" role="alert">
-        <Callout.Icon><CircleAlert size={16} /></Callout.Icon>
-        <Callout.Text>It didn't work: {result.error}</Callout.Text>
-      </Callout.Root>
-    );
-  }
+function EmbeddingBody({ state, form }: { state: EmbeddingState; form: ReturnType<typeof useEmbeddingForm> }) {
+  const { page, kind, test, confirm, candidate } = form;
+  const { busy, error, notice, load, run, setNotice } = page;
+  const external = !!test?.external || kind === "openai";
+
   return (
-    <Callout.Root color={result.semantic || result.model === "none" ? "green" : "amber"} role="status">
+    <Flex direction="column" gap="5">
+      <InUseCard heading={state.enabled ? state.model : "Off (keyword search only)"}>
+        <StatusLine status={state.status} />
+      </InUseCard>
+
+      {state.staleVectors > 0 && (
+        <StaleNotice
+          count={state.staleVectors}
+          disabled={busy !== null || !state.enabled}
+          onReembed={() => void run("reembed", async () => {
+            const queued = await reembed();
+            setNotice(`${plural(queued, "memory", "memories")} queued. It happens in the background.`);
+            await load();
+          })}
+        />
+      )}
+      {notice && <Text size="2" color="green">{notice}</Text>}
+
+      <ChooseSection
+        value={kind}
+        onValueChange={form.choose}
+        ariaLabel="Where embeddings come from"
+        options={OPTIONS.map((option) => {
+          const unavailable = option.kind === "openai" && !state.keyAvailable;
+          return (
+            <OptionCard
+              key={option.kind}
+              value={option.kind}
+              label={option.title}
+              title={option.title}
+              hint={option.blurb}
+              disabled={unavailable}
+              style={{ opacity: unavailable ? 0.65 : 1 }}
+            >
+              {unavailable && (
+                <Text size="1" color="gray">
+                  Not available: this agent was started without an API key for outside services (<Code variant="ghost">-embedder-key-file</Code>).
+                </Text>
+              )}
+              {kind === option.kind && (option.kind === "service" || option.kind === "openai") && (
+                <ServiceFields kind={option.kind} defaultService={state.defaultService} form={form} />
+              )}
+            </OptionCard>
+          );
+        })}
+        footer={
+          <>
+            {error && <ErrorCallout>{error}</ErrorCallout>}
+            {test && <TestCard result={test} />}
+            {external && (
+              <ExternalConfirm checked={confirm} onChange={form.setConfirm} label="I understand what I remember will be sent to this service">
+                I understand that what I remember will be sent to this service, outside the cluster.
+              </ExternalConfirm>
+            )}
+            <TestUseButtons
+              busy={busy}
+              blocked={external && !confirm}
+              onTest={() => void run("test", async () => form.setTest(await testEmbedding(candidate())))}
+              onUse={() => void run("save", async () => {
+                await saveEmbedding(candidate(), confirm);
+                setNotice("Saved. It is in use now.");
+                form.setTest(null);
+                await load();
+              })}
+            />
+            <Text size="1" color="gray">“Use this” tests first and only switches if it works, so a typo cannot leave you without search.</Text>
+          </>
+        }
+      />
+    </Flex>
+  );
+}
+
+function StatusLine({ status }: { status: EmbeddingState["status"] }) {
+  return (
+    <Text size="2" color="gray">
+      {status.embedded} of {plural(status.total, "memory", "memories")} searchable by meaning
+      {status.queued > 0 ? `, ${status.queued} waiting` : ""}
+      {status.failed > 0 ? `, ${status.failed} gave up` : ""}.
+      {status.degraded && status.lastError ? ` Last problem: ${status.lastError}.` : ""}
+    </Text>
+  );
+}
+
+// Memories made searchable by an older setup don't count until they are embedded again.
+function StaleNotice({ count, disabled, onReembed }: { count: number; disabled: boolean; onReembed: () => void }) {
+  const one = count === 1;
+  return (
+    <Callout.Root color="amber" highContrast role="status">
+      <Callout.Icon><CircleAlert size={16} /></Callout.Icon>
+      <Callout.Text>
+        {plural(count, "memory", "memories")} {one ? "was" : "were"} made searchable by a different
+        setup, so {one ? "it doesn't" : "they don't"} count for meaning search now. Re-embedding makes them searchable again
+        with what is in use.{" "}
+        <Button size="1" variant="soft" disabled={disabled} onClick={onReembed}>Re-embed memories</Button>
+      </Callout.Text>
+    </Callout.Root>
+  );
+}
+
+// The address (and, for another service, the model) under the chosen kind.
+function ServiceFields({ kind, defaultService, form }: { kind: "service" | "openai"; defaultService: string; form: ReturnType<typeof useEmbeddingForm> }) {
+  return (
+    <Flex direction="column" gap="2" mt="2">
+      <TextField.Root value={form.url} onChange={(event) => form.editUrl(event.target.value)} placeholder={kind === "service" ? defaultService : "https://…/v1/embeddings"} aria-label="Service address" spellCheck={false} />
+      {kind === "openai" && (
+        <TextField.Root value={form.model} onChange={(event) => form.editModel(event.target.value)} placeholder="Model name, for example text-embedding-3-small" aria-label="Model name" spellCheck={false} />
+      )}
+    </Flex>
+  );
+}
+
+function scoreSummary(result: TestResult): string {
+  const scores = `${result.related.toFixed(2)} against ${result.unrelated.toFixed(2)} for an unrelated one.`;
+  return result.semantic
+    ? `It understands meaning: two sentences about a failing disk scored ${result.related.toFixed(2)}, against ${result.unrelated.toFixed(2)} for an unrelated one.`
+    : `It matches words, not meaning: related sentences scored ${scores}`;
+}
+
+function TestCard({ result }: { result: TestResult }) {
+  if (!result.ok) return <TestFailure error={result.error} />;
+  const off = result.model === "none";
+  return (
+    <Callout.Root color={result.semantic || off ? "green" : "amber"} role="status">
       <Callout.Icon>{result.semantic ? <Check size={16} /> : <CircleAlert size={16} />}</Callout.Icon>
       <Callout.Text>
-        {result.model === "none"
+        {off
           ? "Embedding would be off."
-          : <>It works: <Code variant="ghost">{result.model}</Code>, {result.dim} numbers per memory, {result.latencyMs} ms. {result.semantic
-            ? `It understands meaning: two sentences about a failing disk scored ${result.related.toFixed(2)}, against ${result.unrelated.toFixed(2)} for an unrelated one.`
-            : `It matches words, not meaning: related sentences scored ${result.related.toFixed(2)} against ${result.unrelated.toFixed(2)} for an unrelated one.`}</>}
+          : <>It works: <Code variant="ghost">{result.model}</Code>, {result.dim} numbers per memory, {result.latencyMs} ms. {scoreSummary(result)}</>}
       </Callout.Text>
     </Callout.Root>
   );

@@ -27,10 +27,10 @@ import { CPU_WASTE, MEMORY_WASTE, materiality } from "./waste";
 // so. The weights and bands below are judgement, kept in this one file and deliberately
 // strict. Sections that do not apply drop out and the rest are re-weighted.
 
-export type SectionKey = "resources" | "fit" | "scaling" | "storage";
-export type WorkloadSectionKey = Exclude<SectionKey, "storage">;
+type SectionKey = "resources" | "fit" | "scaling" | "storage";
+type WorkloadSectionKey = Exclude<SectionKey, "storage">;
 
-export interface Section {
+interface Section {
   key: SectionKey;
   label: string;
   // What the section asks, in a few words.

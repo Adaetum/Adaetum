@@ -11,7 +11,7 @@ import { podHealthy, Tone } from "./status";
 //               instance   a pod
 //               server     a cluster node
 
-export interface Labeled {
+interface Labeled {
   label: string;
   tone: Tone;
   // Higher is worse; used to sort problems first.
@@ -19,7 +19,7 @@ export interface Labeled {
 }
 
 // humanize turns "FailedMount" into "Failed mount" for reasons with no entry.
-export function humanize(value: string): string {
+function humanize(value: string): string {
   const spaced = value.replace(/([a-z0-9])([A-Z])/g, "$1 $2").trim();
   return spaced ? spaced[0].toUpperCase() + spaced.slice(1).toLowerCase() : "Unknown";
 }

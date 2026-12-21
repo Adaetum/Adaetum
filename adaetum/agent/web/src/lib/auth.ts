@@ -13,6 +13,13 @@ import { trackBusy } from "./busy";
 // blocked, so every access is guarded, and the value is also held in memory so the
 // page works without it. It is one shared value with subscribers, so every part of
 // the UI always agrees on it.
+//
+// Decision (do not reopen without a new threat): scanners flag web storage for auth
+// tokens because script injected into the page could read it. Accepted here. This UI
+// is only reachable from the machine itself, serves static files with no host data
+// and renders no third-party content, and the token is tab-scoped. An HttpOnly cookie
+// would need a login endpoint, CSRF protection (the thing this design avoids) and
+// HTTPS, since Secure cookies are not sent over plain HTTP.
 const TOKEN_KEY = "adaetum.agentToken";
 let memoryToken = "";
 const listeners = new Set<() => void>();

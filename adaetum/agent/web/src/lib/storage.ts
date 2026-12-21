@@ -61,7 +61,7 @@ export interface StorageSummary {
   disks: DiskSummary[];
 }
 
-export interface StorageOptions {
+interface StorageOptions {
   // Container image usage for the machine the agent runs on.
   images?: ContainerImages;
   hostname?: string;
@@ -70,7 +70,7 @@ export interface StorageOptions {
 // Kubernetes and the OS may name a machine differently (short name versus a
 // fully qualified one), so a node matches when either name extends the other
 // at a dot boundary.
-export function isThisServer(node: string, hostname: string | undefined): boolean {
+function isThisServer(node: string, hostname: string | undefined): boolean {
   if (!hostname) return false;
   return node === hostname || hostname.startsWith(`${node}.`) || node.startsWith(`${hostname}.`);
 }
@@ -78,7 +78,7 @@ export function isThisServer(node: string, hostname: string | undefined): boolea
 // estimateUnusedImageBytes scales the kubelet's real image-store size by the
 // unused share the runtime reports. The runtime's own sizes are compressed, so
 // they would understate disk use; the share is the part that carries over.
-export function estimateUnusedImage(images: ContainerImages, imageStoreBytes: number): { bytes: number; share: number } | undefined {
+function estimateUnusedImage(images: ContainerImages, imageStoreBytes: number): { bytes: number; share: number } | undefined {
   if (images.totalBytes <= 0 || imageStoreBytes <= 0) return undefined;
   const share = Math.min(images.unusedBytes / images.totalBytes, 1);
   return { bytes: Math.round(imageStoreBytes * share), share };
@@ -89,7 +89,7 @@ export function isLonghornVolume(volume: Volume): boolean {
 }
 
 // A volume's real footprint on disk is its data times its replica count.
-export function volumeFootprintBytes(volume: Volume): number {
+function volumeFootprintBytes(volume: Volume): number {
   return (volume.usedBytes ?? 0) * Math.max(volume.replicas ?? 1, 1);
 }
 
@@ -155,7 +155,7 @@ export function summarizeStorage(capacity: StorageCapacity, volumes: Volume[], o
   };
 }
 
-export interface AppStorage {
+interface AppStorage {
   app: string;
   volumes: Volume[];
   // Totals cover Longhorn volumes only.
@@ -165,7 +165,7 @@ export interface AppStorage {
 }
 
 // groupByApp treats a namespace as an app, which is how this stack is laid out.
-export function groupByApp(volumes: Volume[]): AppStorage[] {
+function groupByApp(volumes: Volume[]): AppStorage[] {
   const apps = new Map<string, AppStorage>();
   for (const volume of volumes) {
     const entry = apps.get(volume.namespace) ?? { app: volume.namespace, volumes: [], sizeBytes: 0, dataBytes: 0, otherCount: 0 };

@@ -1,7 +1,7 @@
 import { Box, Flex, Text } from "@radix-ui/themes";
 import { formatBytes } from "../lib/format";
 
-export interface BarSegment {
+interface BarSegment {
   label: string;
   bytes: number;
   // CSS color for the swatch and bar. "hatched" draws diagonal stripes, used

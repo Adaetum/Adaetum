@@ -34,7 +34,7 @@ export function TokenField({ token, onChange }: { token: string; onChange: (toke
 
 // CommandBox shows a command the operator can copy, for when the UI cannot make
 // the change itself.
-export function CommandBox({ command }: { command: string }) {
+function CommandBox({ command }: { command: string }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
@@ -73,7 +73,7 @@ export function ReadOnlyNotice({ capabilities }: { capabilities: Capabilities })
   );
 }
 
-export interface CleanupData {
+interface CleanupData {
   capabilities: Capabilities | null;
   history: Run[];
   schedule: ScheduleView | null;

@@ -5,7 +5,7 @@ import { podHealthy, workloadReady } from "./status";
 // An app is a namespace and everything in it, which is how this stack is laid
 // out. Grouping here lets every view talk about apps instead of pods and
 // deployments.
-export interface AppSummary {
+interface AppSummary {
   name: string;
   components: Workload[];
   instances: Pod[];
@@ -72,7 +72,7 @@ const BROKEN_OUT = new Set(["media", "ai-dev"]);
 // Components that support an app rather than being one.
 const SUPPORTING = /^(.*-)?(postgres(ql)?|redis(-master)?|mariadb|mysql|valkey|memcached|mongodb)$/;
 
-export const isSystemNamespace = (namespace: string): boolean =>
+const isSystemNamespace = (namespace: string): boolean =>
   SYSTEM_NAMESPACES.has(namespace) || SYSTEM_PATTERN.test(namespace);
 
 // One card.

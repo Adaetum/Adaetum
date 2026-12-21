@@ -3,7 +3,7 @@ import { authedFetch } from "./auth";
 
 // Client for the cluster agent's Tailscale HTTPS switch (agent/internal/tailnet).
 
-export interface TailnetHttps {
+interface TailnetHttps {
   // "on": every Tailscale link has an address. "off": some are still waiting for one, which
   // is what a tailnet without HTTPS certificates looks like. "unknown": nothing to judge by.
   state: "on" | "off" | "unknown";
@@ -21,7 +21,7 @@ async function failure(response: Response, fallback: string): Promise<Error> {
   return new Error(`${fallback} (${response.status})`);
 }
 
-export async function fetchTailnetHttps(signal?: AbortSignal): Promise<TailnetHttps | null> {
+async function fetchTailnetHttps(signal?: AbortSignal): Promise<TailnetHttps | null> {
   const response = await authedFetch("/api/v1/tailnet/https", { signal, quiet: true });
   if (response.status === 404) return null; // a host agent: no cluster, no switch
   if (!response.ok) throw await failure(response, "Could not read the Tailscale HTTPS state");

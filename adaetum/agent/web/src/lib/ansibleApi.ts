@@ -7,7 +7,7 @@ import { authedFetch } from "./auth";
 // picks from a fixed catalog, with the settings they fill in. The page is the form
 // and the button; the catalog, the checks, and the record live in the agent.
 
-export type VarKind = "text" | "path" | "flag" | "choice" | "secret";
+type VarKind = "text" | "path" | "flag" | "choice" | "secret";
 
 export interface PlaybookVar {
   name: string;
@@ -34,16 +34,16 @@ export interface Capabilities {
   catalog: PlaybookInfo[];
 }
 
-export type RunStatus = "running" | "succeeded" | "failed" | "cancelled" | "error";
+export type LaunchedRunStatus = "running" | "succeeded" | "failed" | "cancelled" | "error";
 
-export interface Run {
+export interface LaunchedRun {
   id: string;
   playbook: string;
   title: string;
   limit: string[];
   check: boolean;
   vars: Record<string, string>;
-  status: RunStatus;
+  status: LaunchedRunStatus;
   startedBy: string;
   startedAt: string;
   finishedAt?: string;
@@ -51,14 +51,14 @@ export interface Run {
   error?: string;
 }
 
-export interface RunView extends Run {
+interface RunView extends LaunchedRun {
   lines: string[];
   firstLine: number;
   nextLine: number;
   dropped: boolean;
 }
 
-export interface LaunchRequest {
+interface LaunchRequest {
   playbook: string;
   limit: string;
   check: boolean;
@@ -77,13 +77,13 @@ async function failure(response: Response, fallback: string): Promise<Error> {
   return new Error(`${fallback} (${response.status})`);
 }
 
-export async function fetchCapabilities(signal?: AbortSignal): Promise<Capabilities> {
+async function fetchCapabilities(signal?: AbortSignal): Promise<Capabilities> {
   const response = await authedFetch("/api/v1/ansible/capabilities", { signal });
   if (!response.ok) throw await failure(response, "Could not read what this agent can run");
   return response.json();
 }
 
-export async function listRuns(signal?: AbortSignal): Promise<Run[]> {
+export async function listRuns(signal?: AbortSignal): Promise<LaunchedRun[]> {
   const response = await authedFetch("/api/v1/ansible/runs", { signal });
   if (!response.ok) throw await failure(response, "Could not read recent launches");
   return (await response.json()).runs ?? [];
@@ -99,7 +99,7 @@ export async function startRun(request: LaunchRequest): Promise<string> {
   return (await response.json()).id;
 }
 
-export async function fetchRun(id: string, after: number, signal?: AbortSignal): Promise<RunView> {
+async function fetchRun(id: string, after: number, signal?: AbortSignal): Promise<RunView> {
   const response = await authedFetch(`/api/v1/ansible/runs/${encodeURIComponent(id)}?after=${after}`, { signal, quiet: true });
   if (!response.ok) throw await failure(response, "Could not read the run");
   return response.json();
@@ -110,7 +110,7 @@ export async function cancelRun(id: string): Promise<void> {
   if (!response.ok) throw await failure(response, "Could not stop the run");
 }
 
-export interface CapabilitiesState {
+interface CapabilitiesState {
   data: Capabilities | null;
   error: string | null;
 }
@@ -130,7 +130,7 @@ export function useCapabilities(): CapabilitiesState {
   return { data, error };
 }
 
-export interface RunState {
+interface RunState {
   run: RunView | null;
   error: string | null;
 }

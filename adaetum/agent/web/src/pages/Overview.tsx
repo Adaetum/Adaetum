@@ -1,19 +1,18 @@
 import { Badge, Box, Button, Card, Flex, Heading, Link, Separator, Text } from "@radix-ui/themes";
-import { ChevronRight, CircleAlert, CircleCheck, DatabaseBackup, ExternalLink, GitBranch, HardDrive, Layers, MessageCircle, Server, ShieldCheck, TriangleAlert } from "lucide-react";
+import { ChevronRight, CircleAlert, CircleCheck, ExternalLink, MessageCircle, TriangleAlert } from "lucide-react";
 import { Report } from "../api";
 import { hrefFor } from "../app/routes";
 import { Meter } from "../components/Meter";
 import { PageHeader } from "../components/PageHeader";
-import { StatTile } from "../components/StatTile";
 import { StatusBadge } from "../components/StatusBadge";
-import { summarizeApps } from "../lib/apps";
 import { AttentionItem, summarizeAttention } from "../lib/attention";
 import { formatAgo, formatBytes, formatDuration, plural } from "../lib/format";
-import { summarizeStorage } from "../lib/storage";
-import { Tone, argoConverged, certState, daysUntil, nodeProblem, toneForUsage, volumeProblem } from "../lib/status";
+import { Tone, argoConverged, nodeProblem } from "../lib/status";
 import { pressureLabel, serverRole } from "../lib/vocabulary";
-import { BackupsState, useBackups } from "../lib/backupsApi";
+import { useBackups } from "../lib/backupsApi";
 import { useAssistant, useAssistantPage } from "../components/assistant/AssistantProvider";
+import { BackupsCard } from "./overview/BackupsCard";
+import { Tiles } from "./overview/Tiles";
 
 export function Overview({ report }: { report: Report }) {
   const now = new Date(report.collectedAt);
@@ -100,155 +99,6 @@ function HealthCard({ attention, critical }: { attention: AttentionItem[]; criti
           </Button>
         </div>
       ))}
-    </Card>
-  );
-}
-
-function Tiles({ report, now, backups }: { report: Report; now: Date; backups: BackupsState | null | undefined }) {
-  const { rke2 } = report;
-  const servers = rke2.nodes ?? [];
-  const apps = summarizeApps(rke2.workloads ?? [], rke2.pods ?? []);
-  const deployments = rke2.argoApps ?? [];
-  const certificates = rke2.certificates ?? [];
-  const volumes = rke2.volumes ?? [];
-
-  const serversReady = servers.filter((server) => !nodeProblem(server)).length;
-  const appsRunning = apps.filter((app) => app.healthy).length;
-  const deploymentsOk = deployments.filter(argoConverged).length;
-  const volumeProblems = volumes.filter(volumeProblem).length;
-  const capacity = rke2.storageCapacity && rke2.storageCapacity.disks.length > 0 ? summarizeStorage(rke2.storageCapacity, volumes) : null;
-  const certProblems = certificates.filter((certificate) => certState(certificate, now) !== "ok").length;
-  const nextExpiry = certificates
-    .map((certificate) => certificate.notAfter)
-    .filter((value): value is string => Boolean(value))
-    .map((value) => daysUntil(value, now))
-    .sort((a, b) => a - b)[0];
-
-  return (
-    <div className="tile-grid">
-      <StatTile
-        icon={<Server size={16} />}
-        label="Servers"
-        value={`${serversReady} of ${servers.length}`}
-        caption={serversReady === servers.length ? "All ready" : `${servers.length - serversReady} need attention`}
-        tone={serversReady === servers.length ? "green" : "red"}
-        to={{ path: "overview" }}
-      />
-      <StatTile
-        icon={<Layers size={16} />}
-        label="Apps"
-        value={`${appsRunning} of ${apps.length}`}
-        caption={appsRunning === apps.length ? "All running" : `${apps.length - appsRunning} need attention`}
-        tone={appsRunning === apps.length ? "green" : "red"}
-        to={{ path: "workloads", params: { problems: "1" } }}
-      />
-      <StatTile
-        icon={<GitBranch size={16} />}
-        label="Deployments"
-        value={`${deploymentsOk} of ${deployments.length}`}
-        caption={deploymentsOk === deployments.length ? "All up to date" : `${deployments.length - deploymentsOk} need attention`}
-        tone={deploymentsOk === deployments.length ? "green" : "amber"}
-        to={{ path: "workloads", params: { focus: "deployments" } }}
-      />
-      {capacity ? (
-        <StatTile
-          icon={<HardDrive size={16} />}
-          label="Storage"
-          value={`${Math.round(capacity.usedFraction * 100)}% used`}
-          caption={volumeProblems > 0 ? `${plural(volumeProblems, "volume")} with problems` : `${formatBytes(capacity.usedBytes)} of ${formatBytes(capacity.totalBytes)}`}
-          tone={volumeProblems > 0 ? "red" : toneForUsage(capacity.fullestFraction)}
-          to={{ path: "workloads", params: { focus: "storage" } }}
-        />
-      ) : (
-        <StatTile
-          icon={<HardDrive size={16} />}
-          label="Storage"
-          value={plural(volumes.length, "volume")}
-          caption={volumeProblems === 0 ? "All healthy" : `${volumeProblems} with problems`}
-          tone={volumeProblems === 0 ? "green" : "red"}
-          to={{ path: "workloads", params: { focus: "storage" } }}
-        />
-      )}
-      {backups && backups.summary !== "off" && (
-        <StatTile
-          icon={<DatabaseBackup size={16} />}
-          label="Backups"
-          value={`${backups.volumes.filter((volume) => volume.state === "protected").length} of ${backups.volumes.length}`}
-          caption={backups.summary === "ok" ? "All volumes protected" : backups.summary === "failing" ? "Storage unreachable" : "Some volumes need attention"}
-          tone={backups.summary === "ok" ? "green" : backups.summary === "failing" ? "red" : "amber"}
-          to={{ path: "backups" }}
-        />
-      )}
-      <StatTile
-        icon={<ShieldCheck size={16} />}
-        label="Certificates"
-        value={String(certificates.length)}
-        caption={
-          certProblems > 0
-            ? `${certProblems} need attention`
-            : nextExpiry === undefined
-              ? "None issued"
-              : `Next renewal in ${plural(nextExpiry, "day")}`
-        }
-        tone={certProblems === 0 ? "green" : "amber"}
-        to={{ path: "workloads", params: { focus: "certificates" } }}
-      />
-    </div>
-  );
-}
-
-// When each volume was last copied, and how much data that covers. The oldest copy is the
-// number that matters: a cluster is only as protected as its most out-of-date volume. Shown
-// once a backup target exists; the Backups page has the controls.
-function BackupsCard({ backups, now }: { backups: BackupsState | null | undefined; now: Date }) {
-  if (!backups || backups.summary === "off") return null;
-  const lastCopy = (volume: BackupsState["volumes"][number]) => (volume.sync ? volume.lastSyncAt : volume.lastBackupAt);
-  const covered = backups.volumes.filter((volume) => volume.state !== "unprotected");
-  const times = covered.map((volume) => ({ volume, at: lastCopy(volume) }));
-  const copied = times.filter((item): item is { volume: typeof item.volume; at: string } => Boolean(item.at));
-  copied.sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
-  const oldest = copied[0];
-  const newest = copied[copied.length - 1];
-  const protectedVolumes = backups.volumes.filter((volume) => volume.state === "protected");
-  const behind = backups.volumes.filter((volume) => volume.state === "stale");
-  const headline = backups.summary === "failing" ? "Backup storage can't be reached" : behind.length > 0 ? `${plural(behind.length, "volume")} behind` : protectedVolumes.length === backups.volumes.length ? "Every volume is protected" : "Some volumes aren't backed up";
-  const tone: Tone = backups.summary === "failing" ? "red" : backups.summary === "ok" ? "green" : "amber";
-  return (
-    <Card size="3">
-      <Flex justify="between" align="baseline" mb="3" wrap="wrap" gap="2">
-        <Heading size="4" as="h2">Backups</Heading>
-        <Flex gap="3" align="center">
-          <StatusBadge tone={tone}>{headline}</StatusBadge>
-          <Link href={hrefFor({ path: "backups" })} size="2">Manage</Link>
-        </Flex>
-      </Flex>
-      <Flex gap="5" wrap="wrap">
-        <Flex direction="column">
-          <Text size="1" color="gray">Latest copy</Text>
-          <Text size="3" weight="medium">{newest ? formatAgo(newest.at, now) : "none yet"}</Text>
-        </Flex>
-        <Flex direction="column">
-          <Text size="1" color="gray">Oldest copy</Text>
-          <Text size="3" weight="medium">{oldest ? formatAgo(oldest.at, now) : "none yet"}</Text>
-          {oldest && <Text size="1" color="gray" truncate>{oldest.volume.claim ?? oldest.volume.name}</Text>}
-        </Flex>
-        <Flex direction="column">
-          <Text size="1" color="gray">Data in protected volumes</Text>
-          <Text size="3" weight="medium">{formatBytes(protectedVolumes.reduce((sum, volume) => sum + volume.usedBytes, 0))}</Text>
-          <Text size="1" color="gray">{protectedVolumes.length} of {backups.volumes.length} volumes</Text>
-        </Flex>
-      </Flex>
-      {behind.length > 0 && (
-        <Box mt="3">
-          {behind.slice(0, 5).map((volume) => (
-            <Flex key={volume.name} justify="between" gap="3" py="1">
-              <Text size="2" truncate>{volume.claim ?? volume.name}</Text>
-              <Text size="2" color="amber">{lastCopy(volume) ? `last copied ${formatAgo(lastCopy(volume)!, now)}` : "never copied"}</Text>
-            </Flex>
-          ))}
-          {behind.length > 5 && <Text size="1" color="gray">and {behind.length - 5} more</Text>}
-        </Box>
-      )}
     </Card>
   );
 }

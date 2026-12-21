@@ -4,14 +4,14 @@ import { authedFetch } from "./auth";
 // "About this app" text. It is written into the cluster repository (pods/<namespace>/<app>.about.yaml,
 // by a person or by the describe-pod-app skill) and read back by the agent; this page only shows it.
 
-export interface AboutDocument {
+interface AboutDocument {
   summary: string;
   facts?: { label: string; value: string }[];
   watch?: string[];
   written: { by: "person" | "assistant"; date: string; version?: string };
 }
 
-export interface AboutResult {
+interface AboutResult {
   about: AboutDocument | null;
   problem?: string;
 }
@@ -22,7 +22,7 @@ async function fetchAbout(name: string, signal: AbortSignal): Promise<AboutResul
   return (await response.json()) as AboutResult;
 }
 
-export type AboutState = { loading: true } | { loading: false; result: AboutResult };
+type AboutState = { loading: true } | { loading: false; result: AboutResult };
 
 // useAbout asks for each name an app goes by (its deployments' names, then its own) and
 // keeps the first description it finds. It is off when the setting is off, so nothing is

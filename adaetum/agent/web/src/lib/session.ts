@@ -27,7 +27,7 @@ export async function fetchAuthState(): Promise<AuthState> {
   }
 }
 
-export type SignInResult = "ok" | "wrong" | "slow-down" | "unavailable";
+type SignInResult = "ok" | "wrong" | "slow-down" | "unavailable";
 
 export async function signInWithAccount(email: string, password: string): Promise<SignInResult> {
   try {
@@ -45,7 +45,7 @@ export async function signInWithAccount(email: string, password: string): Promis
   }
 }
 
-export interface SetupInput {
+interface SetupInput {
   code: string;
   name: string;
   email: string;
@@ -70,7 +70,7 @@ export async function setUpFirstOwner(input: SetupInput): Promise<string> {
   }
 }
 
-export async function signOutAccount(): Promise<void> {
+async function signOutAccount(): Promise<void> {
   try {
     await fetch("/api/auth/sign-out", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
   } catch {
@@ -78,7 +78,7 @@ export async function signOutAccount(): Promise<void> {
   }
 }
 
-export interface Me {
+interface Me {
   id?: string;
   email?: string;
   name?: string;

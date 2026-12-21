@@ -2,7 +2,7 @@ import { Ingress, KubeService, Pod, Volume } from "../api";
 import { AppCard } from "./apps";
 
 // The route an app is reached by, as an address a person can read.
-export interface Address {
+interface Address {
   // The name to type, or for a tailnet-only service the ingress's own name.
   host: string;
   // True when it is reachable only over the tailnet (no public or local name).
@@ -13,14 +13,14 @@ export interface Address {
   secure: boolean;
 }
 
-export interface ServiceHop {
+interface ServiceHop {
   name: string;
   ports: string[];
   // How many of the app's copies it currently sends traffic to.
   copies: number;
 }
 
-export interface LinkedApp {
+interface LinkedApp {
   app: AppCard;
   // The service the connection goes through.
   via: string;

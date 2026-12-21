@@ -4,7 +4,7 @@ import { Tone } from "../lib/status";
 
 // What the radar and chips need from a score. Workload sizing and host scores both fit, so
 // every score in the app reads the same way.
-export interface Scored {
+interface Scored {
   points: number;
   grade: string;
   tone: Tone;

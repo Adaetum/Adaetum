@@ -45,7 +45,7 @@ export function describeRun(run: Run): string {
   return `Removed ${plural(run.removed, "image")}${size}${tail}`;
 }
 
-export interface RepoGroup {
+interface RepoGroup {
   repository: string;
   count: number;
   bytes: number;
@@ -72,7 +72,7 @@ export function groupItems(plan: CleanupPlan): RepoGroup[] {
   return [...groups.values()].sort((a, b) => b.bytes - a.bytes);
 }
 
-export interface KeptGroup {
+interface KeptGroup {
   reason: string;
   // Plain wording for the reason, which the agent words for operators.
   label: string;
@@ -83,7 +83,7 @@ export interface KeptGroup {
 const BLOCKED_REGISTRY = /^from (\S+), which is not on the allowed list/;
 
 // registryOf extracts the registry from a "not on the allowed list" reason.
-export function blockedRegistry(reason: string): string | undefined {
+function blockedRegistry(reason: string): string | undefined {
   return BLOCKED_REGISTRY.exec(reason)?.[1];
 }
 

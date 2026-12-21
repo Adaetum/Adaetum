@@ -7,7 +7,7 @@ import { useNow } from "../app/useReport";
 import { Advanced, AdvancedBlock } from "../components/Advanced";
 import { LaunchCard } from "../components/ansible/LaunchCard";
 import { RunPanel } from "../components/ansible/RunPanel";
-import { Run as LaunchedRun, listRuns, useCapabilities } from "../lib/ansibleApi";
+import { LaunchedRun, listRuns, useCapabilities } from "../lib/ansibleApi";
 import { DataTable } from "../components/DataTable";
 import { RunsPanel } from "../components/runs/RunsPanel";
 import { PageHeader } from "../components/PageHeader";
@@ -16,8 +16,8 @@ import {
   AutomationOverview,
   Declared,
   Playbook,
-  Run,
-  RunStatus,
+  AutomationRun as Run,
+  AutomationRunStatus as RunStatus,
   Runner,
   useAutomation,
 } from "../lib/automationApi";

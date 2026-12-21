@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { authedFetch } from "./auth";
+import { describeFailure, fetchView, usePolledView } from "./polledView";
 
 // These types mirror internal/automation (Overview and the types it contains).
 
-export type RunStatus = "success" | "failed" | "unreachable" | "incomplete";
+export type AutomationRunStatus = "success" | "failed" | "unreachable" | "incomplete";
 
-export interface HostResult {
+interface HostResult {
   host: string;
   ok: number;
   changed: number;
@@ -14,16 +13,16 @@ export interface HostResult {
   skipped: number;
 }
 
-export interface Run {
+export interface AutomationRun {
   startedAt: string;
   playbook: string;
-  status: RunStatus;
+  status: AutomationRunStatus;
   hosts: HostResult[];
   changed: number;
   error?: string;
 }
 
-export interface Health {
+interface Health {
   total: number;
   succeeded: number;
   failed: number;
@@ -33,7 +32,7 @@ export interface Health {
   lastError?: string;
 }
 
-export interface RunnerPod {
+interface RunnerPod {
   name: string;
   phase: string;
   node: string;
@@ -76,59 +75,26 @@ export interface AutomationOverview {
   collectedAt: string;
   runner: Runner;
   health: Health;
-  runs: Run[];
+  runs: AutomationRun[];
   playbooks: Playbook[];
   declared?: Declared;
   errors?: string[];
 }
 
-export async function fetchAutomation(signal?: AbortSignal): Promise<AutomationOverview> {
-  const response = await authedFetch("/api/v1/automation", { signal, quiet: true });
-  if (!response.ok) throw new Error(`The agent answered ${response.status}`);
-  return response.json();
-}
-
-export interface AutomationState {
+interface AutomationState {
   data: AutomationOverview | null;
   error: string | null;
   loading: boolean;
   refresh: () => void;
 }
 
+const fetchAutomation = (signal: AbortSignal) =>
+  fetchView<AutomationOverview>("/api/v1/automation", { signal, quiet: true });
+
 // useAutomation loads on mount and refreshes on a slow interval. Reading the
 // runner means running commands inside its pod, so it is polled far less often
 // than the main report, and only while the Automation page is open.
 export function useAutomation(intervalMs = 60_000): AutomationState {
-  const [data, setData] = useState<AutomationOverview | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const inflight = useRef<AbortController | null>(null);
-
-  const refresh = useCallback(async () => {
-    if (inflight.current) return;
-    const controller = new AbortController();
-    inflight.current = controller;
-    setLoading(true);
-    try {
-      setData(await fetchAutomation(controller.signal));
-      setError(null);
-    } catch (err) {
-      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      if (inflight.current === controller) inflight.current = null;
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    refresh();
-    const timer = setInterval(refresh, intervalMs);
-    return () => {
-      clearInterval(timer);
-      inflight.current?.abort();
-      inflight.current = null;
-    };
-  }, [refresh, intervalMs]);
-
-  return { data, error, loading, refresh };
+  const { data, failure, loading, refresh } = usePolledView(fetchAutomation, intervalMs);
+  return { data, error: failure ? describeFailure(failure) : null, loading, refresh };
 }
