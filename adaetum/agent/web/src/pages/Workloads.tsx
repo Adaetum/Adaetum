@@ -83,6 +83,7 @@ export function Workloads({ report, location, refresh }: { report: Report; locat
         <Toggle label="Problems only" checked={problemsOnly} onChange={setProblemsOnly} />
         <Toggle label="Show system apps" checked={showSystem} onChange={setShowSystem} />
         <Text size="1" color="gray">Worst set-up first.</Text>
+        <Text size="1" color="gray">Search and filters only change what you see here. They do not limit who can see or change anything.</Text>
       </Flex>
       <AppCards
         apps={visible}

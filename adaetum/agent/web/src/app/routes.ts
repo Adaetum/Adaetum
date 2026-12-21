@@ -7,6 +7,8 @@ export const ROUTES = [
   { id: "automation", label: "Automation" },
   { id: "cluster", label: "Cluster" },
   { id: "backups", label: "Backups" },
+  { id: "people", label: "People" },
+  { id: "notifications", label: "Alerts" },
   { id: "settings", label: "Settings" },
 ] as const;
 

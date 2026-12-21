@@ -6,6 +6,8 @@ import { Cluster } from "../pages/Cluster";
 import { Explore } from "../pages/Explore";
 import { Overview } from "../pages/Overview";
 import { Backups } from "../pages/Backups";
+import { Notifications } from "../pages/Notifications";
+import { People } from "../pages/People";
 import { Settings } from "../pages/Settings";
 import { Workloads } from "../pages/Workloads";
 import { AppLocation } from "./routes";
@@ -31,6 +33,10 @@ export function RouteContent({ report, error, clusterOnly, location, refresh }: 
     case "backups":
       // Backups are read from the cluster agent, so like the cluster view they do not wait for a host report.
       return <Backups key={location.path} />;
+    case "people":
+      return <People key={location.path} />;
+    case "notifications":
+      return <Notifications key={location.path} />;
     case "settings":
       // Settings are the agent's own (assistant, security), so like the cluster view they
       // must not wait for a host report.
