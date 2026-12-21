@@ -33,6 +33,47 @@ interface ShellProps {
 }
 
 export function Shell({ report, error, refreshing, updatedAt, refresh, location, intervalMs, locked = false, clusterOnly = false, children }: ShellProps) {
+  const shellState = useShellState({ error, updatedAt, location, intervalMs, clusterOnly, refresh });
+  const { collapsed, toggleSidebar, connection, refreshAll } = shellState;
+  const { assistant, meLoading } = shellState;
+  return (
+    <div className="shell" data-collapsed={collapsed}>
+      <a
+        className="skip-link"
+        href="#main"
+        onClick={(event) => {
+          event.preventDefault();
+          document.getElementById("main")?.focus();
+        }}
+      >
+        Skip to main content
+      </a>
+      <Throbber />
+      <aside className="sidebar">
+        <Flex align="center" gap="3" className="brand">
+          <div className="brand-mark" aria-hidden><Activity size={18} /></div>
+          <Text size="4" weight="bold" className="label">Adaetum</Text>
+        </Flex>
+
+        {!locked && !(meLoading && !location.hasExplicitHash) && <SidebarNav location={shellState.navLocation} collapsed={collapsed} />}
+        <Flex direction="column" gap="3" className="sidebar-footer">
+          {!locked && <ConnectionStatus connection={connection} collapsed={collapsed} refreshing={refreshing} onRefresh={refreshAll} />}
+          {!locked && <AssistantToggle collapsed={collapsed} />}
+          {!locked && <div className="label"><ViewModeSwitcher /></div>}
+          <div className="label"><ThemeSwitcher /></div>
+          <SignOutButton />
+          <SidebarToggle collapsed={collapsed} onToggle={toggleSidebar} />
+        </Flex>
+      </aside>
+      <main className="content" id="main" tabIndex={-1}>
+        {error && report && <StaleBanner error={error} clusterUnreachable={shellState.clusterUnreachable} />}
+        {children}
+      </main>
+    </div>
+  );
+}
+
+function useShellState({ error, updatedAt, location, intervalMs, clusterOnly, refresh }: Pick<ShellProps, "error" | "updatedAt" | "location" | "intervalMs" | "clusterOnly" | "refresh">) {
   const now = useNow();
   const mode = useViewMode();
   const { loading: meLoading } = useMe();
@@ -54,55 +95,17 @@ export function Shell({ report, error, refreshing, updatedAt, refresh, location,
     refresh();
     link.refresh();
   };
+  return { collapsed, toggleSidebar, connection, refreshAll, assistant, meLoading, navLocation, clusterUnreachable: link.connection?.role === "host" && link.connection.cluster === "unreachable" };
+}
 
+function StaleBanner({ error, clusterUnreachable }: { error: string; clusterUnreachable: boolean }) {
   return (
-    <div className="shell" data-collapsed={collapsed}>
-      <a
-        className="skip-link"
-        href="#main"
-        onClick={(event) => {
-          // The app owns the URL hash for routes; skip navigation should focus the
-          // landmark without changing the selected route.
-          event.preventDefault();
-          document.getElementById("main")?.focus();
-        }}
-      >
-        Skip to main content
-      </a>
-      <Throbber />
-      <aside className="sidebar">
-        <Flex align="center" gap="3" className="brand">
-          <div className="brand-mark" aria-hidden>
-            <Activity size={18} />
-          </div>
-          <Text size="4" weight="bold" className="label">Adaetum</Text>
-        </Flex>
-
-        {!locked && !(meLoading && !location.hasExplicitHash) && <SidebarNav location={navLocation} collapsed={collapsed} />}
-
-        <Flex direction="column" gap="3" className="sidebar-footer">
-          {!locked && <ConnectionStatus connection={connection} collapsed={collapsed} refreshing={refreshing} onRefresh={refreshAll} />}
-          {!locked && <AssistantToggle collapsed={collapsed} />}
-          {!locked && <div className="label"><ViewModeSwitcher /></div>}
-          <div className="label"><ThemeSwitcher /></div>
-          <SignOutButton />
-          <SidebarToggle collapsed={collapsed} onToggle={toggleSidebar} />
-        </Flex>
-      </aside>
-
-      <main className="content" id="main" tabIndex={-1}>
-        {error && report && (
-          // Sticky so it stays visible however far the page is scrolled.
-          <Callout.Root color="amber" size="1" mb="4" role="status" className="stale-banner">
-            <Callout.Icon><TriangleAlert size={16} /></Callout.Icon>
-            <Callout.Text>
-              Showing the last successful report. Adaetum's server helper could not be reached: {error}
-              {link.connection?.role === "host" && link.connection.cluster === "unreachable" && " The cluster view is unavailable here; open the Adaetum server helper on the cluster to see it."}
-            </Callout.Text>
-          </Callout.Root>
-        )}
-        {children}
-      </main>
-    </div>
+    <Callout.Root color="amber" size="1" mb="4" role="status" className="stale-banner">
+      <Callout.Icon><TriangleAlert size={16} /></Callout.Icon>
+      <Callout.Text>
+        Showing the last successful report. Adaetum's server helper could not be reached: {error}
+        {clusterUnreachable && " The cluster view is unavailable here; open the Adaetum server helper on the cluster to see it."}
+      </Callout.Text>
+    </Callout.Root>
   );
 }

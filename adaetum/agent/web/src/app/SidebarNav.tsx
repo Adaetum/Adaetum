@@ -1,7 +1,8 @@
-import { Bell, Compass, DatabaseBackup, House, LayoutDashboard, LayoutGrid, Network, Settings, UserRound, Workflow } from "lucide-react";
+import { Bell, Compass, DatabaseBackup, House, LayoutDashboard, LayoutGrid, Network, Settings, UserRound, Workflow, History as HistoryIcon } from "lucide-react";
 import { ReactNode } from "react";
 import { AppLocation, hrefFor, ROUTES, RouteId } from "./routes";
 import { useAdvancedUser } from "../lib/preferences";
+import { useMe } from "../lib/session";
 
 const ICONS: Record<RouteId, ReactNode> = {
   home: <House size={18} />,
@@ -12,14 +13,17 @@ const ICONS: Record<RouteId, ReactNode> = {
   backups: <DatabaseBackup size={18} />,
   explore: <Compass size={18} />,
   people: <UserRound size={18} />,
+  history: <HistoryIcon size={18} />,
   notifications: <Bell size={18} />,
   settings: <Settings size={18} />,
 };
 
 export function SidebarNav({ location, collapsed }: { location: AppLocation; collapsed: boolean }) {
   const advanced = useAdvancedUser();
-  const basicPaths: RouteId[] = ["home", "workloads", "backups", "notifications", "people"];
-  const routes = ROUTES.filter((route) => advanced || basicPaths.includes(route.id) || route.id === location.path);
+  const { me } = useMe();
+  const basicPaths: RouteId[] = ["home", "workloads", "backups", "notifications", "people", "history"];
+  const canSeeHistory = Boolean(me?.viaToken || me?.role === "admin" || me?.role === "owner");
+  const routes = ROUTES.filter((route) => (route.id !== "history" || canSeeHistory) && (advanced || basicPaths.includes(route.id) || route.id === location.path));
   const currentIsHidden = !advanced && !basicPaths.includes(location.path);
   return (
     <nav aria-label="Primary" className="nav">

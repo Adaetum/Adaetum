@@ -12,6 +12,7 @@ import { People } from "../pages/People";
 import { Settings } from "../pages/Settings";
 import { Workloads } from "../pages/Workloads";
 import { Home } from "../pages/Home";
+import { History } from "../pages/History";
 import { AppLocation } from "./routes";
 import { useMe } from "../lib/session";
 import { setViewIdentity, useViewMode } from "../lib/preferences";
@@ -34,6 +35,10 @@ export function RouteContent({ report, error, clusterOnly, location, refresh }: 
   const landing = landingPath(location.hasExplicitHash, mode);
   if (!location.hasExplicitHash && meLoading) return <Loading />;
   const path = landing ?? location.path;
+  return <RouteOutcome path={path} report={report} error={error} clusterOnly={clusterOnly} location={location} refresh={refresh} />;
+}
+
+function RouteOutcome({ path, report, error, clusterOnly, location, refresh }: RouteContentProps & { path: string }) {
   if (path === "home") return report ? <Home report={report} /> : error ? <Unreachable error={error} onRetry={refresh} /> : <Loading />;
   switch (path) {
     case "cluster":
@@ -47,6 +52,8 @@ export function RouteContent({ report, error, clusterOnly, location, refresh }: 
       return <Backups key={location.path} />;
     case "people":
       return <People key={location.path} />;
+    case "history":
+      return <History key={location.path} />;
     case "notifications":
       return <Notifications key={location.path} />;
     case "settings":
