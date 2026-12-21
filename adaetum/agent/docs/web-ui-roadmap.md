@@ -25,8 +25,19 @@ of this file up to date so nothing is forgotten.
   Git form. They are for admins and owners only, show the exact target and effect, ask for confirmation, and are
   written to the history.
 - **Members never see action buttons.** (Reading logs is not an action.)
-- **Calm view:** look-only members land on it after sign-in. Admins and owners keep Overview, with a link to the
-  calm view and a link back.
+- **Basic and Advanced view (replaces the "calm view" page idea).** A per-person switch, not a separate page.
+  - **Basic** trims the sidebar to Home, Apps, Backups, Alerts and People and keeps Advanced sections tucked
+    away. **Advanced** is the full menu with Advanced sections open. Every page stays reachable by link in either
+    view; a deep link always wins over the view.
+  - **Home** is the Basic landing page: "All okay / Needs help" with last checked, the problems list with
+    Copy a message, a one-line backup summary (recent copies exist, restore untested), links to open each app,
+    and a link to the full Overview. It uses only data that exists today.
+  - **Default:** members start in Basic, admins and owners in Advanced; the choice is remembered.
+  - **Saved on the person's account** so it follows them across devices. Shared-token sessions have no account,
+    so they keep the choice in the browser. Until the account field exists, the browser holds it for everyone,
+    behind one hook so only the storage changes later.
+  - **Replaces the "Advanced user mode" toggle** in Settings. A saved "on" becomes Advanced; "off" gets the role
+    default.
 - **Copy a message** is generic ("Hi, something needs attention"), with no names and no new setting.
 - **`task dev:push` is a developer test path**, not how the UI changes a cluster. It may be run against the
   throwaway dev VM when a backend change needs it, after saying so first and giving the Argo CD resume command.
@@ -117,7 +128,8 @@ Design settled from the research and the owner's answers:
   agent's own pod is readable.
 - **Limits:** 200 lines by default, up to 1000 per request, a 256 KiB response cap, snapshot only (no live
   follow). To reach more than one request returns, the UI offers a time window and a text search so a person can
-  narrow into older output piece by piece. Each response says what window it covers.
+  narrow into older output piece by piece. Each response says what window it covers. A text search scans at most
+  5 MiB of log, returns up to 1000 matching lines within the 256 KiB cap, and says when the scan stopped early.
 - **Too large:** cut at the cap, keep the most recent lines, set `truncated` and show it.
 - **Audit:** every read is recorded (`pod-logs-read`: time, who or "operator", namespace, pod, container,
   previous, limits, result, byte and line counts; never the contents). If the record cannot be written, the
@@ -155,6 +167,9 @@ The research showed this is larger than "read the existing audit logs". What it 
 - No change-history endpoint exists; `historyApi.ts` is usage history (CPU and disk samples).
 - The run journal already replicates host events to the cluster agent and is the best-shaped source.
 
+Access and placement: admins and owners only (the page shows who did what, with email addresses; members stay
+out). It sits in the sidebar next to People and Alerts, shown only to those roles, with a CSV export.
+
 Display record: `{time, who, action, target, result, source}` in ISO-8601 UTC, with the original payload kept for
 details. Shared-token actions show as "operator". The reader lives in a small extension of `internal/auditlog`.
 
@@ -171,7 +186,10 @@ Build in three steps:
 
 Verify: Go tests over sample records from each source; click with each source present and absent.
 
-## Phase 5: a calm view for everyone (#9, #10, M)
+## Phase 5: Basic and Advanced view, calm Home (#9, #10, M)
+
+Decided design is under "Working agreements" above. The thin Home page and the view switch are built early,
+from data that exists today; the per-app backup status below follows once the mapping exists.
 
 - [ ] **App-to-volume mapping** in the backup data, so backup status can be shown per app. Where the mapping is
       unknown, say "cannot confirm". Do this before the page that depends on it.
