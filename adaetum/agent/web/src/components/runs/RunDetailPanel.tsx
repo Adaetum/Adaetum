@@ -76,8 +76,11 @@ export function RunDetailPanel({ id, procedures, now, onClose, onChanged }: RunD
   const kindOf = (step: string) => info?.steps.find((s) => s.name === step)?.kind;
   const needsApproval = run.state === "needs-human" && run.code === "approval";
   // Steps this run may not yet do. Approved ones are already allowed.
-  const waitingOn = needsApproval ? (info?.steps ?? []).filter((s) => s.kind === "destructive" && !(run.approved ?? []).includes(s.name)) : [];
-  const chosen = approve.filter((name) => waitingOn.some((s) => s.name === name));
+  const alreadyApproved = new Set(run.approved ?? []);
+  const waitingOn = needsApproval ? (info?.steps ?? []).filter((s) => s.kind === "destructive" && !alreadyApproved.has(s.name)) : [];
+  const waitingNames = new Set(waitingOn.map((s) => s.name));
+  const chosen = approve.filter((name) => waitingNames.has(name));
+  const chosenSet = new Set(chosen);
   const reason = stopReason(run);
   const elapsed = (run.finished ? new Date(run.finished) : now).getTime() - new Date(run.started).getTime();
 
@@ -147,7 +150,7 @@ export function RunDetailPanel({ id, procedures, now, onClose, onChanged }: RunD
                 <Text as="label" size="2" key={step.name}>
                   <Flex align="center" gap="2">
                     <Checkbox
-                      checked={chosen.includes(step.name)}
+                      checked={chosenSet.has(step.name)}
                       onCheckedChange={(on) => setApprove((current) => on === true ? [...current, step.name] : current.filter((n) => n !== step.name))}
                     />
                     Allow “{step.name}” (can't be undone)

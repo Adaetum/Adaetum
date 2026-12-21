@@ -1,6 +1,6 @@
 import { AlertDialog, Button, Callout, Card, Checkbox, Code, Flex, Select, Switch, Text, TextField } from "@radix-ui/themes";
 import { CircleAlert, Play } from "lucide-react";
-import { FormEvent, useState } from "react";
+import { FormEvent, useId, useState } from "react";
 import { Capabilities, PlaybookInfo, PlaybookVar, startRun } from "../../lib/ansibleApi";
 import { AuthRequiredError, tokenStore } from "../../lib/auth";
 import { Login } from "../../pages/Login";
@@ -32,6 +32,7 @@ export function LaunchCard({ capabilities, initialPlaybook, initialLimit, initia
   // Launching always needs the access token, even on an agent that shows its pages
   // without one, so the form asks for it when the agent turns the request down.
   const [needsToken, setNeedsToken] = useState(false);
+  const limitId = useId();
 
   const playbook = capabilities.catalog.find((p) => p.id === playbookId);
 
@@ -88,9 +89,10 @@ export function LaunchCard({ capabilities, initialPlaybook, initialLimit, initia
             <Text as="div" size="1" color="gray" mt="1">{playbook.description}</Text>
           </label>
 
-          <label>
+          <label htmlFor={limitId}>
             <Text as="div" size="2" weight="medium" mb="1">Servers</Text>
             <TextField.Root
+              id={limitId}
               value={limit}
               onChange={(event) => setLimit(event.target.value)}
               placeholder="Server names, separated by commas"
@@ -142,6 +144,7 @@ export function LaunchCard({ capabilities, initialPlaybook, initialLimit, initia
 }
 
 function VariableField({ variable, value, onChange }: { variable: PlaybookVar; value: string; onChange: (value: string) => void }) {
+  const fieldId = useId();
   if (variable.kind === "flag") {
     return (
       <Text as="label" size="2">
@@ -167,12 +170,13 @@ function VariableField({ variable, value, onChange }: { variable: PlaybookVar; v
     );
   }
   return (
-    <label>
+    <label htmlFor={fieldId}>
       <Text as="div" size="2" weight="medium" mb="1">
         {variable.label}
         {variable.required && <Text color="red"> *</Text>}
       </Text>
       <TextField.Root
+        id={fieldId}
         // A secret is masked, never autofilled, and not kept in the form after launch.
         type={variable.kind === "secret" ? "password" : "text"}
         autoComplete="off"

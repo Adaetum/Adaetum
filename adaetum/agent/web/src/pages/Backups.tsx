@@ -1,6 +1,6 @@
 import { AlertDialog, Button, Callout, Card, Code, Flex, Select, Tabs, Text, TextField } from "@radix-ui/themes";
 import { CircleAlert } from "lucide-react";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useId, useState } from "react";
 import { PageHeader } from "../components/PageHeader";
 import { StatusBadge } from "../components/StatusBadge";
 import { AccountChoice, BackupVolume, BackupsState, CloudflareAccount, DEFAULT_SYNC_SETTINGS, SYNC_INTERVALS, Schedule, SyncSettings, StorageInfo, StorageRequest, StorageResult, chooseStorage, getDefaultRule, removeStorage, saveSchedules, saveSyncSettings, setDefaultRule, setVolumeMode, useBackups } from "../lib/backupsApi";
@@ -228,10 +228,16 @@ function Facts({ items }: { items: [string, string][] }) {
 // The named schedules. Saving opens a pull request, because they are declared in the repository.
 function SchedulesCard({ schedules, ready, onDone }: { schedules: Schedule[]; ready: boolean; onDone: () => void }) {
   const [rows, setRows] = useState<Schedule[]>(schedules);
+  // Take on a refreshed list from the agent while rendering (not in an effect), exactly when the
+  // prop changes, as the effect it replaces did.
+  const [seen, setSeen] = useState(schedules);
+  if (seen !== schedules) {
+    setSeen(schedules);
+    setRows(schedules);
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [proposal, setProposal] = useState<string | null>(null);
-  useEffect(() => setRows(schedules), [schedules]);
   const changed = JSON.stringify(rows.map(({ name, cron, retain }) => ({ name, cron, retain }))) !== JSON.stringify(schedules.map(({ name, cron, retain }) => ({ name, cron, retain })));
   const edit = (index: number, patch: Partial<Schedule>) => setRows(rows.map((row, at) => (at === index ? { ...row, ...patch } : row)));
   async function save() {
@@ -321,10 +327,16 @@ function SyncTab({ state, refresh }: { state: BackupsState; refresh: () => void 
 // saving opens a pull request, because each volume's copy job is declared in the repository.
 function SyncSettingsCard({ current, ready, onDone }: { current: SyncSettings; ready: boolean; onDone: () => void }) {
   const [draft, setDraft] = useState<SyncSettings>(current);
+  // Take on refreshed settings while rendering, exactly when the prop changes.
+  const [seen, setSeen] = useState(current);
+  if (seen !== current) {
+    setSeen(current);
+    setDraft(current);
+  }
+  const keepIds = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [proposal, setProposal] = useState<string | null>(null);
-  useEffect(() => setDraft(current), [current]);
   const changed = JSON.stringify(draft) !== JSON.stringify(current);
   const setCount = (key: "hourly" | "daily" | "weekly", value: string) => setDraft({ ...draft, [key]: Math.max(0, Math.min(60, Math.floor(Number(value) || 0))) });
   async function save() {
@@ -355,9 +367,9 @@ function SyncSettingsCard({ current, ready, onDone }: { current: SyncSettings; r
                 </Select.Root>
               </label>
               {(["hourly", "daily", "weekly"] as const).map((key) => (
-                <label key={key}>
+                <label key={key} htmlFor={`${keepIds}-${key}`}>
                   <Text as="div" size="1" color="gray">Keep {key}</Text>
-                  <TextField.Root size="1" type="number" min={0} max={60} value={String(draft[key])} onChange={(event) => setCount(key, event.target.value)} aria-label={`Copies to keep, ${key}`} style={{ width: 80 }} />
+                  <TextField.Root id={`${keepIds}-${key}`} size="1" type="number" min={0} max={60} value={String(draft[key])} onChange={(event) => setCount(key, event.target.value)} aria-label={`Copies to keep, ${key}`} style={{ width: 80 }} />
                 </label>
               ))}
               <Button size="1" loading={busy} disabled={!changed || draft.hourly + draft.daily + draft.weekly === 0} onClick={save}>Save as a pull request</Button>

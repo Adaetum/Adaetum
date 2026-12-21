@@ -53,7 +53,9 @@ export function StartRunCard({ capabilities, procedures, onStarted }: StartRunCa
 
   const procedure = procedures.find((p) => p.name === name) ?? procedures[0];
   const destructive = procedure.steps.filter((step) => step.kind === "destructive");
-  const allowed = approved.filter((step) => destructive.some((d) => d.name === step));
+  const destructiveNames = new Set(destructive.map((d) => d.name));
+  const allowed = approved.filter((step) => destructiveNames.has(step));
+  const allowedSet = new Set(allowed);
 
   const start = async () => {
     const { inputs, error } = parseInputs(text);
@@ -141,7 +143,7 @@ export function StartRunCard({ capabilities, procedures, onStarted }: StartRunCa
                   <Text as="label" size="2" key={step.name}>
                     <Flex align="center" gap="2">
                       <Checkbox
-                        checked={allowed.includes(step.name)}
+                        checked={allowedSet.has(step.name)}
                         onCheckedChange={(on) => setApproved((current) => on === true ? [...current, step.name] : current.filter((n) => n !== step.name))}
                       />
                       Allow “{step.name}”

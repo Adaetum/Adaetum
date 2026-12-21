@@ -1,6 +1,6 @@
 import { Button, Callout, Card, Dialog, Flex, Text, TextField } from "@radix-ui/themes";
 import { CircleAlert, Info } from "lucide-react";
-import { FormEvent, useState } from "react";
+import { FormEvent, useId, useState } from "react";
 import { StatusBadge } from "../components/StatusBadge";
 import { AuthRequiredError } from "../lib/auth";
 import { setTailnetHttps, useTailnetHttps } from "../lib/tailnetApi";
@@ -51,6 +51,7 @@ function ChangeDialog({ target, onClose, onDone }: { target: boolean | null; onC
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const tokenId = useId();
   const close = () => { setToken(""); setFailure(null); onClose(); };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -78,9 +79,9 @@ function ChangeDialog({ target, onClose, onDone }: { target: boolean | null; onC
               : "This changes your whole tailnet. Every private link in the cluster stops working until it is turned back on."}
           </Dialog.Description>
           <Flex direction="column" gap="3">
-            <label>
+            <label htmlFor={tokenId}>
               <Text as="div" size="2" weight="medium" mb="1">Tailscale access token</Text>
-              <TextField.Root type="password" value={token} onChange={(event) => setToken(event.target.value)} autoComplete="off" spellCheck={false} placeholder="tskey-api-…" />
+              <TextField.Root id={tokenId} type="password" value={token} onChange={(event) => setToken(event.target.value)} autoComplete="off" spellCheck={false} placeholder="tskey-api-…" />
               <Text as="div" size="1" color="gray" mt="1">
                 One that may change tailnet settings: an admin's access token, or an OAuth client's with the feature settings scope. It is
                 used for this one change and not kept.

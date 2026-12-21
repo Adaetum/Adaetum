@@ -1,6 +1,6 @@
 import { Button, Callout, Card, Code, Dialog, Flex, Heading, Select, Skeleton, Switch, Text, TextField } from "@radix-ui/themes";
 import { CircleAlert, ShieldCheck } from "lucide-react";
-import { FormEvent, useState } from "react";
+import { FormEvent, useId, useState } from "react";
 import { useNow } from "../app/useReport";
 import { PageHeader } from "../components/PageHeader";
 import { StatusBadge } from "../components/StatusBadge";
@@ -148,6 +148,7 @@ function LeverCard({ lever, now, onChanged }: { lever: Lever; now: Date; onChang
 function TurnOnDialog({ lever, open, onClose, onDone }: { lever: Lever; open: boolean; onClose: () => void; onDone: () => void }) {
   const [duration, setDuration] = useState("60");
   const [confirm, setConfirm] = useState("");
+  const confirmId = useId();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -185,11 +186,11 @@ function TurnOnDialog({ lever, open, onClose, onDone }: { lever: Lever; open: bo
                 </Select.Content>
               </Select.Root>
             </label>
-            <label>
+            <label htmlFor={confirmId}>
               <Text as="div" size="2" weight="medium" mb="1">
                 To confirm, type <Code variant="ghost">{lever.key}</Code>
               </Text>
-              <TextField.Root value={confirm} onChange={(event) => setConfirm(event.target.value)} autoComplete="off" spellCheck={false} />
+              <TextField.Root id={confirmId} value={confirm} onChange={(event) => setConfirm(event.target.value)} autoComplete="off" spellCheck={false} />
             </label>
             {failure && (
               <Callout.Root color="red" role="alert">

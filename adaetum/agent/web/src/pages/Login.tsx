@@ -1,6 +1,6 @@
 import { Button, Callout, Card, Code, Flex, Heading, Text, TextField } from "@radix-ui/themes";
 import { CircleAlert, Info, KeyRound } from "lucide-react";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useId, useState } from "react";
 import { PasswordRules, passwordAcceptable } from "../components/PasswordRules";
 import { tokenStore } from "../lib/auth";
 import { AuthState, fetchAuthState, setUpFirstOwner, signInWithAccount } from "../lib/session";
@@ -79,6 +79,8 @@ function AccountSignIn({ onDone }: { onDone: () => void }) {
   const [password, setPassword] = useState("");
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
+  const emailId = useId();
+  const passwordId = useId();
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -100,13 +102,13 @@ function AccountSignIn({ onDone }: { onDone: () => void }) {
     <form onSubmit={submit}>
       <Flex direction="column" gap="3">
         {problem && <Problem>{problem}</Problem>}
-        <label>
+        <label htmlFor={emailId}>
           <Text as="div" size="2" weight="medium" mb="1">Email</Text>
-          <TextField.Root type="email" autoComplete="username" autoFocus value={email} onChange={(event) => setEmail(event.target.value)} />
+          <TextField.Root id={emailId} type="email" autoComplete="username" autoFocus value={email} onChange={(event) => setEmail(event.target.value)} />
         </label>
-        <label>
+        <label htmlFor={passwordId}>
           <Text as="div" size="2" weight="medium" mb="1">Password</Text>
-          <TextField.Root type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} />
+          <TextField.Root id={passwordId} type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} />
         </label>
         <Button type="submit" disabled={busy || !email.trim() || !password}>{busy ? "Signing in…" : "Sign in"}</Button>
       </Flex>
@@ -120,6 +122,11 @@ function FirstOwner({ onDone }: { onDone: () => void }) {
   const [form, setForm] = useState({ code: "", name: "", email: "", password: "" });
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
+  const codeId = useId();
+  const nameId = useId();
+  const emailId = useId();
+  const passwordId = useId();
+  const rulesId = useId();
   const set = (key: keyof typeof form) => (event: { target: { value: string } }) => setForm({ ...form, [key]: event.target.value });
 
   const submit = async (event: FormEvent) => {
@@ -147,22 +154,22 @@ function FirstOwner({ onDone }: { onDone: () => void }) {
           server: look in its log, or run <Code variant="ghost">sudo cat /var/lib/adaetum/auth/setup-code</Code>.
         </Text>
         {problem && <Problem>{problem}</Problem>}
-        <label>
+        <label htmlFor={codeId}>
           <Text as="div" size="2" weight="medium" mb="1">Setup code</Text>
-          <TextField.Root autoFocus autoComplete="off" spellCheck={false} placeholder="Recovery password or ABCD-EFGH-JKLM" value={form.code} onChange={set("code")} />
+          <TextField.Root id={codeId} autoFocus autoComplete="off" spellCheck={false} placeholder="Recovery password or ABCD-EFGH-JKLM" value={form.code} onChange={set("code")} />
         </label>
-        <label>
+        <label htmlFor={nameId}>
           <Text as="div" size="2" weight="medium" mb="1">Your name</Text>
-          <TextField.Root autoComplete="name" value={form.name} onChange={set("name")} />
+          <TextField.Root id={nameId} autoComplete="name" value={form.name} onChange={set("name")} />
         </label>
-        <label>
+        <label htmlFor={emailId}>
           <Text as="div" size="2" weight="medium" mb="1">Email</Text>
-          <TextField.Root type="email" autoComplete="username" value={form.email} onChange={set("email")} />
+          <TextField.Root id={emailId} type="email" autoComplete="username" value={form.email} onChange={set("email")} />
         </label>
-        <label>
+        <label htmlFor={passwordId}>
           <Text as="div" size="2" weight="medium" mb="1">Password</Text>
-          <TextField.Root type="password" autoComplete="new-password" aria-describedby="password-rules" value={form.password} onChange={set("password")} />
-          <div id="password-rules"><PasswordRules password={form.password} /></div>
+          <TextField.Root id={passwordId} type="password" autoComplete="new-password" aria-describedby={rulesId} value={form.password} onChange={set("password")} />
+          <div id={rulesId}><PasswordRules password={form.password} /></div>
         </label>
         <Button type="submit" disabled={busy || !form.code.trim() || !form.name.trim() || !form.email.trim() || !passwordAcceptable(form.password)}>
           {busy ? "Setting up…" : "Create the owner account"}
@@ -178,6 +185,7 @@ function TokenSignIn({ rejected, onSignedIn }: { rejected: boolean; onSignedIn: 
   // agent is still answering the token just entered that is not a rejection, so the
   // warning waits until the check has finished.
   const [checking, setChecking] = useState(false);
+  const tokenId = useId();
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -203,9 +211,9 @@ function TokenSignIn({ rejected, onSignedIn }: { rejected: boolean; onSignedIn: 
         </Text>
         {checking && <Text color="gray" size="2">Checking the token…</Text>}
         {rejected && !checking && <Problem>That token wasn't accepted. Check it and try again.</Problem>}
-        <label>
+        <label htmlFor={tokenId}>
           <Text as="div" size="2" weight="medium" mb="1">Access token</Text>
-          <TextField.Root type="password" autoComplete="off" spellCheck={false} value={value} onChange={(event) => setValue(event.target.value)} placeholder="Paste the token" />
+          <TextField.Root id={tokenId} type="password" autoComplete="off" spellCheck={false} value={value} onChange={(event) => setValue(event.target.value)} placeholder="Paste the token" />
         </label>
         <Button type="submit" disabled={!value.trim() || checking}>Sign in with the token</Button>
       </Flex>

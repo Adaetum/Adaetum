@@ -92,17 +92,21 @@ export function useCleanupData(): CleanupData {
 
   useEffect(() => {
     const controller = new AbortController();
+    let current = true;
     setLoading(true);
     Promise.allSettled([getCapabilities(controller.signal), getHistory(controller.signal), getSchedule(controller.signal)]).then(
       ([caps, runs, sched]) => {
-        if (controller.signal.aborted) return;
+        if (!current) return;
         setCapabilities(caps.status === "fulfilled" ? caps.value : null);
         setHistory(runs.status === "fulfilled" ? runs.value : []);
         setSchedule(sched.status === "fulfilled" ? sched.value : null);
         setLoading(false);
       },
     );
-    return () => controller.abort();
+    return () => {
+      current = false;
+      controller.abort();
+    };
   }, [version]);
 
   return { capabilities, history, schedule, loading, reload: () => setVersion((value) => value + 1) };
