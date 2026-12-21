@@ -229,6 +229,45 @@ export interface Pod {
   calls?: string[];
 }
 
+export interface PodLogsResponse {
+  namespace: string;
+  pod: string;
+  container: string;
+  previous: boolean;
+  lines: string[];
+  truncated: boolean;
+  scanTruncated: boolean;
+  window: { tailLines: number; sinceSeconds: number | null; search: string };
+  redaction: "best-effort";
+}
+
+export async function fetchPodLogs(query: {
+  namespace: string;
+  pod: string;
+  container: string;
+  previous?: boolean;
+  tailLines?: number;
+  sinceSeconds?: number;
+  search?: string;
+}, signal?: AbortSignal): Promise<PodLogsResponse> {
+  const params = new URLSearchParams({
+    namespace: query.namespace,
+    pod: query.pod,
+    container: query.container,
+    previous: String(query.previous ?? false),
+    tailLines: String(query.tailLines ?? 200),
+  });
+  if (query.sinceSeconds !== undefined) params.set("sinceSeconds", String(query.sinceSeconds));
+  if (query.search) params.set("search", query.search);
+  const response = await authedFetch(`/api/v1/pod-logs?${params}`, { signal, quiet: true });
+  if (!response.ok) {
+    const error = new Error(`Pod logs request failed (HTTP ${response.status})`);
+    Object.assign(error, { status: response.status });
+    throw error;
+  }
+  return response.json();
+}
+
 export interface Autoscaler {
   namespace: string;
   name: string;

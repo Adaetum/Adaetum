@@ -11,6 +11,7 @@ import { DeploymentsAdvanced, DetailsAdvanced, OverviewAdvanced, SizingAdvanced,
 import { AboutCard } from "./AboutCard";
 import { Events, Section } from "./AppPageParts";
 import { TracePanel } from "./AppTracePanel";
+import { LogsPanel } from "./appdetail/LogsPanel";
 
 // What every tab body is given; each one uses only the part it needs.
 interface TabPanelProps {
@@ -83,6 +84,7 @@ function DetailsTab({ card, report }: TabPanelProps) {
   return (
     <>
       <Section title="Its pieces"><PiecesPanel card={card} /></Section>
+      <Section title="Logs"><LogsPanel pods={card.instances} /></Section>
       <Events card={card} report={report} />
       <DetailsAdvanced card={card} />
     </>
