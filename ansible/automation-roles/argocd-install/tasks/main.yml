@@ -230,56 +230,83 @@
       environment:
         KUBECONFIG: /etc/rancher/rke2/rke2.yaml
 
-    - name: Wait for Argo CD server pods to be ready
+    - name: Start Argo CD server readiness wait
       ansible.builtin.command: >-
         {{ kubectl_cmd }} -n {{ argocd_namespace }} wait
         --for=condition=Ready pod
         -l app.kubernetes.io/component=server,app.kubernetes.io/instance={{ argocd_release_name }}
         --timeout=300s
+      async: 300
+      poll: 0
+      register: argocd_server_wait_job
       environment:
         KUBECONFIG: /etc/rancher/rke2/rke2.yaml
-      changed_when: false
-      failed_when: false
-      register: argocd_server_wait
 
-    - name: Warn when Argo CD server pods are not ready
-      ansible.builtin.debug:
-        msg: "Argo CD server pods not ready yet. Continuing bootstrap."
-      when: argocd_server_wait.rc is defined and argocd_server_wait.rc != 0
-
-    - name: Wait for Argo CD repo server pods to be ready
+    - name: Start Argo CD repo server readiness wait
       ansible.builtin.command: >-
         {{ kubectl_cmd }} -n {{ argocd_namespace }} wait
         --for=condition=Ready pod
         -l app.kubernetes.io/component=repo-server,app.kubernetes.io/instance={{ argocd_release_name }}
         --timeout=300s
+      async: 300
+      poll: 0
+      register: argocd_repo_wait_job
       environment:
         KUBECONFIG: /etc/rancher/rke2/rke2.yaml
-      changed_when: false
-      failed_when: false
-      register: argocd_repo_wait
 
-    - name: Warn when Argo CD repo server pods are not ready
-      ansible.builtin.debug:
-        msg: "Argo CD repo server pods not ready yet. Continuing bootstrap."
-      when: argocd_repo_wait.rc is defined and argocd_repo_wait.rc != 0
-
-    - name: Wait for Argo CD application controller pods to be ready
+    - name: Start Argo CD application controller readiness wait
       ansible.builtin.command: >-
         {{ kubectl_cmd }} -n {{ argocd_namespace }} wait
         --for=condition=Ready pod
         -l app.kubernetes.io/component=application-controller,app.kubernetes.io/instance={{ argocd_release_name }}
         --timeout=300s
+      async: 300
+      poll: 0
+      register: argocd_controller_wait_job
       environment:
         KUBECONFIG: /etc/rancher/rke2/rke2.yaml
-      changed_when: false
-      failed_when: false
-      register: argocd_controller_wait
 
-    - name: Warn when Argo CD application controller pods are not ready
+    - name: Collect Argo CD server readiness result
+      ansible.builtin.async_status:
+        jid: "{{ argocd_server_wait_job.ansible_job_id }}"
+      register: argocd_server_wait
+      until: argocd_server_wait.finished
+      retries: 300
+      delay: 1
+      failed_when: false
+
+    - name: Collect Argo CD repo server readiness result
+      ansible.builtin.async_status:
+        jid: "{{ argocd_repo_wait_job.ansible_job_id }}"
+      register: argocd_repo_wait
+      until: argocd_repo_wait.finished
+      retries: 300
+      delay: 1
+      failed_when: false
+
+    - name: Collect Argo CD application controller readiness result
+      ansible.builtin.async_status:
+        jid: "{{ argocd_controller_wait_job.ansible_job_id }}"
+      register: argocd_controller_wait
+      until: argocd_controller_wait.finished
+      retries: 300
+      delay: 1
+      failed_when: false
+
+    - name: Warn when Argo CD components are not ready
       ansible.builtin.debug:
-        msg: "Argo CD application controller pods not ready yet. Continuing bootstrap."
-      when: argocd_controller_wait.rc is defined and argocd_controller_wait.rc != 0
+        msg: >-
+          Argo CD components not ready yet: {{
+            [
+              'server' if (argocd_server_wait.rc | default(1) | int) != 0 else '',
+              'repo-server' if (argocd_repo_wait.rc | default(1) | int) != 0 else '',
+              'application-controller' if (argocd_controller_wait.rc | default(1) | int) != 0 else ''
+            ] | reject('equalto', '') | join(', ')
+          }}. Continuing bootstrap.
+      when: >-
+        (argocd_server_wait.rc | default(1) | int) != 0 or
+        (argocd_repo_wait.rc | default(1) | int) != 0 or
+        (argocd_controller_wait.rc | default(1) | int) != 0
 
     - name: Configure Argo CD repo credentials (HTTPS token)
       ansible.builtin.shell: |

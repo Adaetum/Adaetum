@@ -1368,6 +1368,10 @@ seed_gitea_bootstrap_repo() {
   local repo_exists="0"
   local repo_has_refs="0"
   local repo_meta=""
+  local source_tip=""
+  local target_tip=""
+  local target_default_branch=""
+  local api_config=""
   local skip_remote_when_present="${GITEA_SEED_SKIP_REMOTE_IF_PRESENT:-1}"
   local trust_gitea_repo="${GITEA_SEED_TRUST_EXISTING_GITEA:-0}"
   local render_branch=""
@@ -1450,11 +1454,15 @@ seed_gitea_bootstrap_repo() {
     fi
     sleep 2
   done
-  curl -fsS "${base_url}/api/v1/version" >/dev/null
+  if ! curl -fsS "${base_url}/api/v1/version" >/dev/null; then
+    echo "[phase50] Gitea port-forward did not become ready; log follows" >&2
+    cat "${pf_log}" >&2 || true
+    return 1
+  fi
 
-  "${kubectl_bin}" -n gitea exec "${pod}" -c gitea -- gitea admin user change-password \
-    --username gitea-admin \
-    --password "${admin_password}" >/dev/null 2>&1 || true
+  printf '%s\n' "${admin_password}" | "${kubectl_bin}" -n gitea exec -i "${pod}" -c gitea -- sh -c \
+    'IFS= read -r p && exec gitea admin user change-password --username gitea-admin --password "$p"' \
+    >/dev/null 2>&1 || true
   "${kubectl_bin}" -n gitea exec "${pod}" -c gitea -- gitea admin user must-change-password --unset gitea-admin \
     >/dev/null 2>&1 || true
 
@@ -1473,55 +1481,65 @@ seed_gitea_bootstrap_repo() {
     return 1
   fi
 
-  if curl -fsS -H "Authorization: token ${admin_token}" "${base_url}/api/v1/repos/${target_owner}/${target_repo}" >/dev/null 2>&1; then
+  api_config="$(printf 'header = "Authorization: token %s"\n' "${admin_token}")"
+  if printf '%s' "${api_config}" | curl -fsS -K - "${base_url}/api/v1/repos/${target_owner}/${target_repo}" >/dev/null 2>&1; then
     repo_exists="1"
   else
-    curl -fsS -H "Authorization: token ${admin_token}" -X POST "${base_url}/api/v1/user/repos" \
+    printf '%s' "${api_config}" | curl -fsS -K - -X POST "${base_url}/api/v1/user/repos" \
       -H "Content-Type: application/json" \
       -d "{\"name\":\"${target_repo}\",\"private\":true}" >/dev/null
   fi
 
   tmp_dir="$(mktemp -d)"
+  source_askpass="${tmp_dir}/source-askpass.sh"
+  cat >"${source_askpass}" <<'SH'
+#!/bin/sh
+case "$1" in
+  *sername*) printf '%s\n' "${GIT_ASKPASS_USERNAME:-}" ;;
+  *) printf '%s\n' "${GIT_ASKPASS_PASSWORD:-}" ;;
+esac
+SH
+  chmod 0700 "${source_askpass}"
   gitea_git_url="${canonical_url}${target_owner}/${target_repo}.git"
   argocd_git_url="$(argocd_gitea_repo_url "${target_owner}" "${target_repo}")"
   clone_url=""
   if [[ "${repo_exists}" == "1" ]]; then
-    repo_meta="$(curl -fsS -H "Authorization: token ${admin_token}" "${base_url}/api/v1/repos/${target_owner}/${target_repo}" 2>/dev/null || true)"
+    repo_meta="$(printf '%s' "${api_config}" | curl -fsS -K - "${base_url}/api/v1/repos/${target_owner}/${target_repo}" 2>/dev/null || true)"
     if [[ -n "${repo_meta}" ]]; then
       repo_has_refs="$(
-        printf '%s' "${repo_meta}" | python3 - <<'PY'
-import json,sys
-try:
-  data=json.load(sys.stdin)
-except Exception:
-  print("0")
-  raise SystemExit(0)
-empty=data.get("empty")
-size=data.get("size")
-default_branch=(data.get("default_branch") or "").strip()
-has_refs=(empty is False) or (isinstance(size,int) and size > 0) or bool(default_branch)
-print("1" if has_refs else "0")
-PY
+        printf '%s' "${repo_meta}" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("1" if d.get("empty") is False or (isinstance(d.get("size"), int) and d["size"] > 0) or bool(d.get("default_branch")) else "0")' 2>/dev/null || echo 0
       )"
       if [[ "${repo_has_refs}" == "1" && ( -z "${source_repo_branch}" || "${source_repo_branch}" == "HEAD" ) ]]; then
         source_repo_branch="$(
-          printf '%s' "${repo_meta}" | python3 - <<'PY'
-import json,sys
-try:
-  data=json.load(sys.stdin)
-  print((data.get("default_branch") or "").strip())
-except Exception:
-  print("")
-PY
+          printf '%s' "${repo_meta}" | python3 -c 'import json,sys; print((json.load(sys.stdin).get("default_branch") or "").strip())' 2>/dev/null || true
         )"
       fi
     fi
     case "${skip_remote_when_present}" in
       0|false|FALSE|no|NO|off|OFF) ;;
       *)
-        if [[ "${repo_has_refs}" == "1" ]]; then
-          echo "[phase50] target repo already exists in Gitea with refs; skipping remote reseed"
-          seeded_from_remote="1"
+        if [[ "${repo_has_refs}" == "1" && -n "${source_repo_url}" ]]; then
+          target_default_branch="$(printf '%s' "${repo_meta}" | python3 -c 'import json,sys; print((json.load(sys.stdin).get("default_branch") or "").strip())' 2>/dev/null || true)"
+          source_repo_branch="${source_repo_branch:-${target_default_branch}}"
+          if [[ -n "${target_default_branch}" && -n "${source_repo_branch}" ]]; then
+            target_tip="$(printf '%s' "${api_config}" | curl -fsS -K - "${base_url}/api/v1/repos/${target_owner}/${target_repo}/git/refs/heads/${target_default_branch}" 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); print((d.get("object") or {}).get("sha",""))' 2>/dev/null || true)"
+            if [[ -n "${source_repo_token}" && -n "${source_repo_username}" ]] && printf '%s' "${source_repo_url}" | grep -qE '^https://'; then
+              source_tip="$(GIT_ASKPASS="${source_askpass:-${tmp_dir}/source-askpass.sh}" \
+                GIT_ASKPASS_USERNAME="${source_repo_username}" \
+                GIT_ASKPASS_PASSWORD="${source_repo_token}" GIT_TERMINAL_PROMPT=0 \
+                git ls-remote "${source_repo_url}" "refs/heads/${source_repo_branch}" 2>/dev/null | awk 'NR==1{print $1}' || true)"
+            else
+              source_tip="$(git ls-remote "${source_repo_url}" "refs/heads/${source_repo_branch}" 2>/dev/null | awk 'NR==1{print $1}' || true)"
+            fi
+          fi
+          if [[ -n "${source_tip}" && "${source_tip}" == "${target_tip}" ]]; then
+            echo "[phase50] existing Gitea default branch ${target_default_branch} matches reachable source tip; skipping reseed"
+            seeded_from_remote="1"
+          else
+            echo "[phase50] existing Gitea repo not verified (default=${target_default_branch:-missing}, source_tip=${source_tip:-unavailable}, target_tip=${target_tip:-unavailable}); reseeding"
+          fi
+        elif [[ "${repo_has_refs}" == "1" ]]; then
+          echo "[phase50] existing Gitea repo cannot be verified against a reachable source; reseeding"
         fi
       ;;
     esac
@@ -1561,15 +1579,6 @@ PY
     git_ls_remote_rc=0
     git_clone_rc=0
     if [[ -n "${source_repo_token}" && -n "${source_repo_username}" ]] && printf '%s' "${clone_url}" | grep -qE '^https://'; then
-      source_askpass="${tmp_dir}/source-askpass.sh"
-      cat >"${source_askpass}" <<'SH'
-#!/bin/sh
-case "$1" in
-  *sername*) printf '%s\n' "${GIT_ASKPASS_USERNAME:-}" ;;
-  *) printf '%s\n' "${GIT_ASKPASS_PASSWORD:-}" ;;
-esac
-SH
-      chmod 0700 "${source_askpass}"
       GIT_ASKPASS="${source_askpass}" \
         GIT_ASKPASS_USERNAME="${source_repo_username}" \
         GIT_ASKPASS_PASSWORD="${source_repo_token}" \
@@ -1913,8 +1922,15 @@ wait_for_gitea_rollout() {
 
     if (( attempt < attempts )); then
       if [[ "${PHASE50_GITEA_ROLLOUT_RESTART_ON_FAIL}" == "1" || "${PHASE50_GITEA_ROLLOUT_RESTART_ON_FAIL}" == "true" ]]; then
-        echo "[phase50] warning: restarting deployment/gitea before retry"
-        "${kubectl_bin}" -n gitea rollout restart deployment/gitea >/dev/null 2>&1 || true
+        local progress=""
+        progress="$("${kubectl_bin}" -n gitea get deploy gitea -o jsonpath='{.status.readyReplicas}/{.spec.replicas}' 2>/dev/null || true)"
+        if [[ "${progress}" != */* || "${progress%%/*}" -ge "${progress##*/}" ]] || \
+           "${kubectl_bin}" -n gitea get events --sort-by=.lastTimestamp 2>/dev/null | tail -n 10 | grep -q .; then
+          echo "[phase50] warning: rollout may still be progressing (ready/desired=${progress:-unknown}, recent events present); skipping restart"
+        else
+          echo "[phase50] warning: no rollout progress detected; restarting deployment/gitea before retry"
+          "${kubectl_bin}" -n gitea rollout restart deployment/gitea >/dev/null 2>&1 || true
+        fi
       fi
       sleep 10
     fi
@@ -2130,9 +2146,17 @@ require_gitea_golden_path() {
   pf_log="$(mktemp /tmp/gitea-portforward.XXXXXX.log)"
   "${kubectl_bin}" -n gitea port-forward "pod/${pod_name}" "${pf_port}:3000" >"${pf_log}" 2>&1 &
   pf_pid=$!
-  sleep 2
-  health_code="$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 5 --max-time 15 \
-    "http://127.0.0.1:${pf_port}/api/v1/version" || true)"
+  health_code=""
+  for _ in $(seq 1 15); do
+    health_code="$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 1 --max-time 2 \
+      "http://127.0.0.1:${pf_port}/api/v1/version" || true)"
+    [[ "${health_code}" == "200" ]] && break
+    sleep 1
+  done
+  if [[ "${health_code}" != "200" ]]; then
+    echo "[phase50] Gitea port-forward did not become ready on localhost:${pf_port}; log follows" >&2
+    cat "${pf_log}" >&2 || true
+  fi
   asset_code="$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 5 --max-time 15 \
     "http://127.0.0.1:${pf_port}/assets/img/logo.svg" || true)"
   kill "${pf_pid}" >/dev/null 2>&1 || true
@@ -2964,7 +2988,7 @@ else
   echo "[phase50] bootstrapping Gitea through Argo CD before repo handoff"
   ensure_gitea_admin_secret "${gitea_repo_password_effective}"
   apply_bootstrap_gitea_application
-  if ! wait_for_gitea_application 90 5; then
+  if ! wait_for_gitea_application 225 2; then
     fail_local_requirement "Argo CD did not create deployment/gitea in namespace gitea within the expected time"
   fi
   require_gitea_golden_path
@@ -3141,6 +3165,8 @@ else
 fi
 
 echo "[phase50] enforcing Argo CD proxy mode (server.insecure=true)"
+argocd_proxy_mode_changed=0
+argocd_proxy_mode_before="$("${kubectl_bin}" -n argocd get cm argocd-cmd-params-cm -o jsonpath='{.data.server\.insecure}' 2>/dev/null || true)"
 if "${kubectl_bin}" -n argocd get cm argocd-cmd-params-cm >/dev/null 2>&1; then
   "${kubectl_bin}" -n argocd patch cm argocd-cmd-params-cm --type=merge \
     -p '{"data":{"server.insecure":"true"}}'
@@ -3148,10 +3174,16 @@ else
   "${kubectl_bin}" -n argocd create cm argocd-cmd-params-cm \
     --from-literal=server.insecure=true >/dev/null 2>&1 || true
 fi
+argocd_proxy_mode_after="$("${kubectl_bin}" -n argocd get cm argocd-cmd-params-cm -o jsonpath='{.data.server\.insecure}' 2>/dev/null || true)"
+if [[ "${argocd_proxy_mode_before}" != "${argocd_proxy_mode_after}" && "${argocd_proxy_mode_after}" == "true" ]]; then
+  argocd_proxy_mode_changed=1
+fi
 
-if "${kubectl_bin}" -n argocd get deploy argocd-server >/dev/null 2>&1; then
+if [[ "${argocd_proxy_mode_changed}" == "1" ]] && "${kubectl_bin}" -n argocd get deploy argocd-server >/dev/null 2>&1; then
   "${kubectl_bin}" -n argocd rollout restart deploy argocd-server >/dev/null 2>&1 || true
-  "${kubectl_bin}" -n argocd rollout status deploy argocd-server --timeout=300s >/dev/null 2>&1 || true
+  if ! rollout_output="$("${kubectl_bin}" -n argocd rollout status deploy argocd-server --timeout=300s 2>&1)"; then
+    echo "[phase50] WARNING: argocd-server rollout failed after proxy-mode change: ${rollout_output}" >&2
+  fi
 fi
 argocd_debug_dump
 
