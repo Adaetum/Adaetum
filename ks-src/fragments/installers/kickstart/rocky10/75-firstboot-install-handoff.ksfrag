@@ -1,7 +1,10 @@
 cat >/etc/systemd/system/ansible-bundle-bootstrap.service <<'UNIT'
 [Unit]
 Description=Run ansible bundle bootstrap
-After=network-online.target
+# The Tailscale flow invokes the bundle script directly after joining. This
+# ordering also protects any systemd-started instance without requiring it,
+# which would couple availability to a successful Tailscale run.
+After=network-online.target tailscale-firstboot.service
 Wants=network-online.target
 
 [Service]
@@ -98,7 +101,10 @@ if command -v restorecon >/dev/null 2>&1; then
   restorecon -v /etc/systemd/system/tailscale-firstboot.service 2>&1 || true
 fi
 
-systemctl enable tailscale-firstboot.service || true
+if ! systemctl enable tailscale-firstboot.service; then
+  echo "[BOOTSTRAP] ERROR: systemctl enable tailscale-firstboot.service failed" >&2
+  exit 1
+fi
 
 # Retain diagnostic delivery while first boot is incomplete. This covers a
 # failed runtime-payload fetch, when first boot only has one immediate upload

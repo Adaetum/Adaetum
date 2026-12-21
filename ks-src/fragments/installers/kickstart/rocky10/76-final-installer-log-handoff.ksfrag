@@ -9,10 +9,11 @@ target_root="/mnt/sysroot"
 [ -d "${target_root}" ] || exit 0
 
 evidence_dir="${target_root}/root/bootstrap-installer-final"
-mkdir -p "${evidence_dir}" || exit 0
+install -d -m 0700 "${evidence_dir}" || exit 0
 for source in \
   /tmp/adaetum-post-growfs.log \
   /tmp/adaetum-post-storage-diag.log \
+  /mnt/sysroot/root/bootstrap-growfs.failed \
   /tmp/adaetum-post-embed-repo.log \
   /tmp/ks-pre.log \
   /tmp/ks-storage-watch.log \
@@ -21,7 +22,7 @@ for source in \
   /tmp/storage.log
 do
   [ -f "${source}" ] || continue
-  cp -f "${source}" "${evidence_dir}/$(basename "${source}")" 2>/dev/null || true
+  install -m 0600 "${source}" "${evidence_dir}/$(basename "${source}")" 2>/dev/null || true
 done
 
 install -d -m 0700 "${target_root}/var/lib/adaetum" "${target_root}/usr/local/sbin" "${target_root}/etc/systemd/system" "${target_root}/etc/systemd/system/multi-user.target.wants" || exit 0

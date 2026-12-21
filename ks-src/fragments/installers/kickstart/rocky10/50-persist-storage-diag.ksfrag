@@ -41,6 +41,11 @@ if [ -d "${target_root}" ]; then
     /tmp/syslog
   do
     [ -f "${src}" ] || continue
+    src_size="$(stat -c %s "${src}" 2>/dev/null || true)"
+    if ! [[ "${src_size}" =~ ^[0-9]+$ ]] || [ "${src_size}" -gt 20971520 ]; then
+      printf '[BOOTSTRAP] Skipped %s: diagnostic exceeds 20 MiB limit\n' "$(basename "${src}")" >>"${diag_dir}/skipped-files.txt"
+      continue
+    fi
     cp -f "${src}" "${diag_dir}/$(basename "${src}")"
   done
 
