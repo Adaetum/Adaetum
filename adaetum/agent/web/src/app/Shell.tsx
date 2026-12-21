@@ -88,7 +88,8 @@ export function Shell({ report, error, refreshing, updatedAt, refresh, location,
           <Callout.Root color="amber" size="1" mb="4" role="status" className="stale-banner">
             <Callout.Icon><TriangleAlert size={16} /></Callout.Icon>
             <Callout.Text>
-              Showing the last successful report. The agent could not be reached: {error}
+              Showing the last successful report. Adaetum's server helper could not be reached: {error}
+              {link.connection?.role === "host" && link.connection.cluster === "unreachable" && " The cluster view is unavailable here; open the Adaetum server helper on the cluster to see it."}
             </Callout.Text>
           </Callout.Root>
         )}

@@ -15,7 +15,7 @@ export function Notifications() {
   const [busy, setBusy] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
 
-  if (state === null) return <Text size="2" color="gray">This agent has no alert settings: it is not the cluster agent, or it cannot reach OpenBao.</Text>;
+  if (state === null) return <Text size="2" color="gray">The server has no alert settings because this is not the main server helper, or it cannot reach the secret store (OpenBao).</Text>;
 
   const run = async (what: string, action: () => Promise<NotificationsState>) => {
     setBusy(what);
@@ -53,10 +53,10 @@ function PhoneCard({ ntfyHost }: { ntfyHost?: string }) {
       <Flex direction="column" gap="2">
         <Text size="3" weight="medium">Get alerts on your phone</Text>
         <Text size="2" color="gray">
-          Every warning and critical alert is published to the cluster's own ntfy, on the topic <Code>adaetum-alerts</Code>. Install the
-          ntfy app, add the server{ntfyHost ? <> <Code>https://{ntfyHost}</Code></> : " (its address is not listed in this cluster yet)"}, sign in as <Code>admin</Code> and
-          subscribe to the topic. The password is in OpenBao at <Code>secret/apps/observability/ntfy</Code> (field <Code>admin_password</Code>). The
-          phone needs to reach that address, which is private to your tailnet.
+          Every warning and critical alert is published to this server's own ntfy (a free phone-notification app), on the topic <Code>adaetum-alerts</Code>. Install the
+          ntfy app, add the server{ntfyHost ? <> <Code>https://{ntfyHost}</Code></> : " (its address is not listed for this server yet)"}, sign in as <Code>admin</Code> and
+          subscribe to the topic. The password is in the secret store, OpenBao, at <Code>secret/apps/observability/ntfy</Code> (field <Code>admin_password</Code>). The
+          phone needs to reach that address over your tailnet, the private network for this server.
         </Text>
       </Flex>
     </Card>
@@ -81,7 +81,7 @@ function DestinationsCard({ state, loading, busy, run }: { state: NotificationsS
           <Flex key={destination.id} justify="between" align="center" gap="3">
             <Flex gap="2" align="center" wrap="wrap" style={{ minWidth: 0 }}>
               <Code>{destination.label}</Code>
-              {destination.builtIn && <Badge color="gray" variant="soft">Cluster ntfy</Badge>}
+              {destination.builtIn && <Badge color="gray" variant="soft">Server ntfy</Badge>}
             </Flex>
             {!destination.builtIn && !destination.custom && state.editable && (
               <Button size="1" variant="ghost" color="red" disabled={busy !== null} aria-label={`Remove ${destination.label}`} onClick={() => run(destination.id, () => removeDestination(destination.id))}>
@@ -95,7 +95,7 @@ function DestinationsCard({ state, loading, busy, run }: { state: NotificationsS
             Last test, {new Date(state.lastTest.at).toLocaleTimeString()}: {state.lastTest.message}
           </Text>
         )}
-        {state?.destinations.length ? <Text size="1" color="gray">Changes reach the cluster's alert sender within a couple of minutes.</Text> : null}
+        {state?.destinations.length ? <Text size="1" color="gray">Changes reach the server's alert sender within a couple of minutes.</Text> : null}
       </Flex>
     </Card>
   );
@@ -108,8 +108,8 @@ function AddDestinationCard({ address, setAddress, busy, onSubmit }: { address: 
         <Flex direction="column" gap="2">
           <Text size="3" weight="medium" as="label" htmlFor="alert-address">Add a place to send alerts</Text>
           <Text size="2" color="gray">
-            Paste an Apprise address for email, Telegram, Discord, Slack, Pushover and many more, such as <Code>mailto://user:password@example.com</Code> or{" "}
-            <Code>tgram://bottoken/chatid</Code>. A test message is sent first, and the address is saved only if it goes through. It is kept in OpenBao and never shown again.
+            Paste an Apprise address for email, Telegram, Discord, Slack, Pushover and many more. An Apprise address is a link that tells the server where to send alerts; for email it looks like <Code>mailto://user:password@example.com</Code>, or{" "}
+            <Code>tgram://bottoken/chatid</Code>. A test message is sent first, and the address is saved only if it goes through. It is kept in the secret store (OpenBao) and never shown again.
           </Text>
           <Flex gap="2" wrap="wrap">
             <TextField.Root id="alert-address" style={{ flex: 1, minWidth: 240 }} value={address} onChange={(event) => setAddress(event.target.value)} placeholder="scheme://…" autoComplete="off" spellCheck={false} />

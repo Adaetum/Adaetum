@@ -41,8 +41,8 @@ export function summarizeAttention(report: Report, backups?: BackupsState | null
     items.push({
       id: "vault-sealed",
       severity: "critical",
-      title: "OpenBao is sealed: unseal it",
-      detail: "Apps that need a secret fail until it is unsealed. Run: kubectl -n openbao exec -it openbao-0 -- bao operator unseal (once per unseal key).",
+      title: "The private information store is locked",
+      detail: "Apps that need private information may not work. Ask whoever looks after this server to unlock the secret store. For the person fixing it: kubectl -n openbao exec -it openbao-0 -- bao operator unseal (once per unseal key).",
       to: { path: "overview" },
     });
   }
@@ -51,26 +51,26 @@ export function summarizeAttention(report: Report, backups?: BackupsState | null
     items.push({
       id: "failed-services",
       severity: "critical",
-      title: `${plural(host.failedUnits.length, "system service")} stopped unexpectedly`,
-      detail: names(host.failedUnits),
+      title: `${plural(host.failedUnits.length, "server service")} stopped unexpectedly`,
+      detail: `This may affect server features. Ask whoever looks after this server to check: ${names(host.failedUnits)}.`,
       to: { path: "cluster", params: { focus: "server" } },
     });
   }
 
   for (const node of rke2.nodes ?? []) {
     if (!node.ready) {
-      items.push({ id: `node-${node.name}`, severity: "critical", title: `Server ${node.name} isn't ready`, to: { path: "overview" } });
+      items.push({ id: `node-${node.name}`, severity: "critical", title: `Server ${node.name} isn't ready`, detail: "Apps on this server may be affected. Ask whoever looks after this server to check it.", to: { path: "overview" } });
     } else if (nodeProblem(node)) {
       items.push({
         id: `node-${node.name}`,
         severity: "critical",
         title: `Server ${node.name} is running low on resources`,
-        detail: node.pressure?.map(pressureLabel).join(", "),
+        detail: `Apps on this server may slow down or stop. Ask whoever looks after this server to free up resources. Details: ${node.pressure?.map(pressureLabel).join(", ")}.`,
         to: { path: "overview" },
       });
     }
     if (node.cordoned) {
-      items.push({ id: `cordon-${node.name}`, severity: "warning", title: `Server ${node.name} isn't accepting new work`, to: { path: "overview" } });
+      items.push({ id: `cordon-${node.name}`, severity: "warning", title: `Server ${node.name} isn't taking on new work`, detail: "Existing apps may keep running, but new work will go elsewhere. Ask whoever looks after this server why.", to: { path: "overview" } });
     }
   }
 
@@ -79,8 +79,8 @@ export function summarizeAttention(report: Report, backups?: BackupsState | null
     items.push({
       id: "apps",
       severity: "critical",
-      title: `${plural(troubled.length, "app")} not fully running`,
-      detail: names(troubled.map((app) => app.name)),
+      title: `${plural(troubled.length, "app")} isn't working as expected`,
+      detail: `These apps may be unavailable or partly working. Ask whoever looks after them to check: ${names(troubled.map((app) => app.name))}.`,
       to: { path: "workloads", params: { problems: "1" } },
     });
   }
@@ -90,8 +90,8 @@ export function summarizeAttention(report: Report, backups?: BackupsState | null
     items.push({
       id: "deployments",
       severity: "warning",
-      title: `${plural(drifting.length, "deployment")} out of date or unhealthy`,
-      detail: names(drifting.map((app) => app.name)),
+      title: `${plural(drifting.length, "app")} needs an update or has a problem`,
+      detail: `These apps may not match the latest approved settings. Ask whoever looks after them to check: ${names(drifting.map((app) => app.name))}.`,
       to: { path: "workloads", params: { focus: "deployments" } },
     });
   }
@@ -101,8 +101,8 @@ export function summarizeAttention(report: Report, backups?: BackupsState | null
     items.push({
       id: "volumes",
       severity: "critical",
-      title: `${plural(badVolumes.length, "storage volume")} with problems`,
-      detail: names(badVolumes.map((volume) => volume.name)),
+      title: `${plural(badVolumes.length, "stored data area")} has a problem`,
+      detail: `Apps may not be able to use this stored data. Ask whoever looks after this server to check: ${names(badVolumes.map((volume) => volume.name))}.`,
       to: { path: "workloads", params: { focus: "storage" } },
     });
   }
@@ -116,8 +116,8 @@ export function summarizeAttention(report: Report, backups?: BackupsState | null
       items.push({
         id: `disk-${disk.node}-${disk.path}`,
         severity: tone === "red" ? "critical" : "warning",
-        title: `Disk space on ${disk.node} is ${Math.round(fraction * 100)}% full`,
-        detail: `${formatBytes(disk.availableBytes)} free`,
+        title: `The disk on ${disk.node} is ${Math.round(fraction * 100)}% full`,
+        detail: `There is ${formatBytes(disk.availableBytes)} free. Apps may stop saving data; ask whoever looks after this server to make space.`,
         to: { path: "workloads", params: { focus: "storage" } },
       });
     }
@@ -129,15 +129,16 @@ export function summarizeAttention(report: Report, backups?: BackupsState | null
       items.push({
         id: `cert-${certificate.name}`,
         severity: "critical",
-        title: `Security certificate ${certificate.name} hasn't been issued`,
-        detail: certificate.message,
+        title: `A security certificate for ${certificate.name} is missing`,
+        detail: "The related app or connection may not work securely. Ask whoever looks after this server to check the certificate.",
         to: { path: "workloads", params: { focus: "certificates" } },
       });
     } else if (state === "expiring" && certificate.notAfter) {
       items.push({
         id: `cert-${certificate.name}`,
         severity: "warning",
-        title: `Security certificate ${certificate.name} expires in ${plural(daysUntil(certificate.notAfter, now), "day")}`,
+        title: `A security certificate for ${certificate.name} expires in ${plural(daysUntil(certificate.notAfter, now), "day")}`,
+        detail: "The related app or connection may stop working securely. Ask whoever looks after this server to renew it.",
         to: { path: "workloads", params: { focus: "certificates" } },
       });
     }
@@ -148,7 +149,7 @@ export function summarizeAttention(report: Report, backups?: BackupsState | null
       id: "backups-failing",
       severity: "critical",
       title: "Backups can't reach their storage",
-      detail: backups.target.message ?? "No new backup can complete until it is reachable.",
+      detail: "No new backup can finish, so recent changes may not be copied. Ask whoever looks after this server to check the backup storage.",
       to: { path: "backups" },
     });
   } else if (backups?.summary === "attention" || backups?.summary === "unprotected") {
@@ -157,8 +158,8 @@ export function summarizeAttention(report: Report, backups?: BackupsState | null
     items.push({
       id: "backups-gaps",
       severity: "warning",
-      title: behind.length > 0 ? `${plural(behind.length, "volume")} behind on backups` : `${plural(unprotected.length, "volume")} not backed up`,
-      detail: names((behind.length > 0 ? behind : unprotected).map((volume) => volume.name)),
+      title: behind.length > 0 ? `${plural(behind.length, "stored data area")} has an old backup` : `${plural(unprotected.length, "stored data area")} isn't backed up`,
+      detail: `Recent changes may not be included in a backup. Ask whoever looks after this server to check: ${names((behind.length > 0 ? behind : unprotected).map((volume) => volume.name))}.`,
       to: { path: "backups" },
     });
   }
@@ -170,8 +171,8 @@ export function summarizeAttention(report: Report, backups?: BackupsState | null
     items.push({
       id: "warnings",
       severity: "warning",
-      title: `${plural(recent.length, "warning")} in the last hour`,
-      detail: names([...new Set(recent.map((event) => warningReason(event.reason)))]),
+      title: `${plural(recent.length, "new warning")} in the last hour`,
+      detail: `Something may need attention. Ask whoever looks after this server to check: ${names([...new Set(recent.map((event) => warningReason(event.reason)))] )}.`,
       to: { path: "workloads", params: { focus: "warnings" } },
     });
   }
@@ -180,8 +181,8 @@ export function summarizeAttention(report: Report, backups?: BackupsState | null
     items.push({
       id: "collection",
       severity: "warning",
-      title: "Some information couldn't be collected",
-      detail: "What you see may be incomplete.",
+      title: "Some information is missing",
+      detail: "This overview may be incomplete. Ask whoever looks after this server to check why.",
       to: { path: "cluster", params: { focus: "server" } },
     });
   }

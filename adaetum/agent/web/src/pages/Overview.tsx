@@ -22,7 +22,7 @@ export function Overview({ report }: { report: Report }) {
   // The assistant is told exactly what the health card says, not left to read it off the screen.
   useAssistantPage(
     attention.length === 0
-      ? "Overview: every check on this server and cluster is passing."
+      ? "Overview: every check Adaetum can see for this server system is passing."
       : `Overview. Problems and warnings shown, most important first:\n${attention
           .map((item) => `- ${item.severity}: ${item.title}${item.detail ? ` (${item.detail})` : ""}`)
           .join("\n")}`,
@@ -32,7 +32,7 @@ export function Overview({ report }: { report: Report }) {
     <>
       <PageHeader
         title="Overview"
-        description={`${report.host.hostname || "Whole cluster"} · checked ${formatAgo(report.collectedAt, new Date())}`}
+        description={`${report.host.hostname || "This server system"} · checked ${formatAgo(report.collectedAt, new Date())}`}
       />
       <Flex direction="column" gap="5">
         <HealthCard attention={attention} critical={critical} />
@@ -75,7 +75,7 @@ function HealthCard({ attention, critical }: { attention: AttentionItem[]; criti
         <Flex direction="column">
           <Heading size="5" as="h2">{title}</Heading>
           <Text size="2" color="gray">
-            {attention.length === 0 ? "Every check on this server and cluster is passing." : "Most important first. Select an item to see the details."}
+            {attention.length === 0 ? "This covers the checks Adaetum can see. It does not prove your data can be restored." : "Most important first. Select an item to see the details."}
           </Text>
         </Flex>
       </Flex>
@@ -149,7 +149,7 @@ function ResourcesCard({ report }: { report: Report }) {
   return (
     <Card size="3">
       <Flex justify="between" align="baseline" mb="4">
-        <Heading size="4" as="h2">Resources</Heading>
+        <Heading size="4" as="h2">Server use</Heading>
         {metrics && <Text size="2" color="gray">Running for {formatDuration(metrics.uptimeSeconds)}</Text>}
       </Flex>
       {!metrics ? (
@@ -196,8 +196,8 @@ function ServersCard({ report }: { report: Report }) {
   return (
     <Card size="3">
       <Flex justify="between" align="baseline" mb="4">
-        <Heading size="4" as="h2">Servers</Heading>
-        {report.rke2.version && <Text size="2" color="gray">Cluster software {report.rke2.version}</Text>}
+        <Heading size="4" as="h2">Machines</Heading>
+        {report.rke2.version && <Text size="2" color="gray" title="Cluster software version">Server system version {report.rke2.version}</Text>}
       </Flex>
       {servers.length === 0 ? (
         <Text size="2" color="gray">No servers reported yet.</Text>

@@ -16,9 +16,9 @@ export function LoginNotices({ state }: { state: AuthState | null }) {
   if (!state?.enabled) return null;
   return (
     <>
-      {state.unavailable && <Notice>Signing in with an account isn't working right now. The access token still does.</Notice>}
+      {state.unavailable && <Notice>Signing in with an account isn't working right now. The emergency sign-in code still works.</Notice>}
       {state.mode === "replica" && !state.hasAccounts && (
-        <Notice>This server has not received the accounts from the cluster yet. Use the access token for now.</Notice>
+        <Notice>This server has not received the accounts from the rest of this server system yet. Use the emergency sign-in code for now.</Notice>
       )}
     </>
   );

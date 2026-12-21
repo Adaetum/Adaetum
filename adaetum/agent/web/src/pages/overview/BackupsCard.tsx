@@ -13,8 +13,8 @@ const summaryTone: Record<string, Tone> = { failing: "red", ok: "green" };
 
 function headlineFor(backups: BackupsState, behind: BackupVolume[], protectedCount: number): string {
   if (backups.summary === "failing") return "Backup storage can't be reached";
-  if (behind.length > 0) return `${plural(behind.length, "volume")} behind`;
-  return protectedCount === backups.volumes.length ? "Every volume is protected" : "Some volumes aren't backed up";
+  if (behind.length > 0) return `${plural(behind.length, "stored data area")} has an old copy`;
+  return protectedCount === backups.volumes.length ? "Every stored data area has a recent copy" : "Some stored data has no copy";
 }
 
 // The oldest and newest copy among volumes that are covered at all.
@@ -45,8 +45,8 @@ function BehindList({ behind, now }: { behind: BackupVolume[]; now: Date }) {
   );
 }
 
-// When each volume was last copied, and how much data that covers. The oldest copy is the
-// number that matters: a cluster is only as protected as its most out-of-date volume. Shown
+// When each stored data area was last copied, and how much data that covers. The oldest copy is the
+// number that matters: a server system is only as covered as its most out-of-date data area. Shown
 // once a backup target exists; the Backups page has the controls.
 export function BackupsCard({ backups, now }: { backups: BackupsState | null | undefined; now: Date }) {
   if (!backups || backups.summary === "off") return null;
@@ -75,9 +75,9 @@ export function BackupsCard({ backups, now }: { backups: BackupsState | null | u
           {oldest && <Text size="1" color="gray" truncate>{oldest.volume.claim ?? oldest.volume.name}</Text>}
         </Flex>
         <Flex direction="column">
-          <Text size="1" color="gray">Data in protected volumes</Text>
+          <Text size="1" color="gray">Data with recent copies</Text>
           <Text size="3" weight="medium">{formatBytes(protectedVolumes.reduce((sum, volume) => sum + volume.usedBytes, 0))}</Text>
-          <Text size="1" color="gray">{protectedVolumes.length} of {backups.volumes.length} volumes</Text>
+          <Text size="1" color="gray">{protectedVolumes.length} of {backups.volumes.length} data areas</Text>
         </Flex>
       </Flex>
       <BehindList behind={behind} now={now} />

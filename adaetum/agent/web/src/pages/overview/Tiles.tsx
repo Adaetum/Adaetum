@@ -50,7 +50,7 @@ function DeploymentsTile({ rke2 }: { rke2: Rke2 }) {
   return (
     <StatTile
       icon={<GitBranch size={16} />}
-      label="Deployments"
+      label="App updates"
       value={`${ok} of ${deployments.length}`}
       caption={countCaption(ok, deployments.length, "All up to date")}
       tone={ok === deployments.length ? "green" : "amber"}
@@ -68,8 +68,8 @@ function StorageTile({ rke2 }: { rke2: Rke2 }) {
     return (
       <StatTile
         icon={<HardDrive size={16} />}
-        label="Storage"
-        value={plural(volumes.length, "volume")}
+        label="Stored data"
+        value={plural(volumes.length, "stored data area")}
         caption={problems === 0 ? "All healthy" : `${problems} with problems`}
         tone={problems === 0 ? "green" : "red"}
         to={to}
@@ -79,9 +79,9 @@ function StorageTile({ rke2 }: { rke2: Rke2 }) {
   return (
     <StatTile
       icon={<HardDrive size={16} />}
-      label="Storage"
+      label="Stored data"
       value={`${Math.round(capacity.usedFraction * 100)}% used`}
-      caption={problems > 0 ? `${plural(problems, "volume")} with problems` : `${formatBytes(capacity.usedBytes)} of ${formatBytes(capacity.totalBytes)}`}
+      caption={problems > 0 ? `${plural(problems, "stored data area")} with problems` : `${formatBytes(capacity.usedBytes)} of ${formatBytes(capacity.totalBytes)}`}
       tone={problems > 0 ? "red" : toneForUsage(capacity.fullestFraction)}
       to={to}
     />
@@ -90,10 +90,10 @@ function StorageTile({ rke2 }: { rke2: Rke2 }) {
 
 // Any other summary reads as "needs attention".
 const backupCaptions: Partial<Record<BackupsState["summary"], { caption: string; tone: Tone }>> = {
-  ok: { caption: "All volumes protected", tone: "green" },
+  ok: { caption: "Copies are being made", tone: "green" },
   failing: { caption: "Storage unreachable", tone: "red" },
 };
-const backupAttention: { caption: string; tone: Tone } = { caption: "Some volumes need attention", tone: "amber" };
+const backupAttention: { caption: string; tone: Tone } = { caption: "Some stored data needs attention", tone: "amber" };
 
 function BackupsTile({ backups }: { backups: BackupsState }) {
   const protectedCount = backups.volumes.filter((volume) => volume.state === "protected").length;

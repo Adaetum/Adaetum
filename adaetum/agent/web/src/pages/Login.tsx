@@ -48,7 +48,7 @@ export function Login({ rejected, onSignedIn }: LoginProps) {
 
         {view.toggle && (
           <Button type="button" variant="ghost" color="gray" size="1" onClick={() => setUseToken((value) => !value)}>
-            {useToken ? "Sign in with an account instead" : "Use the access token instead"}
+            {useToken ? "Sign in with an account instead" : "Use the emergency sign-in code instead"}
           </Button>
         )}
       </Flex>

@@ -29,17 +29,18 @@ export function TokenSignIn({ rejected, onSignedIn }: { rejected: boolean; onSig
     <form onSubmit={submit}>
       <Flex direction="column" gap="3">
         <Text color="gray" size="2">
-          This server's access token works here even when nothing else does. On a server set up with a recovery password, that
-          password is the token. Otherwise you can read it on the server with{" "}
+          This emergency sign-in code works here even when nothing else does. On a server set up with a recovery password, that
+          password is the code. Otherwise you can read it on the server with{" "}
           <Code variant="ghost">sudo cat /etc/adaetum/agent-token</Code>.
         </Text>
+        <Text size="1" color="gray">Operators may know this as an access token.</Text>
         {checking && <Text color="gray" size="2">Checking the token…</Text>}
         {rejected && !checking && <Problem>That token wasn't accepted. Check it and try again.</Problem>}
         <label htmlFor={tokenId}>
-          <Text as="div" size="2" weight="medium" mb="1">Access token</Text>
+          <Text as="div" size="2" weight="medium" mb="1">Emergency sign-in code</Text>
           <TextField.Root id={tokenId} type="password" autoComplete="off" spellCheck={false} value={value} onChange={(event) => setValue(event.target.value)} placeholder="Paste the token" />
         </label>
-        <Button type="submit" disabled={!value.trim() || checking}>Sign in with the token</Button>
+        <Button type="submit" disabled={!value.trim() || checking}>Sign in with the code</Button>
       </Flex>
     </form>
   );

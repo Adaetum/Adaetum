@@ -6,7 +6,7 @@ import { Problem } from "./Problem";
 const PROBLEMS = {
   wrong: "That email and password didn't match.",
   "slow-down": "Too many tries. Wait a moment and try again.",
-  unavailable: "The sign-in service isn't answering. Try the access token instead.",
+  unavailable: "The account sign-in service isn't answering. Try the emergency sign-in code instead.",
 } as const;
 
 export function AccountSignIn({ onDone }: { onDone: () => void }) {
@@ -14,6 +14,7 @@ export function AccountSignIn({ onDone }: { onDone: () => void }) {
   const [password, setPassword] = useState("");
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
+  const [copyStatus, setCopyStatus] = useState("");
   const emailId = useId();
   const passwordId = useId();
 
@@ -31,6 +32,16 @@ export function AccountSignIn({ onDone }: { onDone: () => void }) {
     }
   };
 
+  const copyRequest = async () => {
+    const request = `Hi, I can't sign in to ${window.location.origin}. Can you reset my password? My email is${email ? ` ${email}` : "\n"}`;
+    try {
+      await navigator.clipboard.writeText(request);
+      setCopyStatus("Request copied.");
+    } catch {
+      setCopyStatus("Could not copy the request. Please copy it another way.");
+    }
+  };
+
   return (
     <form onSubmit={submit}>
       <Flex direction="column" gap="3">
@@ -44,6 +55,11 @@ export function AccountSignIn({ onDone }: { onDone: () => void }) {
           <TextField.Root id={passwordId} type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} />
         </label>
         <Button type="submit" disabled={busy || !email.trim() || !password}>{busy ? "Signing in…" : "Sign in"}</Button>
+      </Flex>
+      <Flex direction="column" gap="2" mt="3">
+        <Text size="2" color="gray">Forgot your password? Ask an owner of this server to reset it for you.</Text>
+        <Button type="button" variant="soft" color="gray" size="2" onClick={() => void copyRequest()}>Copy a request</Button>
+        <Text size="2" color="gray" role="status" aria-live="polite">{copyStatus}</Text>
       </Flex>
     </form>
   );

@@ -33,7 +33,7 @@ const PROVIDER_FIELDS: Record<string, FieldSpec[]> = {
   ],
 };
 
-// Where a tier copies to. The two tiers are set up separately, so one can use Cloudflare R2 and
+// Where copies are kept. The two types are set up separately, so one can use Cloudflare R2 and
 // the other AWS, Google or Azure. Credentials go to OpenBao and are not shown again; to change
 // them, remove the secret in OpenBao and choose again.
 export function StorageCard({ tier, info, scheduledInfo, onDone }: { tier: Tier; info?: StorageInfo; scheduledInfo?: StorageInfo; onDone: () => void }) {
@@ -44,9 +44,9 @@ export function StorageCard({ tier, info, scheduledInfo, onDone }: { tier: Tier;
   return (
     <Card size="3">
       <Flex direction="column" gap="2">
-        <Flex gap="2" align="center"><Text size="3" weight="medium">Storage</Text><StatusBadge tone="gray">Not set up</StatusBadge></Flex>
+        <Flex gap="2" align="center"><Text size="3" weight="medium">Backup storage outside this server</Text><StatusBadge tone="gray">Not configured</StatusBadge></Flex>
         <Text size="2" color="gray">
-          {tier === "scheduled" ? "Where scheduled backups are copied to." : "Where sync copies to. It can be the same place as scheduled backups, or somewhere else."}
+          {tier === "scheduled" ? "Where scheduled copies are kept, outside this server." : "Where automatic copies are kept. This can be the same place as scheduled copies or somewhere else."}
         </Text>
         {!setup.open
           ? <Button onClick={() => setup.setOpen(true)} style={{ alignSelf: "start" }}>Choose storage</Button>
@@ -60,20 +60,21 @@ function ConfiguredStorage({ tier, info, removing, removal, removeError, remove 
   return (
     <Card size="3">
       <Flex direction="column" gap="1">
-        <Flex gap="2" align="center"><Text size="3" weight="medium">Storage</Text><StatusBadge tone="green">Set up</StatusBadge></Flex>
+        <Flex gap="2" align="center"><Text size="3" weight="medium">Backup storage outside this server</Text><StatusBadge tone="green">Storage connected</StatusBadge></Flex>
         <Text size="2">{PROVIDER_LABEL[info.provider ?? ""] ?? info.provider}: <Code>{info.bucket}</Code></Text>
-        <Text size="1" color="gray">The credentials are in OpenBao and are not shown. To change the storage, remove it here and choose again.</Text>
+        <Text size="2" color="gray">This confirms a storage location is configured. It does not confirm that a recent copy exists or that restoring works.</Text>
+        <Text size="1" color="gray">Access details are stored securely and are not shown. To change the storage, remove it here and choose again.</Text>
         <Flex gap="2" align="center" mt="1">
           <AlertDialog.Root>
             <AlertDialog.Trigger><Button size="1" variant="soft" color="red" loading={removing}>Remove this storage</Button></AlertDialog.Trigger>
             <AlertDialog.Content maxWidth="460px">
-              <AlertDialog.Title>Remove {tier === "scheduled" ? "scheduled backup" : "sync"} storage?</AlertDialog.Title>
+              <AlertDialog.Title>Remove {tier === "scheduled" ? "scheduled backup" : "automatic copy"} storage?</AlertDialog.Title>
               <AlertDialog.Description size="2">
                 {tier === "scheduled"
-                  ? "This opens a pull request that turns scheduled backups off. After you merge it, remove the storage again to forget the credentials. "
-                  : "The credentials, including the encryption password, are taken out of OpenBao. "}
-                Nothing is deleted at the provider and the copies in the bucket stay. The credentials are only set aside, so an operator can restore them
-                {tier === "sync" ? ", which is the only way to read the copies already made" : ""}. It is refused while any volume still uses this storage.
+                  ? "This proposes turning scheduled backups off. Approve the proposed change before it takes effect (pull request), then remove the storage again to forget the credentials. "
+                  : "Access details, including the encryption password, are set aside. "}
+                Nothing is deleted from the storage provider and copies in the bucket stay. The credentials are only set aside, so an operator can restore them
+                {tier === "sync" ? ", which is the only way to read the copies already made" : ""}. Removal is blocked while stored data still uses this storage.
               </AlertDialog.Description>
               <Flex gap="3" mt="4" justify="end">
                 <AlertDialog.Cancel><Button variant="soft" color="gray">Keep it</Button></AlertDialog.Cancel>
@@ -83,7 +84,7 @@ function ConfiguredStorage({ tier, info, removing, removal, removeError, remove 
           </AlertDialog.Root>
         </Flex>
         {removeError && <Problem message={removeError} />}
-        {removal?.step === "merge" && <Text size="2">Review and merge <a href={removal.proposalUrl} target="_blank" rel="noreferrer">the pull request</a> to turn scheduled backups off, then remove the storage again to forget the credentials.</Text>}
+        {removal?.step === "merge" && <Text size="2">Review and approve <a href={removal.proposalUrl} target="_blank" rel="noreferrer">the proposed change</a> before it takes effect (pull request), then remove the storage again to forget the credentials.</Text>}
         {removal?.step === "removed" && <Text size="2">The credentials were set aside. Choose storage again below once the page refreshes.</Text>}
       </Flex>
     </Card>
@@ -94,8 +95,8 @@ function StorageReady({ tier, done }: { tier: Tier; done: StorageResult }) {
   return (
     <Callout.Root color="green"><Callout.Text>
       {tier === "scheduled"
-        ? <>Storage <Code>{done.bucket}</Code> is ready and its credentials are in OpenBao. Review and merge <a href={done.proposalUrl} target="_blank" rel="noreferrer">the pull request</a> to turn scheduled backups on.</>
-        : <>Sync storage <Code>{done.bucket}</Code> is ready. Choose Sync for a volume on the Volumes tab.</>}
+        ? <>Storage <Code>{done.bucket}</Code> is ready and its credentials are stored securely. Review and approve <a href={done.proposalUrl} target="_blank" rel="noreferrer">the proposed change</a> before scheduled backups start (pull request).</>
+        : <>Storage <Code>{done.bucket}</Code> is ready for automatic copies. Choose Sync, which keeps copying changes automatically, for an item on the Stored data tab.</>}
     </Callout.Text></Callout.Root>
   );
 }
@@ -120,11 +121,11 @@ function StorageForm({ tier, canReuse, form, setForm, set, accounts, busy, error
           </Select.Root>
         </div>
         {(PROVIDER_FIELDS[provider] ?? []).map((spec) => <StorageField key={spec.key} spec={spec} form={form} set={set} />)}
-        {provider === "same" && <Text size="2" color="gray">Sync will copy to the same storage as scheduled backups, in its own folder, with its own encryption password.</Text>}
+        {provider === "same" && <Text size="2" color="gray">Automatic copies will use the same storage as scheduled backups, in a separate folder with a separate encryption password.</Text>}
         {accounts && <AccountSelect accounts={accounts} value={form.accountId ?? ""} onChange={(accountId) => set({ accountId })} />}
         {error && <Problem message={error} />}
         <Flex gap="2">
-          <Button type="submit" loading={busy} disabled={accounts !== null && !form.accountId}>{tier === "scheduled" ? "Save and open the pull request" : "Save"}</Button>
+          <Button type="submit" loading={busy} disabled={accounts !== null && !form.accountId}>{tier === "scheduled" ? "Save and propose backup setup" : "Save"}</Button>
           <Button type="button" variant="soft" color="gray" onClick={cancel}>Cancel</Button>
         </Flex>
       </Flex>

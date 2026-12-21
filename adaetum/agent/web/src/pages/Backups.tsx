@@ -7,21 +7,18 @@ import { formatBytes } from "../lib/format";
 import { Problem } from "./backups/Problem";
 import { StorageCard } from "./backups/StorageCard";
 
-// The Backups page. A volume is protected in one of two different ways, and each way has its own
-// tab holding its own settings (where it copies to, and when). The Volumes tab only chooses which
-// way each volume uses. Longhorn does the scheduled backups; the VolSync pod does sync. Replicas
-// keep a volume alive when a disk or machine dies; they are not a backup, and deleting a volume
-// deletes every replica with it.
+// The Backups page. Stored data is copied in one of two ways, each with its own settings.
+// Extra live copies on other disks can help when a disk fails, but are not backups.
 const HEADLINE: Record<BackupsState["summary"], { tone: "green" | "amber" | "red" | "gray"; label: string; text: string }> = {
-  off: { tone: "gray", label: "Off", text: "No off-site backup target is set, so nothing here is backed up by a schedule. Replicas protect against a lost disk or machine, not against a deleted volume or a lost cluster." },
-  failing: { tone: "red", label: "Target unreachable", text: "A backup target is set but Longhorn cannot reach it, so no new backup can complete." },
-  attention: { tone: "amber", label: "Behind", text: "At least one volume has a backup job but no recent backup." },
-  unprotected: { tone: "amber", label: "Gaps", text: "Backups run, but some volumes are not on any schedule or sync." },
-  ok: { tone: "green", label: "Protected", text: "Every volume has a backup job and a recent backup." },
+  off: { tone: "gray", label: "No backup storage", text: "Backup storage outside this server is not set, so stored data is not being copied on a schedule. Extra live copies on other disks can help if a disk or machine fails, but not if data is deleted or the whole server is lost." },
+  failing: { tone: "red", label: "Storage unreachable", text: "Backup storage is set, but cannot be reached. No new backup can finish." },
+  attention: { tone: "amber", label: "Copy overdue", text: "At least one item has a backup schedule, but its latest copy is not recent." },
+  unprotected: { tone: "amber", label: "Some data not copied", text: "Backups run, but some stored data is not set to be copied on a schedule or automatically." },
+  ok: { tone: "green", label: "Recent copies exist", text: "A recent copy exists for every item with a backup job. Restoring from these copies has not been tested." },
 };
 
 const VOLUME_TONE = { protected: "green", stale: "amber", unprotected: "gray" } as const;
-const VOLUME_LABEL = { protected: "Protected", stale: "Behind", unprotected: "Not backed up" } as const;
+const VOLUME_LABEL = { protected: "Recent copy exists", stale: "Copy overdue", unprotected: "Not copied" } as const;
 
 function age(iso?: string): string {
   if (!iso) return "never";
@@ -38,8 +35,8 @@ function Scroll({ children }: { children: React.ReactNode }) {
 
 export function Backups() {
   const { state, error, refresh } = useBackups();
-  const header = <PageHeader title="Backups" description="How each volume is protected, and the settings for each way." />;
-  if (state === null) return <>{header}<Text size="2" color="gray">This agent cannot read the cluster's storage, so there is nothing to show here.</Text></>;
+  const header = <PageHeader title="Backups" description="How stored data is copied, and the settings for each way." />;
+  if (state === null) return <>{header}<Text size="2" color="gray">This agent cannot read storage on this server, so there is nothing to show here.</Text></>;
   if (state === undefined) return <>{header}{error ? <Problem message={error} /> : <Text size="2" color="gray">Loading…</Text>}</>;
   const headline = HEADLINE[state.summary];
   return (
@@ -50,12 +47,12 @@ export function Backups() {
           <Flex direction="column" gap="2">
             <Flex gap="2" align="center"><Text size="3" weight="medium">Status</Text><StatusBadge tone={headline.tone}>{headline.label}</StatusBadge></Flex>
             <Text size="2" color="gray">{headline.text}</Text>
-            {state.target.configured && <Text size="2">Scheduled target: <Code>{state.target.url}</Code>{state.target.message && !state.target.available ? ` (${state.target.message})` : ""}</Text>}
+            {state.target.configured && <Text size="2">Backup storage outside this server: <Code>{state.target.url}</Code>{state.target.message && !state.target.available ? ` (${state.target.message})` : ""}</Text>}
           </Flex>
         </Card>
         <Tabs.Root defaultValue="volumes">
           <Tabs.List mb="3">
-            <Tabs.Trigger value="volumes">Volumes</Tabs.Trigger>
+            <Tabs.Trigger value="volumes">Stored data</Tabs.Trigger>
             <Tabs.Trigger value="scheduled">Scheduled backups</Tabs.Trigger>
             <Tabs.Trigger value="sync">Sync</Tabs.Trigger>
           </Tabs.List>
@@ -68,7 +65,7 @@ export function Backups() {
   );
 }
 
-// The two ways to protect a volume are different kinds of thing, so say so where the choice is made.
+// The two ways to copy stored data are different kinds of thing, so say so where the choice is made.
 function ModeExplainer() {
   const side = (title: string, text: string) => (
     <Flex direction="column" gap="1" style={{ flex: "1 1 280px", borderLeft: "3px solid var(--accent-8)", paddingLeft: 12 }}>
@@ -78,13 +75,13 @@ function ModeExplainer() {
   );
   return (
     <Flex gap="5" wrap="wrap" mb="3">
-      {side("Scheduled: a job on a timer", "On a schedule you set (such as daily), a job takes a snapshot and backs it up. Only the newest few are kept, and each new one pushes the oldest out. Nothing extra runs in the cluster. You can lose up to one interval of changes.")}
-      {side("Sync: a stream, with its own pod", "A separate pod (VolSync) keeps copying the volume every 15 minutes, encrypted first. Choosing it deploys that pod by pull request. You can lose about 15 minutes of changes.")}
+      {side("Scheduled: copies on a schedule", "At times you choose (such as daily), a copy is made. Only the newest few are kept; each new copy replaces the oldest. You can lose changes made since the last copy.")}
+      {side("Sync: keeps copying changes automatically", "A background part of the app keeps copying changes every 15 minutes, with encryption. Choosing it needs approval before the change takes effect. You can lose about 15 minutes of changes.")}
     </Flex>
   );
 }
 
-// Used is what a backup actually copies; the maximum is what the volume may grow to.
+// Used is what a backup actually copies; the maximum is how large the stored data may grow.
 function Sizes({ volume }: { volume: BackupVolume }) {
   return <span style={{ whiteSpace: "nowrap" }}>{formatBytes(volume.usedBytes)} <Text size="1" color="gray">of {formatBytes(volume.sizeBytes)}</Text></span>;
 }
@@ -98,8 +95,8 @@ function ModeOptions({ schedules }: { schedules: Schedule[] }) {
   return (
     <Select.Content>
       <Select.Item value="off">Not backed up</Select.Item>
-      {schedules.map((schedule) => <Select.Item key={schedule.name} value={`schedule:${schedule.name}`}>Scheduled: {schedule.name} ({schedule.cron})</Select.Item>)}
-      <Select.Item value="sync">Sync: stream via pod</Select.Item>
+      {schedules.map((schedule) => <Select.Item key={schedule.name} value={`schedule:${schedule.name}`}>Schedule: {schedule.name}</Select.Item>)}
+      <Select.Item value="sync">Sync: keeps copying changes automatically</Select.Item>
     </Select.Content>
   );
 }
@@ -110,9 +107,9 @@ function VolumesTab({ state, refresh }: { state: BackupsState; refresh: () => vo
       <Flex direction="column" gap="2">
         <ModeExplainer />
         <NewVolumeRule schedules={state.schedules} />
-        {state.volumes.length === 0 ? <Text size="2" color="gray">There are no volumes.</Text> : (
+        {state.volumes.length === 0 ? <Text size="2" color="gray">There is no stored data to show.</Text> : (
           <Scroll><table className="sizing-table">
-            <thead><tr><th>Volume</th><th>Used / max</th><th>Mode</th><th>Status</th><th>Last copy</th></tr></thead>
+            <thead><tr><th>Stored data</th><th>Used / max</th><th>Copy method</th><th>Status</th><th>Last copy</th></tr></thead>
             <tbody>{state.volumes.map((volume) => <VolumeRow key={volume.name} volume={volume} schedules={state.schedules} onChanged={refresh} />)}</tbody>
           </table></Scroll>
         )}
@@ -145,8 +142,8 @@ function VolumeRow({ volume, schedules, onChanged }: { volume: BackupVolume; sch
           <Select.Trigger aria-label={`Backup mode for ${volume.claim ?? volume.name}`} />
           <ModeOptions schedules={schedules} />
         </Select.Root>
-        {proposal && <Text as="div" size="1"><a href={proposal} target="_blank" rel="noreferrer">Review the pull request</a> to finish this change.</Text>}
-        {volume.mode === "both" && <Text as="div" size="1" color="gray">Changing mode: waiting for the pull request to be merged.</Text>}
+        {proposal && <Text as="div" size="1"><a href={proposal} target="_blank" rel="noreferrer">Review the proposed change</a> and approve it before it takes effect (pull request).</Text>}
+        {volume.mode === "both" && <Text as="div" size="1" color="gray">Changing method: waiting for the proposed change to be approved.</Text>}
         {error && <Text as="div" size="1" color="red">{error}</Text>}
       </td>
       <td><StatusBadge tone={VOLUME_TONE[volume.state]}>{VOLUME_LABEL[volume.state]}</StatusBadge></td>
@@ -173,18 +170,18 @@ function NewVolumeRule({ schedules }: { schedules: Schedule[] }) {
   return (
     <Flex direction="column" gap="1" mb="2">
       <Flex gap="2" align="center" wrap="wrap">
-        <Text size="2">New volumes added from now on:</Text>
+        <Text size="2">New stored data added from now on:</Text>
         <Select.Root size="1" value={mode} onValueChange={choose}>
           <Select.Trigger aria-label="Backup mode for new volumes" />
           <Select.Content>
             <Select.Item value="off">Not backed up</Select.Item>
-            {schedules.map((schedule) => <Select.Item key={schedule.name} value={`schedule:${schedule.name}`}>Scheduled: {schedule.name} ({schedule.cron})</Select.Item>)}
+            {schedules.map((schedule) => <Select.Item key={schedule.name} value={`schedule:${schedule.name}`}>Schedule: {schedule.name}</Select.Item>)}
             {/* A rule naming a schedule that no longer exists does nothing; say so rather than show a blank. */}
             {mode.startsWith("schedule:") && !schedules.some((schedule) => `schedule:${schedule.name}` === mode) && <Select.Item value={mode}>{mode.slice(9)} (no longer exists)</Select.Item>}
           </Select.Content>
         </Select.Root>
       </Flex>
-      <Text size="1" color="gray">Applies within a minute of a volume appearing. Volumes that already exist, and any you have chosen a mode for, are left as they are. Sync is chosen per volume.</Text>
+      <Text size="1" color="gray">Applies within a minute of stored data appearing. Existing items, and any with a method you chose, are left as they are. Automatic copying is chosen per item.</Text>
       {error && <Text size="1" color="red">{error}</Text>}
     </Flex>
   );
@@ -197,9 +194,9 @@ function ScheduledTab({ state, refresh }: { state: BackupsState; refresh: () => 
   const chosen = state.volumes.filter((volume) => volume.schedule);
   return (
     <Flex direction="column" gap="3">
-      <Text size="2" color="gray">A job on a timer: on each schedule below it takes a snapshot, backs it up to the storage here, keeps the newest few and lets older ones rotate out. No extra pod runs. Put volumes on a schedule on the Volumes tab.</Text>
+      <Text size="2" color="gray">At each schedule below, a copy is made in the storage here. The newest few are kept and older copies are replaced. No background part of the app is needed. Choose which stored data to copy on the Stored data tab.</Text>
       <Flex gap="3" wrap="wrap">
-        <Facts items={[["Volumes on a schedule", String(chosen.length)], ["In use now", formatBytes(chosen.reduce((sum, volume) => sum + volume.usedBytes, 0))], ["Schedules", String(state.schedules.length)]]} />
+        <Facts items={[["Items on a schedule", String(chosen.length)], ["Stored data in use", formatBytes(chosen.reduce((sum, volume) => sum + volume.usedBytes, 0))], ["Schedules", String(state.schedules.length)]]} />
       </Flex>
       <StorageCard tier="scheduled" info={info} scheduledInfo={info} onDone={refresh} />
       <SchedulesCard schedules={state.schedules} ready={state.target.configured} onDone={refresh} />
@@ -251,18 +248,18 @@ function SchedulesCard({ schedules, ready, onDone }: { schedules: Schedule[]; re
   return (
     <Card size="3">
       <Flex direction="column" gap="2">
-        <Text size="3" weight="medium">Schedules</Text>
-        <Text size="2" color="gray">Each schedule is a name, a time in cron form (minute hour day month weekday, such as <Code>0 3 * * *</Code> for 03:00 every day) and how many backups to keep. Each one becomes a choice for a volume on the Volumes tab.</Text>
-        {!ready && <Text size="2" color="gray">Choose storage above and merge its pull request first; the first schedule comes with it.</Text>}
+      <Text size="3" weight="medium">Schedules</Text>
+        <Text size="2" color="gray">Each schedule has a name, a time, and how many copies to keep. Each one becomes a choice for stored data on the Stored data tab.</Text>
+        {!ready && <Text size="2" color="gray">Choose backup storage outside this server and approve the proposed change first; the first schedule comes with it (pull request).</Text>}
         {ready && (
           <>
             <Scroll><table className="sizing-table">
-              <thead><tr><th>Name</th><th>When (cron)</th><th>Keep</th><th>Volumes</th><th /></tr></thead>
+              <thead><tr><th>Name</th><th>When</th><th>Keep</th><th>Items</th><th /></tr></thead>
               <tbody>
                 {rows.map((row, index) => (
                   <tr key={index}>
                     <td><TextField.Root size="1" value={row.name} onChange={(event) => edit(index, { name: event.target.value })} aria-label="Schedule name" style={{ width: 110 }} /></td>
-                    <td><TextField.Root size="1" value={row.cron} onChange={(event) => edit(index, { cron: event.target.value })} aria-label="Cron time" style={{ width: 150 }} /></td>
+                    <td><TextField.Root size="1" value={row.cron} onChange={(event) => edit(index, { cron: event.target.value })} aria-label="Schedule time" style={{ width: 150 }} /><Text as="div" size="1" color="gray">Cron expression, for example 0 3 * * * means 03:00 every day.</Text></td>
                     <td><TextField.Root size="1" type="number" min={1} max={90} value={String(row.retain)} onChange={(event) => edit(index, { retain: Number(event.target.value) })} aria-label="Backups to keep" style={{ width: 70 }} /></td>
                     <td>{row.volumes ?? 0}</td>
                     <td><Button size="1" variant="soft" color="gray" disabled={rows.length === 1 || (row.volumes ?? 0) > 0} onClick={() => setRows(rows.filter((_, at) => at !== index))}>Remove</Button></td>
@@ -272,10 +269,10 @@ function SchedulesCard({ schedules, ready, onDone }: { schedules: Schedule[]; re
             </table></Scroll>
             <Flex gap="2" align="center">
               <Button size="1" variant="soft" onClick={() => setRows([...rows, { name: "", cron: "0 4 * * 0", retain: 4 }])} disabled={rows.length >= 8}>Add a schedule</Button>
-              <Button size="1" loading={busy} disabled={!changed} onClick={save}>Save as a pull request</Button>
+              <Button size="1" loading={busy} disabled={!changed} onClick={save}>Propose schedule change</Button>
             </Flex>
             {error && <Problem message={error} />}
-            {proposal && <Text size="2">Review and merge <a href={proposal} target="_blank" rel="noreferrer">the pull request</a> to apply it. The table shows what is merged.</Text>}
+            {proposal && <Text size="2">Review and approve <a href={proposal} target="_blank" rel="noreferrer">the proposed change</a> before it takes effect (pull request). The table shows what is approved.</Text>}
           </>
         )}
       </Flex>
@@ -287,28 +284,28 @@ function SchedulesCard({ schedules, ready, onDone }: { schedules: Schedule[]; re
 
 function SyncTab({ state, refresh }: { state: BackupsState; refresh: () => void }) {
   const synced = state.volumes.filter((volume) => volume.sync);
-  const pod = !state.syncInstalled ? { tone: "gray" as const, label: "Not deployed", text: "No volume is on sync, so the sync pod does not exist. Putting the first volume on sync deploys it by pull request." }
-    : state.sync.desired > 0 && state.sync.ready >= state.sync.desired ? { tone: "green" as const, label: "Running", text: "The sync pod is running and copying the volumes below." }
-    : { tone: "amber" as const, label: "Starting", text: "VolSync is installed but its pod is not ready yet." };
+  const pod = !state.syncInstalled ? { tone: "gray" as const, label: "Not running", text: "No stored data is set to copy automatically, so this background part of the app is not running. Choosing automatic copying needs approval before it takes effect." }
+    : state.sync.desired > 0 && state.sync.ready >= state.sync.desired ? { tone: "green" as const, label: "Copying changes", text: "The background part of the app is running and copying the stored data below. Restoring from a copy has not been tested." }
+    : { tone: "amber" as const, label: "Starting", text: "The automatic-copying service is installed but is not ready yet." };
   return (
     <Flex direction="column" gap="3">
-      <Text size="2" color="gray">A stream rather than a job: a separate pod (VolSync) keeps copying each volume on sync on a short interval (set below), encrypted before it leaves the cluster. It is deployed by pull request when the first volume uses sync and removed when none do.</Text>
+      <Text size="2" color="gray">Keeps copying changes automatically at the interval below, with encryption before data leaves this server. It starts after the first item is set to copy automatically and stops when none are.</Text>
       <Card size="3">
         <Flex direction="column" gap="3">
-          <Flex gap="2" align="center"><Text size="3" weight="medium">VolSync pod</Text><StatusBadge tone={pod.tone}>{pod.label}</StatusBadge></Flex>
+          <Flex gap="2" align="center"><Text size="3" weight="medium">Automatic copying</Text><StatusBadge tone={pod.tone}>{pod.label}</StatusBadge></Flex>
           <Text size="2" color="gray">{pod.text}</Text>
           <Flex gap="3" wrap="wrap">
-            <Facts items={[["Pod replicas ready", state.syncInstalled ? `${state.sync.ready} of ${state.sync.desired}` : "—"], ["Copies every", SYNC_INTERVALS.find((item) => item.minutes === (state.syncSettings ?? DEFAULT_SYNC_SETTINGS).intervalMinutes)?.label ?? "—"], ["Volumes on sync", String(synced.length)], ["In use now", formatBytes(synced.reduce((sum, volume) => sum + volume.usedBytes, 0))]]} />
+            <Facts items={[["Background parts ready", state.syncInstalled ? `${state.sync.ready} of ${state.sync.desired}` : "—"], ["Copies every", SYNC_INTERVALS.find((item) => item.minutes === (state.syncSettings ?? DEFAULT_SYNC_SETTINGS).intervalMinutes)?.label ?? "—"], ["Items copying automatically", String(synced.length)], ["Stored data in use", formatBytes(synced.reduce((sum, volume) => sum + volume.usedBytes, 0))]]} />
           </Flex>
         </Flex>
       </Card>
       <StorageCard tier="sync" info={state.storage?.sync} scheduledInfo={state.storage?.scheduled} onDone={refresh} />
       <Card size="3">
         <Flex direction="column" gap="2">
-          <Text size="3" weight="medium">Volumes on sync</Text>
-          {synced.length === 0 ? <Text size="2" color="gray">No volume uses sync. Choose it on the Volumes tab.</Text> : (
+          <Text size="3" weight="medium">Items copying automatically</Text>
+          {synced.length === 0 ? <Text size="2" color="gray">Nothing is set to copy automatically. Choose this method on the Stored data tab.</Text> : (
             <Scroll><table className="sizing-table">
-              <thead><tr><th>Volume</th><th>Used / max</th><th>Last sync</th></tr></thead>
+              <thead><tr><th>Stored data</th><th>Used / max</th><th>Last copy</th></tr></thead>
               <tbody>{synced.map((volume) => <tr key={volume.name}><td>{claimName(volume)}</td><td><Sizes volume={volume} /></td><td>{age(volume.lastSyncAt)}</td></tr>)}</tbody>
             </table></Scroll>
           )}
@@ -351,8 +348,8 @@ function SyncSettingsCard({ current, ready, onDone }: { current: SyncSettings; r
     <Card size="3">
       <Flex direction="column" gap="2">
         <Text size="3" weight="medium">Copy interval and copies kept</Text>
-        <Text size="2" color="gray">The same for every volume on sync. Shorter intervals lose less if something goes wrong but send more data. Copies kept is how many of each kind restic holds on to: the newest per hour, per day and per week.</Text>
-        {!ready ? <Text size="2" color="gray">Put a volume on sync first; these settings apply to the volumes that are.</Text> : (
+        <Text size="2" color="gray">These settings apply to every item copying automatically. Shorter intervals mean fewer changes could be missed, but send more data. Choose how many copies to keep per hour, day, and week.</Text>
+        {!ready ? <Text size="2" color="gray">Set an item to copy automatically first; these settings apply to those items.</Text> : (
           <>
             <Flex gap="3" wrap="wrap" align="end">
               <label>
@@ -368,10 +365,10 @@ function SyncSettingsCard({ current, ready, onDone }: { current: SyncSettings; r
                   <TextField.Root id={`${keepIds}-${key}`} size="1" type="number" min={0} max={60} value={String(draft[key])} onChange={(event) => setCount(key, event.target.value)} aria-label={`Copies to keep, ${key}`} style={{ width: 80 }} />
                 </label>
               ))}
-              <Button size="1" loading={busy} disabled={!changed || draft.hourly + draft.daily + draft.weekly === 0} onClick={save}>Save as a pull request</Button>
+              <Button size="1" loading={busy} disabled={!changed || draft.hourly + draft.daily + draft.weekly === 0} onClick={save}>Propose copy settings</Button>
             </Flex>
             {error && <Problem message={error} />}
-            {proposal && <Text size="2">Review and merge <a href={proposal} target="_blank" rel="noreferrer">the pull request</a> to apply it. The page shows what is merged.</Text>}
+            {proposal && <Text size="2">Review and approve <a href={proposal} target="_blank" rel="noreferrer">the proposed change</a> before it takes effect (pull request). The page shows what is approved.</Text>}
           </>
         )}
       </Flex>
