@@ -962,6 +962,14 @@ pin_ansible_runner_gitops_image() {
   local tmp_dir=""
   local askpass=""
   local push_rc=0
+  local pod=""
+  local selector=""
+  local pf_port=""
+  local pf_log=""
+  local pf_pid=""
+  local clone_log=""
+  local owner="${GITEA_SEED_TARGET_OWNER:-gitea-admin}"
+  local repo="${GITEA_SEED_TARGET_REPO:-cluster}"
   local old_tag=""
   local file=""
   local -a pin_files=(
@@ -977,14 +985,39 @@ pin_ansible_runner_gitops_image() {
     echo "[phase60] cannot update GitOps runner pin: effective image has invalid build tag" >&2
     return 1
   fi
-  repo_url="${PHASE60_GITEA_CLUSTER_REPO_URL:-$(argocd_gitea_repo_url "${GITEA_SEED_TARGET_OWNER:-gitea-admin}" "${GITEA_SEED_TARGET_REPO:-cluster}")}"
   token="$(read_secret_file "${BOOTSTRAP_SECRET_DIR}/argocd_repo_token")"
   if [[ -z "${token}" ]]; then
     echo "[phase60] cannot update GitOps runner pin: saved Gitea repo credential is missing; Argo will keep the old tag and the runner will not start" >&2
     return 1
   fi
 
+  # The host cannot resolve the in-cluster Gitea service name, so reach Gitea the
+  # way the repo seed does: through a short-lived port-forward to its pod.
+  for selector in \
+    'app.kubernetes.io/instance=gitea,app.kubernetes.io/name=gitea' \
+    'app=gitea'
+  do
+    pod="$("${kubectl_bin}" -n gitea get pod -l "${selector}" --field-selector=status.phase=Running \
+      -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{range .status.conditions[?(@.type=="Ready")]}{.status}{"\n"}{end}{end}' 2>/dev/null \
+      | awk '$2 == "True" {print $1; exit}' || true)"
+    [[ -n "${pod}" ]] && break
+  done
+  if [[ -z "${pod}" ]]; then
+    echo "[phase60] cannot update GitOps runner pin: no ready Gitea pod; Argo will keep the old tag and the runner will not start" >&2
+    return 1
+  fi
+
   tmp_dir="$(mktemp -d)"
+  pf_log="${tmp_dir}/portforward.log"
+  clone_log="${tmp_dir}/clone.log"
+  pf_port="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')"
+  "${kubectl_bin}" -n gitea port-forward "pod/${pod}" "${pf_port}:3000" >"${pf_log}" 2>&1 &
+  pf_pid=$!
+  repo_url="http://127.0.0.1:${pf_port}/${owner}/${repo}.git"
+  for _ in $(seq 1 15); do
+    curl -fsS --connect-timeout 1 --max-time 2 "http://127.0.0.1:${pf_port}/api/v1/version" >/dev/null 2>&1 && break
+    sleep 1
+  done
   askpass="${tmp_dir}/askpass.sh"
   cat >"${askpass}" <<'SH'
 #!/bin/sh
@@ -999,11 +1032,12 @@ SH
   # A RETURN trap outlives this function in bash. Under `set -u` a later function
   # return would hit an unbound tmp_dir and abort the phase, so the trap guards its
   # variable and removes itself after running once.
-  trap 'rm -rf "${tmp_dir:-}"; trap - RETURN' RETURN
+  trap 'kill "${pf_pid:-}" >/dev/null 2>&1 || true; rm -rf "${tmp_dir:-}"; trap - RETURN' RETURN
   if ! GIT_ASKPASS="${askpass}" GIT_ASKPASS_USERNAME="gitea-admin" \
     GIT_ASKPASS_PASSWORD="${token}" GIT_TERMINAL_PROMPT=0 \
-    retry_cmd 3 2 git clone --single-branch --branch main "${repo_url}" "${tmp_dir}/repo" >/dev/null 2>&1; then
+    retry_cmd 3 2 git clone --single-branch --branch main "${repo_url}" "${tmp_dir}/repo" >"${clone_log}" 2>&1; then
     echo "[phase60] failed to clone Gitea main for the runner image pin; Argo will keep the old tag and the runner will not start" >&2
+    tail -n 5 "${clone_log}" "${pf_log}" 2>/dev/null | sed 's/^/[phase60]   /' >&2
     return 1
   fi
 
