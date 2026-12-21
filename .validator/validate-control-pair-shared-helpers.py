@@ -1216,17 +1216,18 @@ rm -f "${STATUS_FILE}"
 
 
 def validate_secret_foundation_handoff() -> list[str]:
-    """Keep the narrowed source-of-truth ApplicationSet ahead of full handoff."""
+    """Keep the named first-boot ApplicationSet until the done boundary."""
     phase_60 = PHASE_60.read_text(encoding="utf-8")
     phase_50 = PHASE_50.read_text(encoding="utf-8")
     phase_40 = PHASE_40.read_text(encoding="utf-8")
+    shared_helpers = SHARED_HELPERS.read_text(encoding="utf-8")
+    firstboot_flow = (
+        REPOSITORY_ROOT
+        / "ks-src/fragments/shared/portable/12-tailscale-firstboot-flow.shfrag"
+    ).read_text(encoding="utf-8")
     failures: list[str] = []
     for required in (
         "applicationset-foundation.yaml",
-        "pods/secrets/csi-secrets-store.app.yaml",
-        "pods/secrets/openbao-csi-provider.app.yaml",
-        "pods/secrets/external-secrets.app.yaml",
-        "pods/secrets/openbao-sync.app.yaml",
         "bootstrap_wait_for_secret_delivery_foundation",
         "get applicationset apps",
         "preserving its generator while checking foundation readiness",
@@ -1236,11 +1237,61 @@ def validate_secret_foundation_handoff() -> list[str]:
     foundation_apply = phase_60.find(
         'apply_secret_delivery_foundation_bridge "${rendered_dir}/applicationset-foundation.yaml"'
     )
-    full_apply = phase_60.find('apply -f "${rendered_dir}/app-of-apps.yaml"')
-    if foundation_apply < 0 or full_apply < 0 or foundation_apply > full_apply:
+    held_apply = phase_60.find('apply -f "${rendered_dir}/app-of-apps-held.yaml"')
+    firstboot_apply = phase_60.find(
+        'apply -f "${rendered_dir}/applicationset-firstboot.yaml"'
+    )
+    if (
+        foundation_apply < 0
+        or held_apply < 0
+        or firstboot_apply < 0
+        or foundation_apply > held_apply
+        or held_apply > firstboot_apply
+    ):
         failures.append(
-            "Phase 60 must prove its narrowed ApplicationSet before applying app-of-apps"
+            "Phase 60 must establish the secret foundation, hold app-of-apps, and apply only the named first-boot set"
         )
+    if 'apply -f "${rendered_dir}/applicationset-firstboot.yaml"' not in phase_50:
+        failures.append("Phase 50 must apply only the named first-boot ApplicationSet")
+    if 'apply -f "${rendered_dir}/app-of-apps-held.yaml"' not in phase_50:
+        failures.append("Phase 50 must hold app-of-apps automation until first-boot completion")
+    marker = firstboot_flow.find('touch "${done_file}"')
+    release = firstboot_flow.find("if ! release_firstboot_applications", marker)
+    if marker < 0 or release < marker:
+        failures.append("first-boot completion must release the full ApplicationSet after its done marker")
+    for required in (
+        'apply -f "${bootstrap_dir}/app-of-apps.yaml"',
+        'apply -f "${bootstrap_dir}/applicationset.yaml"',
+        'rm -f -- "${done_file}"',
+    ):
+        if required not in firstboot_flow:
+            failures.append(f"first-boot full ApplicationSet release missing: {required}")
+    firstboot_block = re.search(
+        r"(?ms)    firstboot\)\n(.*?)^PATHS$", shared_helpers
+    )
+    if not firstboot_block:
+        failures.append("shared bootstrap helper is missing the first-boot Application allowlist")
+    else:
+        firstboot_paths = set(
+            re.findall(r"^\s*(pods/[^ \n]+\.app\.yaml)\s*$", firstboot_block.group(1), re.MULTILINE)
+        )
+        all_paths = {
+            path.relative_to(REPOSITORY_ROOT).as_posix()
+            for path in (REPOSITORY_ROOT / "pods").glob("*/*.app.yaml")
+        }
+        if len(firstboot_paths) != 22:
+            failures.append(
+                f"first-boot Application allowlist must contain 22 unique paths, found {len(firstboot_paths)}"
+            )
+        if firstboot_paths - all_paths:
+            failures.append(
+                "first-boot Application allowlist references missing definitions: "
+                + ", ".join(sorted(firstboot_paths - all_paths))
+            )
+        if all_paths - firstboot_paths and len(all_paths - firstboot_paths) != 23:
+            failures.append(
+                "first-boot and deferred Application sets must partition all 45 definitions"
+            )
     if 'wait_for_argo_application_crd "180s"' in phase_40:
         failures.append(
             "Phase 40 must not wait for the Argo CRD before the phase that installs Argo CD"

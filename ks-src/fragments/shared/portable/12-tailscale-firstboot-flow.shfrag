@@ -1109,8 +1109,38 @@ remove_installed_bootstrap_artifacts() {
   done
 }
 
-remove_installed_bootstrap_artifacts
 touch "${done_file}"
+
+# Phase 50/60 keep the canonical ApplicationSet narrowed to first-boot
+# workloads. Restore the full GitOps source only after the node has completed
+# the bootstrap boundary; if this apply fails, retract the marker so retries
+# remain in the constrained first-boot state.
+release_firstboot_applications() {
+  local kubectl_bin=""
+  local bootstrap_root="/opt/ansible-runner"
+  local bootstrap_dir="${bootstrap_root}/pods/argocd/bootstrap"
+
+  if command -v kubectl >/dev/null 2>&1; then
+    kubectl_bin="$(command -v kubectl)"
+  elif [[ -x /var/lib/rancher/rke2/bin/kubectl ]]; then
+    kubectl_bin="/var/lib/rancher/rke2/bin/kubectl"
+  else
+    echo "[BOOTSTRAP] kubectl is unavailable; cannot release deferred Applications" >&2
+    return 1
+  fi
+  if [[ ! -f "${bootstrap_dir}/app-of-apps.yaml" || ! -f "${bootstrap_dir}/applicationset.yaml" ]]; then
+    echo "[BOOTSTRAP] canonical Argo CD bootstrap manifests are missing under ${bootstrap_dir}" >&2
+    return 1
+  fi
+
+  "${kubectl_bin}" -n argocd apply -f "${bootstrap_dir}/app-of-apps.yaml" &&
+    "${kubectl_bin}" -n argocd apply -f "${bootstrap_dir}/applicationset.yaml"
+}
+if ! release_firstboot_applications; then
+  rm -f -- "${done_file}"
+  fail_firstboot "failed to release deferred GitOps Applications"
+fi
+remove_installed_bootstrap_artifacts
 bootstrap_service_disable "${firstboot_service_name}" || true
 stop_log_stream
 upload_log "${log_file}" first-boot.log

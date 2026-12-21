@@ -1331,9 +1331,9 @@ apply_secret_delivery_foundation_bridge() {
   BOOTSTRAP_SECRET_DELIVERY_FOUNDATION_TIMEOUT_SECONDS="${PHASE60_SECRET_DELIVERY_FOUNDATION_TIMEOUT_SECONDS}" \
     bootstrap_wait_for_secret_delivery_foundation \
       "${kubectl_bin}" "secret-delivery-foundation"
-  # The full ApplicationSet applied after this bridge adds Gitea's projected
-  # credential volume and intentionally recreates its single-writer pod. The
-  # realization gate installs the hook only after that rollout is healthy.
+  # The first-boot ApplicationSet applied after this bridge adds Gitea's
+  # projected credential volume and intentionally recreates its single-writer
+  # pod. The realization gate installs the hook only after that rollout is healthy.
   bootstrap_diag_record \
     "phase=phase60" \
     "step=handoff" \
@@ -1415,58 +1415,15 @@ EOF
   fi
 
   rendered_dir="$(mktemp -d)"
-  python3 - "${bootstrap_dir}" "${rendered_dir}" "${repo_url}" "${repo_branch}" <<'PY'
-import pathlib
-import re
-import sys
-
-src_dir = pathlib.Path(sys.argv[1])
-dst_dir = pathlib.Path(sys.argv[2])
-repo_url = sys.argv[3]
-repo_branch = sys.argv[4] or "HEAD"
-
-url_patterns = [
-    r"http://[^/\s]+\.gitea\.svc\.cluster\.local:3000/gitea-admin/cluster\.git",
-    r"http://[^/\s]+\.gitea\.svc\.[^/\s]+:3000/gitea-admin/cluster\.git",
-    r"http://gitea\.[^/\s]+/gitea-admin/cluster\.git",
-]
-
-for name in ("app-of-apps.yaml", "applicationset.yaml"):
-    text = (src_dir / name).read_text(encoding="utf-8")
-    for pattern in url_patterns:
-        text = re.sub(pattern, repo_url, text)
-    if name == "app-of-apps.yaml":
-        text = re.sub(r"(^\s{4}targetRevision:\s*).*$", r"\1" + repo_branch, text, flags=re.MULTILINE)
-    elif name == "applicationset.yaml":
-        text = re.sub(r"(^\s{8}revision:\s*).*$", r"\1" + repo_branch, text, count=1, flags=re.MULTILINE)
-    (dst_dir / name).write_text(text, encoding="utf-8")
-    if name == "applicationset.yaml":
-        foundation_paths = "\n".join(
-            f"          - path: {path}"
-            for path in (
-                "pods/secrets/csi-secrets-store.app.yaml",
-                "pods/secrets/openbao-csi-provider.app.yaml",
-                "pods/secrets/external-secrets.app.yaml",
-                "pods/secrets/openbao-sync.app.yaml",
-            )
-        )
-        foundation_text, replacements = re.subn(
-            r"^\s{10}- path: pods/\*/\*\.app\.yaml\s*$",
-            foundation_paths,
-            text,
-            count=1,
-            flags=re.MULTILINE,
-        )
-        if replacements != 1:
-            raise SystemExit("ApplicationSet app-definition generator path was not found")
-        (dst_dir / "applicationset-foundation.yaml").write_text(
-            foundation_text, encoding="utf-8"
-        )
-PY
+  bootstrap_control_pair_render_gitops_manifests \
+    "${repo_root}" "${rendered_dir}" "${repo_url}" "${repo_branch}"
 
   apply_secret_delivery_foundation_bridge "${rendered_dir}/applicationset-foundation.yaml"
-  "${kubectl_bin}" -n argocd apply -f "${rendered_dir}/app-of-apps.yaml"
-  "${kubectl_bin}" -n argocd apply -f "${rendered_dir}/applicationset.yaml"
+  # The complete allowlist includes the secret foundation above plus the named
+  # Phase 50-70 workloads. Everything else remains ungenerated until firstboot
+  # writes its success marker and restores the full root Application.
+  "${kubectl_bin}" -n argocd apply -f "${rendered_dir}/app-of-apps-held.yaml"
+  "${kubectl_bin}" -n argocd apply -f "${rendered_dir}/applicationset-firstboot.yaml"
   rm -rf "${rendered_dir}"
 }
 

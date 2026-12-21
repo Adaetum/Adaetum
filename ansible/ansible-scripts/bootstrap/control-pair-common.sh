@@ -62,6 +62,165 @@ timeout_to_seconds() {
   fi
 }
 
+bootstrap_control_pair_application_paths() {
+  local stage="${1:?application stage}"
+  case "${stage}" in
+    foundation)
+      cat <<'PATHS'
+pods/secrets/csi-secrets-store.app.yaml
+pods/secrets/openbao-csi-provider.app.yaml
+pods/secrets/external-secrets.app.yaml
+pods/secrets/openbao-sync.app.yaml
+PATHS
+      ;;
+    firstboot)
+      cat <<'PATHS'
+pods/gitea/gitea.app.yaml
+pods/gitea/gitea-secret-sync.app.yaml
+pods/ansible/ansible.app.yaml
+pods/cloudflared/cloudflared.app.yaml
+pods/authentik/authentik.app.yaml
+pods/authentik/authentik-secret-sync.app.yaml
+pods/observability/prometheus.app.yaml
+pods/observability/alertmanager.app.yaml
+pods/observability/grafana.app.yaml
+pods/observability/grafana-csi.app.yaml
+pods/observability/monitoring-integrations.app.yaml
+pods/observability/ntfy.app.yaml
+pods/observability/apprise.app.yaml
+pods/secrets/csi-secrets-store.app.yaml
+pods/secrets/openbao-csi-provider.app.yaml
+pods/secrets/openbao-sync.app.yaml
+pods/secrets/external-secrets.app.yaml
+pods/secrets/reloader.app.yaml
+pods/ingress/ingress-routing.app.yaml
+pods/ingress/ingress-vip.app.yaml
+pods/ingress/kube-vip.app.yaml
+pods/operations/kured.app.yaml
+PATHS
+      ;;
+    *)
+      echo "unknown bootstrap ApplicationSet stage: ${stage}" >&2
+      return 2
+      ;;
+  esac
+}
+
+# Render the same GitOps source in three safe stages: secret-delivery
+# foundation, the named first-boot Applications, and the canonical full set.
+# The first-boot root Application is deliberately not automated; its source in
+# Gitea remains canonical and is re-enabled only after first-boot completion.
+bootstrap_control_pair_render_gitops_manifests() {
+  local repo_root="${1:?repository root}"
+  local rendered_dir="${2:?render output directory}"
+  local repo_url="${3:?GitOps repository URL}"
+  local repo_branch="${4:-main}"
+  local app_path=""
+  local -a foundation_paths=()
+  local -a firstboot_paths=()
+
+  while IFS= read -r app_path; do
+    [[ -n "${app_path}" ]] && foundation_paths+=("${app_path}")
+  done < <(bootstrap_control_pair_application_paths foundation)
+  while IFS= read -r app_path; do
+    [[ -n "${app_path}" ]] && firstboot_paths+=("${app_path}")
+  done < <(bootstrap_control_pair_application_paths firstboot)
+
+  python3 - "${repo_root}" "${rendered_dir}" "${repo_url}" "${repo_branch}" \
+    "${foundation_paths[@]}" -- "${firstboot_paths[@]}" <<'PY'
+import pathlib
+import re
+import sys
+
+repo_root, rendered_dir, repo_url, repo_branch, *path_args = sys.argv[1:]
+separator = path_args.index("--")
+foundation_paths = path_args[:separator]
+firstboot_paths = path_args[separator + 1 :]
+source_dir = pathlib.Path(repo_root) / "pods/argocd/bootstrap"
+output_dir = pathlib.Path(rendered_dir)
+repo_branch = repo_branch or "main"
+
+if not foundation_paths or not firstboot_paths:
+    raise SystemExit("bootstrap ApplicationSet path lists must not be empty")
+for paths in (foundation_paths, firstboot_paths):
+    if len(paths) != len(set(paths)):
+        raise SystemExit("bootstrap ApplicationSet path list contains duplicates")
+    for app_path in paths:
+        if not app_path.startswith("pods/") or not app_path.endswith(".app.yaml"):
+            raise SystemExit(f"invalid bootstrap Application definition path: {app_path}")
+        if not (pathlib.Path(repo_root) / app_path).is_file():
+            raise SystemExit(f"bootstrap Application definition is missing: {app_path}")
+
+url_patterns = [
+    r"http://[^/\s]+\.gitea\.svc\.cluster\.local:3000/gitea-admin/cluster\.git",
+    r"http://[^/\s]+\.gitea\.svc\.[^/\s]+:3000/gitea-admin/cluster\.git",
+    r"http://gitea\.[^/\s]+/gitea-admin/cluster\.git",
+]
+
+def render_source(name: str) -> str:
+    text = (source_dir / name).read_text(encoding="utf-8")
+    for pattern in url_patterns:
+        text = re.sub(pattern, lambda _match: repo_url, text)
+    if name == "app-of-apps.yaml":
+        text, count = re.subn(
+            r"(?m)^    targetRevision:\s*.*$",
+            f"    targetRevision: {repo_branch}",
+            text,
+            count=1,
+        )
+    else:
+        text, count = re.subn(
+            r"(?m)^        revision:\s*.*$",
+            f"        revision: {repo_branch}",
+            text,
+            count=1,
+        )
+    if count != 1:
+        raise SystemExit(f"expected one repository branch in {name}, found {count}")
+    return text
+
+app_of_apps = render_source("app-of-apps.yaml")
+held_app, count = re.subn(
+    r"(?m)^    automated:\n(?:^      [^\n]*\n)+",
+    "",
+    app_of_apps,
+    count=1,
+)
+if count != 1:
+    raise SystemExit("could not disable app-of-apps automation for first-boot hold")
+output_dir.joinpath("app-of-apps-full.yaml").write_text(app_of_apps, encoding="utf-8")
+output_dir.joinpath("app-of-apps-held.yaml").write_text(held_app, encoding="utf-8")
+
+app_set = render_source("applicationset.yaml")
+path_pattern = re.compile(r"(?m)^ {10}- path: pods/\*/\*\.app\.yaml[ \t]*$")
+
+def render_path_set(paths: list[str], stage: str) -> str:
+    paths_yaml = "\n".join(f"          - path: {path}" for path in paths)
+    text, count = path_pattern.subn(paths_yaml, app_set, count=1)
+    if count != 1:
+        raise SystemExit("ApplicationSet app-definition generator path was not found")
+    text, count = re.subn(
+        r"(?m)^  namespace: argocd$",
+        "  namespace: argocd\n"
+        "  annotations:\n"
+        f'    bootstrap.adaetum.io/firstboot-stage: "{stage}"',
+        text,
+        count=1,
+    )
+    if count != 1:
+        raise SystemExit("ApplicationSet metadata namespace was not found")
+    return text
+
+output_dir.joinpath("applicationset-full.yaml").write_text(app_set, encoding="utf-8")
+output_dir.joinpath("applicationset-foundation.yaml").write_text(
+    render_path_set(foundation_paths, "foundation"), encoding="utf-8"
+)
+output_dir.joinpath("applicationset-firstboot.yaml").write_text(
+    render_path_set(firstboot_paths, "firstboot"), encoding="utf-8"
+)
+PY
+}
+
 read_secret_file() {
   local path="$1"
   if [[ -f "${path}" ]]; then

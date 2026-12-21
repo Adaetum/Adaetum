@@ -269,7 +269,10 @@ ROTATION_CONTRACTS = {
         "/usr/local/sbin/ansible-bundle-bootstrap.sh",
         "/usr/local/sbin/tailscale-firstboot.sh",
         "/root/*-ks.cfg",
-        "remove_installed_bootstrap_artifacts\ntouch \"${done_file}\"",
+        'touch "${done_file}"',
+        "if ! release_firstboot_applications",
+        "rm -f -- \"${done_file}\"",
+        "remove_installed_bootstrap_artifacts",
     ),
     "ansible/ansible-scripts/bootstrap/Phase-40/run-phase40.sh": (
         "seed_openbao_app_fields()",

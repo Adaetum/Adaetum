@@ -1075,35 +1075,13 @@ EOF
   fi
 
   rendered_dir="$(mktemp -d)"
-  python3 - "${bootstrap_dir}" "${rendered_dir}" "${repo_url}" "${repo_branch}" <<'PY'
-import pathlib
-import re
-import sys
+  bootstrap_control_pair_render_gitops_manifests \
+    "${repo_root}" "${rendered_dir}" "${repo_url}" "${repo_branch}"
 
-src_dir = pathlib.Path(sys.argv[1])
-dst_dir = pathlib.Path(sys.argv[2])
-repo_url = sys.argv[3]
-repo_branch = sys.argv[4] or "HEAD"
-
-url_patterns = [
-    r"http://[^/\s]+\.gitea\.svc\.cluster\.local:3000/gitea-admin/cluster\.git",
-    r"http://[^/\s]+\.gitea\.svc\.[^/\s]+:3000/gitea-admin/cluster\.git",
-    r"http://gitea\.[^/\s]+/gitea-admin/cluster\.git",
-]
-
-for name in ("app-of-apps.yaml", "applicationset.yaml"):
-    text = (src_dir / name).read_text(encoding="utf-8")
-    for pattern in url_patterns:
-        text = re.sub(pattern, repo_url, text)
-    if name == "app-of-apps.yaml":
-        text = re.sub(r"(^\s{4}targetRevision:\s*).*$", r"\1" + repo_branch, text, flags=re.MULTILINE)
-    elif name == "applicationset.yaml":
-        text = re.sub(r"(^\s{8}revision:\s*).*$", r"\1" + repo_branch, text, count=1, flags=re.MULTILINE)
-    (dst_dir / name).write_text(text, encoding="utf-8")
-PY
-
-  "${kubectl_bin}" -n argocd apply -f "${rendered_dir}/app-of-apps.yaml"
-  "${kubectl_bin}" -n argocd apply -f "${rendered_dir}/applicationset.yaml"
+  # Keep the root Application from restoring the full generator until the
+  # outer first-boot flow has written its done marker.
+  "${kubectl_bin}" -n argocd apply -f "${rendered_dir}/app-of-apps-held.yaml"
+  "${kubectl_bin}" -n argocd apply -f "${rendered_dir}/applicationset-firstboot.yaml"
   rm -rf "${rendered_dir}"
 }
 
