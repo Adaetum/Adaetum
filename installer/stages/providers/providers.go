@@ -202,7 +202,7 @@ func cloudflareTokenScreen() engine.Screen {
 		Intro: "Sign in or create a Cloudflare account.",
 		Steps: []engine.Instruction{
 			{Text: "Open the template and select your account.", Link: cloudflareTokenTemplateURL()},
-			{Text: "Review permissions; select your account and domain as the scope."},
+			{Text: "Scope the token to the account and domain you chose. Adaetum needs DNS read/write for that domain, Cloudflare Tunnel write, and account-level Workers and R2 read/write to publish the installer and receive host logs."},
 			{Text: "Create the token and paste it below."},
 		},
 	}
@@ -383,10 +383,10 @@ func tailscaleTokenScreen() engine.Screen {
 	return engine.Screen{
 		ID: "tailscale-token", Kind: engine.Secret, Prompt: "Tailscale access token",
 		Title: "Connect Tailscale",
-		Intro: "Sign in or create a Tailscale account. The one-day token gives setup full API access until it expires. If your tailnet is empty, Adaetum briefly joins a temporary node to find its DNS name, then removes it.",
+		Intro: "Sign in to the Tailscale account that owns this network. Create a one-day API access token: setup uses it to find your network, prepare the cluster tag policy and create two OAuth app credentials. Those credentials are used later by cluster nodes and the Kubernetes operator instead of your personal token. If your network has no devices, Adaetum briefly joins a temporary discovery node and removes it.",
 		Steps: []engine.Instruction{
 			{Text: "Open Tailscale Keys and sign in.", Link: "https://login.tailscale.com/admin/settings/keys"},
-			{Text: "Generate an API access token with a 1-day expiry."},
+			{Text: "Generate an API access token with a 1-day expiry and OAuth Keys: Write permission. Setup also needs to read network details and update the cluster tag policy."},
 			{Text: "Copy the token and paste it below."},
 		},
 	}
@@ -620,7 +620,7 @@ func (f *flow) createClient(ctx context.Context, tailnet, envPrefix, what, flag 
 	args = append(args, flag)
 	res, err := f.s.Run.RunInput(ctx, f.s.Dir, token, python(), args...)
 	if err != nil || !res.OK() {
-		return fmt.Errorf("unable to create the %s; ensure the access token has OAuth Keys: Write", what)
+		return fmt.Errorf("unable to create the %s; ensure the one-day Tailscale API token has OAuth Keys: Write permission (needed to create this app credential)", what)
 	}
 	var id, secret string
 	for _, line := range strings.Split(res.Stdout, "\n") {

@@ -101,3 +101,22 @@ func TestNoRecordedInstallerStopsTheStage(t *testing.T) {
 		t.Fatal("expected an error with no verified installer")
 	}
 }
+
+func TestHandoffNamesBootCheckpointsBundleSourceAndRecovery(t *testing.T) {
+	s := &Step{DownloadDir: "/downloads"}
+	screen := s.screen("x86_64: test.iso")
+	all := screen.Intro + " " + screen.Prompt
+	for _, step := range screen.Steps {
+		all += " " + step.Text
+	}
+	for _, want := range []string{"reboot", "first boot", "same Cloudflare storage bucket", "task fetch-logs", "rebuild the ISO", "clean the cloud-side bundle"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("handoff does not explain %q", want)
+		}
+	}
+	for _, old := range []string{"attach", "detach"} {
+		if strings.Contains(all, old) {
+			t.Errorf("handoff still uses old shorthand %q", old)
+		}
+	}
+}

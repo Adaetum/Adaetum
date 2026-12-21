@@ -366,7 +366,7 @@ export default function App() {
     chapters={stages.map(s => ({ id: s.id, title: journey[s.id]?.title ?? s.title, status: statusOf(s.id), enabled: dryRunMode || statusOf(s.id) === "done" || s.id === shownId }))}
     onChapter={id => setLooking(id)}
     onPageChange={page => { const selected = stages[page]; if (selected) setLooking(selected.id); }}
-    footer={<footer className="footer"><Button variant="soft" color="gray" onClick={back}><ArrowLeft size={15} /> Back</Button>{running && <Button variant={cancelPending ? "solid" : "soft"} color={cancelPending ? "red" : "gray"} onClick={cancelPending ? cancelSetup : requestCancel}>{cancelPending ? "Confirm cancel" : "Cancel"}</Button>}</footer>}
+     footer={<footer className="footer"><Button variant="soft" color="gray" onClick={back}><ArrowLeft size={15} /> Back</Button>{running && <>{cancelPending && <span role="status">Cancel stops this run; files, published settings and provider resources already created stay in place. A rerun reuses valid saved credentials and existing setup outputs where possible.</span>}<Button variant={cancelPending ? "solid" : "soft"} color={cancelPending ? "red" : "gray"} onClick={cancelPending ? cancelSetup : requestCancel}>{cancelPending ? "Confirm cancel" : "Cancel"}</Button></>}</footer>}
     closing={returningToCover || finishing}
     returnToCover={returningToCover}
     onClosed={(position) => {

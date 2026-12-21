@@ -48,7 +48,7 @@ func (s *Step) Check(context.Context, *engine.Env) (engine.Finding, error) {
 
 func (s *Step) Plan(context.Context, *engine.Env) ([]string, error) {
 	return []string{
-		"Show where the installer ISO is stored in your R2 bucket and how to use it: attach it to the target machine or VM, boot once, and detach it when the installer reboots.",
+		"Show the verified installer ISO and plain-language install and first-boot checkpoints, including where to find host logs if setup fails.",
 		"Download it to your Downloads folder only if you ask for a local copy.",
 	}, nil
 }
@@ -83,11 +83,11 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env, ui engine.UI) error {
 	for _, i := range isos {
 		intro += "R2: " + i.key + "\n"
 	}
-	say("Installer ISO built and verified in R2.")
+	say("Installer ISO built and verified in your Cloudflare storage bucket.")
 
 	err = engine.ApproveScreen(ctx, ui, s.screen(intro))
 	if errors.Is(err, engine.ErrDeclined) {
-		say("The installer stays in your R2 bucket; nothing was downloaded.")
+		say("The installer stays in your Cloudflare storage bucket; nothing was downloaded.")
 		return nil
 	}
 	if err != nil {
@@ -96,7 +96,7 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env, ui engine.UI) error {
 	var first string
 	for _, i := range isos {
 		dest := filepath.Join(s.DownloadDir, path.Base(i.key))
-		say("Downloading " + path.Base(i.key) + " from R2...")
+		say("Downloading " + path.Base(i.key) + " from your Cloudflare storage bucket...")
 		if err := artifacts.DownloadISO(ctx, s.Run, s.Root, i.key, i.size, i.sum, dest); err != nil {
 			return err
 		}
@@ -113,12 +113,12 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env, ui engine.UI) error {
 func (s *Step) screen(intro string) engine.Screen {
 	return engine.Screen{
 		ID: "download-installer", Title: "Your installer is ready",
-		Intro: intro,
+		Intro: "ISO in your Cloudflare R2 storage bucket (R2 is Cloudflare's file storage): " + intro,
 		Steps: []engine.Instruction{
-			{Text: "Connect the machine to the internet before you boot it, and keep it connected through install and first boot. Setup stops without it: the machine joins Tailscale on first boot so it is never left reachable without that protection, and the install reports its progress to your own storage"},
-			{Text: "Attach this ISO to your target machine or VM, and boot from it once"},
-			{Text: "The Rocky Linux install then runs on its own"},
-			{Text: "Detach the ISO when it reboots. First boot continues by itself (about 30 minutes)"},
+			{Text: "Keep the machine online through setup. Boot from the ISO; the Rocky installer screens take roughly 10–30 minutes, depending on the machine. You should see the installer finish and the machine reboot."},
+			{Text: "After that reboot, remove/eject the ISO so it boots from its disk. First boot downloads its setup bundle from the same Cloudflare storage bucket where this ISO was built, then configures the machine; allow about 30 minutes."},
+			{Text: "Progress is reported in the installer screens and then in host logs uploaded to your Cloudflare storage bucket. If a screen makes no progress for about 15 minutes, or first boot has no new log for about 30 minutes, treat it as stalled rather than repeatedly rebooting."},
+			{Text: "If it fails, note or photograph the last screen and error. Check the host's uploaded logs with `task fetch-logs` from the recovery checkout, then ask for help in the Adaetum repository's issue tracker with the failed step and logs (remove secrets first). If you changed installer code after building this ISO, rebuild the ISO; otherwise clean the cloud-side bundle before reinstalling. First boot downloads that bundle separately, so an old cloud bundle can run with a new ISO."},
 		},
 		Prompt:   "Download a copy to " + s.DownloadDir + "?",
 		YesLabel: "Download", NoLabel: "Not now",
