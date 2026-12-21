@@ -6,6 +6,8 @@
 - name: Platform bootstrap (Phase 30)
   hosts: "{{ 'break_glass' if break_glass | default(false) | bool else 'all' }}"
   become: true
+  # bootstrap.yml already gathered the complete host facts for os-bootstrap.
+  gather_facts: false
   vars:
     bootstrap_secret_dir: "/var/lib/bootstrap-secrets"
     rke2_role: "{{ hostvars[inventory_hostname].rke2_role | default('server') }}"
@@ -423,9 +425,6 @@
     - name: Ensure base packages are installed on RedHat family
       ansible.builtin.dnf:
         name:
-          - curl
-          - git
-          - jq
           - openssl
           - tar
           - httpd-tools
@@ -443,9 +442,6 @@
     - name: Ensure base packages are installed on non-RedHat families
       ansible.builtin.package:
         name:
-          - curl
-          - git
-          - jq
           - openssl
           - tar
           - httpd-tools
@@ -836,9 +832,12 @@
             cat "${attempt_log}"
             rm -f "${attempt_log}"
             exit 0
+          else
+            # The pipeline's status is only available while handling the failed
+            # condition; after the if statement it would be the if's status.
+            rc=$?
           fi
 
-          rc=$?
           cat "${attempt_log}" >&2
 
           # Intermittent upstream metadata/key drift can return "Bad PGP signature"
@@ -1111,7 +1110,7 @@
         {{ kubectl_cmd }} --request-timeout=5s get --raw='/readyz'
       register: kube_api_ready
       retries: 60
-      delay: 5
+      delay: 2
       until: kube_api_ready.rc == 0
       changed_when: false
       environment:

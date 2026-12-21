@@ -67,8 +67,15 @@ seed_recovery_access() {
     # An agent built before this change refuses a token shorter than 32 characters and exits.
     # Never leave a host without its agent over that: put the previous token back.
     if [[ -n "${previous_token}" ]] && systemctl is-enabled --quiet adaetum-agent.service 2>/dev/null; then
-      sleep 4
-      if ! systemctl is-active --quiet adaetum-agent.service; then
+      agent_active=0
+      for _ in {1..40}; do
+        if systemctl is-active --quiet adaetum-agent.service; then
+          agent_active=1
+          break
+        fi
+        sleep 0.5
+      done
+      if [[ "${agent_active}" != "1" ]]; then
         echo "[warn] recovery access: the installed agent did not accept the recovery password as its token; restoring the previous token"
         ( umask 077; printf '%s\n' "${previous_token}" >"${token_file}" )
         chmod 0600 "${token_file}"
