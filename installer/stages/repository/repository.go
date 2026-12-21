@@ -14,7 +14,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 	"time"
 
@@ -159,15 +158,13 @@ func (s *Step) usable(ctx context.Context, repo string, m repoMeta) (bool, strin
 	return true, ""
 }
 
-// reusableRepositories lists accessible candidates, then applies the same
-// repository safety checks used immediately before connecting an origin.
+// reusableRepositories lists private candidates by name. The selected repository
+// is checked for admin access, fork status and the Adaetum marker immediately
+// before origin is changed, avoiding an API call for every unselected repository.
 func (s *Step) reusableRepositories(ctx context.Context, owner string) ([]string, error) {
-	// The list response already carries the metadata lookup() needs. Return those
-	// fields directly so selecting a repository does not cost one extra API request
-	// for every candidate; populated candidates still get the Adaetum marker check.
 	res, err := s.gh(ctx, "api", "--paginate",
 		"user/repos?visibility=private&affiliation=owner,collaborator,organization_member&per_page=100",
-		"--jq", `.[] | select(.private == true and .fork == false and .permissions.admin == true) | {full_name, visibility, fork, size, permissions: {admin: .permissions.admin}}`)
+		"--jq", `.[] | select(.private == true) | .full_name`)
 	if err != nil {
 		return nil, err
 	}
@@ -175,22 +172,15 @@ func (s *Step) reusableRepositories(ctx context.Context, owner string) ([]string
 		return nil, fmt.Errorf("could not list GitHub repositories: %s", strings.TrimSpace(res.Stderr))
 	}
 	var repos []string
-	dec := json.NewDecoder(strings.NewReader(res.Stdout))
-	for {
-		var m repoMeta
-		if err := dec.Decode(&m); err != nil {
-			if errors.Is(err, io.EOF) {
-				break
-			}
-			return nil, fmt.Errorf("could not read GitHub's repository list: %w", err)
-		}
-		if prefix, _, ok := strings.Cut(m.FullName, "/"); !ok || !strings.EqualFold(prefix, owner) {
+	for _, name := range strings.Split(res.Stdout, "\n") {
+		name = strings.TrimSpace(name)
+		if name == "" {
 			continue
 		}
-		name := m.FullName
-		if ok, _ := s.usable(ctx, name, m); ok {
-			repos = append(repos, name)
+		if prefix, _, ok := strings.Cut(name, "/"); !ok || !strings.EqualFold(prefix, owner) {
+			continue
 		}
+		repos = append(repos, name)
 	}
 	return repos, nil
 }
