@@ -155,7 +155,11 @@ export default function Book({ pageIndex, chapter, title, className = "", chapte
   // PageFlip registers callbacks when leaves mount. Read current controls and
   // navigation from a ref without re-registering during a turn.
   const liveEvents = useRef({ closing, returnToCover, onClosed, onPageChange, pageCount: pages.length });
-  liveEvents.current = { closing, returnToCover, onClosed, onPageChange, pageCount: pages.length };
+  // Updated after commit, not during render: a render React discards must not leave
+  // its values behind for PageFlip's callbacks to read.
+  useLayoutEffect(() => {
+    liveEvents.current = { closing, returnToCover, onClosed, onPageChange, pageCount: pages.length };
+  });
 
   function finishReturnToCover() {
     if (returnedToCover.current) return;
@@ -223,9 +227,9 @@ export default function Book({ pageIndex, chapter, title, className = "", chapte
   }, [pageIndex, motion, reduced, opening, closing]);
 
   useEffect(() => {
-    if (!closing || !ready.current || closed.current) return;
+    if (!closing || !ready.current || closed.current) return undefined;
     const flip = flipRef.current?.pageFlip();
-    if (!flip) return;
+    if (!flip) return undefined;
     const destination = returnToCover ? 0 : pages.length + 1;
     if (flip.getCurrentPageIndex() === destination) {
       closed.current = true;
@@ -244,14 +248,18 @@ export default function Book({ pageIndex, chapter, title, className = "", chapte
       // turn leaves PageFlip's visible cover in sync with its page index.
       if (returnToCover && flip.getCurrentPageIndex() === 1) flip.flipPrev();
       else turnToward(destination);
-      closeFallback.current = window.setTimeout(() => {
+      const fallback = window.setTimeout(() => {
         if (coverTurnLanded.current || closed.current) return;
         flip.turnToPage(destination);
         closed.current = true;
         if (returnToCover) setCoverDocked(true);
         else requestAnimationFrame(finishHandoff);
       }, 1400);
+      closeFallback.current = fallback;
+      // A re-run (a new onClosed, say) must not leave the earlier fallback armed.
+      return () => window.clearTimeout(fallback);
     }
+    return undefined;
   }, [closing, motion, reduced, returnToCover, onClosed]);
 
   function handleInit() {

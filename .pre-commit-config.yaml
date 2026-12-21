@@ -35,6 +35,12 @@ repos:
         additional_dependencies: [pyyaml]
         pass_filenames: false
         files: ^(tasks/scripts/(bootstrap-tailscale\.py|clean-public-safe-config\.py|configure-platform-profile\.py|gum-ui\.sh)|\.github/workflows/ks-worker\.yml|\.validator/validate-first-run-contract\.py|ansible/playbooks/platform-bootstrap\.yml|ks-src/fragments/installers/kickstart/rocky10/00-header\.ksfrag)$
+      - id: validate-react-doctor
+        name: Validate setup window React code
+        entry: python3 .validator/validate-react-doctor.py
+        language: system
+        pass_filenames: false
+        files: ^(installer/app/frontend/(src/.*\.(ts|tsx)|package(-lock)?\.json)|\.validator/validate-react-doctor\.py)$
       - id: validate-control-pair-shared-helpers
         name: Validate control-pair helper ownership
         entry: python3 .validator/validate-control-pair-shared-helpers.py
