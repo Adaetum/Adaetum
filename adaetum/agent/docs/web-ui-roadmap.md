@@ -98,31 +98,78 @@ Click: every page at 200% zoom, keyboard only, and on a phone width.
 
 ## Phase 2: say it to someone else (S, frontend)
 
-- [ ] **#8 Copy a message for the admin.** One button per attention item: plain issue, last-checked time, page
+- [x] **#8 Copy a message for the admin.** One button per attention item: plain issue, last-checked time, page
       link. No commands, no secrets, no raw backend error text.
-- [ ] **#11 Plain-language warnings.** Each attention item gets "what it means", "what may be affected",
+- [x] **#11 Plain-language warnings.** Each attention item gets "what it means", "what may be affected",
       "what to do next". Extend `lib/attention.ts`, which already owns the ordering.
-- [ ] **#12 Forgot password.** Sign-in says "ask an owner to reset it" with a ready-to-copy request. A real reset is later.
+- [x] **#12 Forgot password.** Sign-in says "ask an owner to reset it" with a ready-to-copy request. A real reset is later.
 
-## Phase 3: pod logs (#1, M, needs phase 0)
+## Phase 3: pod logs (#1, M)
 
-- [ ] Backend: a bounded, read-only logs endpoint (recent lines, container choice, size and time cap), with the
-      RBAC change decided in phase 0. Redact obvious secrets; say so in the UI.
-- [ ] Record each logs read in the audit trail.
-- [ ] UI: "Logs" on the app's Details tab, with unavailable, empty and permission states.
-- [ ] Docs: update `security-boundary.md`.
+Design settled from the research and the owner's answers:
 
-Verify: Go tests for the cap, the namespace limit and the unauthenticated case. Click: a running app, a crash-looping app, a pod with two containers.
+- **Read path:** a new `GET /api/v1/pod-logs` on the cluster agent, reading `pods/log` through the existing
+  `internal/cluster.KubeReader` (direct Kubernetes API, no `kubectl`, no new dependency; passes
+  `.validator/validate-agent-boundary.py`). Everyone signed in may call it, members included.
+- **RBAC:** one rule added to `adaetum-cluster-agent-report` in `pods/adaetum/agent/serviceaccount.yaml`:
+  `apiGroups [""]`, `resources ["pods/log"]`, `verbs ["get"]`.
+- **Exclusions:** the secret store's pods cannot be read; the endpoint refuses them with a plain reason. The
+  agent's own pod is readable.
+- **Limits:** 200 lines by default, up to 1000 per request, a 256 KiB response cap, snapshot only (no live
+  follow). To reach more than one request returns, the UI offers a time window and a text search so a person can
+  narrow into older output piece by piece. Each response says what window it covers.
+- **Too large:** cut at the cap, keep the most recent lines, set `truncated` and show it.
+- **Audit:** every read is recorded (`pod-logs-read`: time, who or "operator", namespace, pod, container,
+  previous, limits, result, byte and line counts; never the contents). If the record cannot be written, the
+  endpoint refuses and returns 503 rather than serving an unrecorded read.
+- **Redaction:** best-effort patterns (credential-looking `key=value` and `key: value`, bearer tokens, URL
+  userinfo and query credentials), tested for both hits and false positives. The UI says plainly that logs can
+  still contain secrets and personal data.
+- **Errors:** 400 bad query, 403 and 404 mapped from Kubernetes, 503 when Kubernetes or the audit record is
+  unavailable.
 
-## Phase 4: one history of changes (#3, #7 in part, M)
+To do:
 
-- [ ] Read the existing per-feature audit files into one timeline: time, who, what, target, result.
-- [ ] Label shared-token actions "operator" and say so on the page.
-- [ ] Add deployment and sync changes once their source is confirmed (Argo CD revisions).
-- [ ] Filter by time and by app; export as CSV for Marcus and Maria.
-- [ ] Link from each attention item to "what changed in the last hour".
+- [ ] Add `container` names (regular and init) to the pod report in the Go inspector and the `Pod` type in
+      `web/src/api.ts`, so the UI can offer a container choice and "previous instance".
+- [ ] The RBAC rule and the `docs/security-boundary.md` paragraph (research drafted it: read-only API request,
+      not host access; open to everyone signed in; every read recorded; best-effort redaction).
+- [ ] The endpoint, redaction, audit and Go tests (limits, exclusion, audit failure, truncation).
+- [ ] The assistant tool in `internal/clustertools`, calling the same endpoint.
+- [ ] UI: a "Logs" action on the app's Details tab: container choice, previous instance, time window, text search,
+      truncated and redaction notices, and unavailable, empty and refused states.
+- [ ] Try it on the dev VM with `task dev:push`, once it is up.
 
-Verify: Go tests over sample records; click with each audit source present and absent.
+## Phase 4: one history of changes (#3, #7 in part)
+
+The research showed this is larger than "read the existing audit logs". What it found:
+
+- There is **no common record format**. The audit writer takes arbitrary entries, and "who" is a person,
+  "operator" or free text depending on the feature.
+- The cluster agent's pod has **no host mount** and writes its own `/data/security.log` and `/data/ansible.log`,
+  so it cannot read the host's `/var/log/adaetum/*`. A timeline served from the cluster agent needs a host-agent
+  read API; do not add a `hostPath`.
+- **No rotation or retention** exists on any audit file.
+- **No durable record at all** for role changes, removals and sign-ins, nor for Argo CD sync and rollouts. The
+  notification, backup, release and preview audit callbacks fire, but where they persist is unconfirmed.
+- No change-history endpoint exists; `historyApi.ts` is usage history (CPU and disk samples).
+- The run journal already replicates host events to the cluster agent and is the best-shaped source.
+
+Display record: `{time, who, action, target, result, source}` in ISO-8601 UTC, with the original payload kept for
+details. Shared-token actions show as "operator". The reader lives in a small extension of `internal/auditlog`.
+
+Build in three steps:
+
+- [ ] **4a, timeline from sources that already work:** security changes, Ansible runs and the run journal. A
+      cluster-agent endpoint and a "What changed" page with time and app filters and CSV export. Each attention
+      item links to "what changed in the last hour".
+- [ ] **4b, make the missing changes recorded:** account role changes, removals and sign-ins; notification,
+      backup, release and preview changes; all to one known, persistent, readable destination with a retention
+      rule. Then add them to the timeline. This is the part that answers an auditor.
+- [ ] **4c, the rest:** a bounded host-agent read API for host-side files (image cleanup, host access), and
+      Argo CD revision and sync events once their source is confirmed.
+
+Verify: Go tests over sample records from each source; click with each source present and absent.
 
 ## Phase 5: a calm view for everyone (#9, #10, M)
 
