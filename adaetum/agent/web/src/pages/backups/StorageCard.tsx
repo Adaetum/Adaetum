@@ -60,9 +60,15 @@ function ConfiguredStorage({ tier, info, removing, removal, removeError, remove 
   return (
     <Card size="3">
       <Flex direction="column" gap="1">
-        <Flex gap="2" align="center"><Text size="3" weight="medium">Backup storage outside this server</Text><StatusBadge tone="green">Storage connected</StatusBadge></Flex>
+        <Flex gap="2" align="center"><Text size="3" weight="medium">Backup storage outside this server</Text><StatusBadge tone="green">Settings saved</StatusBadge></Flex>
         <Text size="2">{PROVIDER_LABEL[info.provider ?? ""] ?? info.provider}: <Code>{info.bucket}</Code></Text>
-        <Text size="2" color="gray">This confirms a storage location is configured. It does not confirm that a recent copy exists or that restoring works.</Text>
+        <Text size="2">“Settings saved” means the storage details are configured. It does not mean a copy was made or that a copy can be restored.</Text>
+        <Text size="2" weight="medium">Next steps</Text>
+        <ul style={{ margin: 0, paddingLeft: "1.2rem" }}>
+          <li><Text size="2">Settings saved.</Text></li>
+          <li><Text size="2">Change approved: approval status is not available here.</Text></li>
+          <li><Text size="2">First copy made: copy status is not available here.</Text></li>
+        </ul>
         <Text size="1" color="gray">Access details are stored securely and are not shown. To change the storage, remove it here and choose again.</Text>
         <Flex gap="2" align="center" mt="1">
           <AlertDialog.Root>

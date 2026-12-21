@@ -8,7 +8,10 @@ export function LeverNotes({ lever, now }: { lever: Lever; now: Date }) {
   return (
     <>
       {lever.enabled && lever.until && (
-        <Text size="2">Turns off by itself at {new Date(lever.until).toLocaleString()}.</Text>
+        <Text size="2">
+          Time remaining: {remaining(lever.until, now)}. Expires at {new Date(lever.until).toLocaleString()}.
+          No message is sent when it expires.
+        </Text>
       )}
       {!lever.enabled && lever.reason && <Text size="2" color="gray">{lever.reason}</Text>}
       {!lever.toggleable && (
@@ -19,4 +22,14 @@ export function LeverNotes({ lever, now }: { lever: Lever; now: Date }) {
       )}
     </>
   );
+}
+
+function remaining(until: string, now: Date): string {
+  const milliseconds = new Date(until).getTime() - now.getTime();
+  if (milliseconds <= 0) return "expired";
+  const minutes = Math.ceil(milliseconds / 60_000);
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  const rest = minutes % 60;
+  return [days ? `${days}d` : "", hours ? `${hours}h` : "", rest ? `${rest}m` : ""].filter(Boolean).join(" ");
 }

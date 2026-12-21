@@ -31,8 +31,8 @@ export function Home({ report }: { report: Report }) {
       <PageHeader title="Home" description="A quick picture of what Adaetum can check." />
       <Flex direction="column" gap="4" style={{ maxWidth: 760 }}>
         <Card size="3">
-          <Heading size="5" as="h2">{attention.length ? "Needs help" : "All okay"}</Heading>
-          <Text size="2" color="gray">Last checked {formatAgo(checkedAt, new Date())}. This covers the checks Adaetum can see.</Text>
+          <Heading size="5" as="h2">{attention.length ? "Needs help: checks Adaetum can see found something" : "All the checks Adaetum can see are passing"}</Heading>
+          <Text size="3">Last checked {formatAgo(checkedAt, new Date())}.</Text>
         </Card>
         {attention.length > 0 && (
           <Card size="3">

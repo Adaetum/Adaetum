@@ -64,16 +64,25 @@ function ReleaseDetails({ release, servers, nodesError, busy, proposalURL, onPro
       <Text size="2">Running: {release.current}. Latest release: {release.release.version}{release.updateAvailable ? " — an update is available." : "."}</Text>
       <Text size="2" color="gray">The cluster images are pinned in GitOps. Create a pull request to review the three image updates; nothing is deployed until it is merged.</Text>
       {Object.entries(release.release.images).map(([name, image]) => <Text size="1" key={name}><strong>{name}</strong> <Code>{image}</Code></Text>)}
-      {proposalURL ? <Text size="2"><a href={proposalURL}>Open the update pull request</a></Text> : <div><Button variant="soft" disabled={busy} onClick={onPropose}>Propose cluster update</Button></div>}
       <label><Text as="div" size="2" weight="medium">Host architecture</Text>
         <Select.Root value={arch} onValueChange={setArch}><Select.Trigger /><Select.Content>
           <Select.Item value="amd64">x86-64</Select.Item><Select.Item value="arm64">ARM64</Select.Item>
         </Select.Content></Select.Root>
       </label>
       <Text as="label" size="2"><Flex gap="2"><Checkbox checked={includeAuth} onCheckedChange={(checked) => setIncludeAuth(checked === true)} /> Include the host authentication service</Flex></Text>
-      <Text size="1" color="gray">Select the architecture shared by the chosen servers. Quiet servers are left out. The next page starts in preview mode and lets you edit the server list.</Text>
+      <Text size="2" weight="medium">Required order: update host agents and their sign-in service first, then update the cluster.</Text>
+      <Text size="2" color="gray">Older sign-in replicas reject the newer account snapshot. Include the host sign-in service when the cluster release updates sign-in; keep it selected for the host step before deploying that cluster release.</Text>
+      <Text size="1" color="gray">The host preview updates the host agent, plus the host sign-in service when selected. Select the architecture shared by the chosen servers. The next page starts in preview mode and lets you edit the server list.</Text>
+      {servers.filter((server) => server.status === "stale").map((server) => (
+        <Text size="1" color="amber" key={server.server}>
+          Excluded as stale: {server.server}; last heard {server.lastSeen ? new Date(server.lastSeen).toLocaleString() : "unknown"}; version {server.version || "unknown"}.
+        </Text>
+      ))}
+      <Text size="2" color="amber">Wait to update the cluster until every required host is reachable and on the same version.</Text>
       {nodesError || eligible.length === 0 ? <Text size="2" color="gray">A current cluster server list is needed to prepare a host update.</Text> :
         <div><Button asChild><a href={hostUpdatePreview(release, arch, includeAuth, eligible)}>Preview host update</a></Button></div>}
+      <Text size="1" color="gray">After the run, check the version shown for each server. Rolling back is a separate reviewed change.</Text>
+      {proposalURL ? <Text size="2"><a href={proposalURL}>Open the cluster update pull request</a></Text> : <div><Button variant="soft" disabled={busy} onClick={onPropose}>Propose cluster update</Button></div>}
     </>
   );
 }

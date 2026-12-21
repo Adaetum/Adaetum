@@ -70,7 +70,7 @@ function StorageTile({ rke2 }: { rke2: Rke2 }) {
         icon={<HardDrive size={16} />}
         label="Stored data"
         value={plural(volumes.length, "stored data area")}
-        caption={problems === 0 ? "All healthy" : `${problems} with problems`}
+        caption={problems === 0 ? "App volumes · all healthy" : `App volumes · ${problems} with problems`}
         tone={problems === 0 ? "green" : "red"}
         to={to}
       />
@@ -81,7 +81,7 @@ function StorageTile({ rke2 }: { rke2: Rke2 }) {
       icon={<HardDrive size={16} />}
       label="Stored data"
       value={`${Math.round(capacity.usedFraction * 100)}% used`}
-      caption={problems > 0 ? `${plural(problems, "stored data area")} with problems` : `${formatBytes(capacity.usedBytes)} of ${formatBytes(capacity.totalBytes)}`}
+      caption={problems > 0 ? `Cluster disk · ${plural(problems, "stored data area")} with problems` : `Cluster disk · ${formatBytes(capacity.usedBytes)} of ${formatBytes(capacity.totalBytes)}`}
       tone={problems > 0 ? "red" : toneForUsage(capacity.fullestFraction)}
       to={to}
     />

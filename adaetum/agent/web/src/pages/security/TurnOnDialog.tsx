@@ -11,6 +11,11 @@ const DURATIONS = [
   { value: "0", label: "Until I turn it off" },
 ];
 
+const WORST_CASE: Record<string, string> = {
+  ansible_launcher: "A task could make a targeted server unavailable or leave it misconfigured.",
+  host_ssh: "A direct command could make a server unusable or damage its data.",
+};
+
 // TurnOnDialog is the deliberate part: a time limit, and typing the setting's name.
 // The agent checks the same confirmation, so a script cannot skip it.
 export function TurnOnDialog({ lever, open, onClose, onDone }: { lever: Lever; open: boolean; onClose: () => void; onDone: () => void }) {
@@ -41,8 +46,9 @@ export function TurnOnDialog({ lever, open, onClose, onDone }: { lever: Lever; o
         <form onSubmit={submit}>
           <Dialog.Title>Turn on “{lever.title}”?</Dialog.Title>
           <Dialog.Description size="2" mb="3">
-            This applies to every server at once and takes effect immediately. It is recorded. Prefer a time limit, so it cannot be
-            forgotten.
+            {lever.description} Worst plausible consequence: {WORST_CASE[lever.key] ?? "The enabled action could disrupt a server or its services."}
+            {" "}This switch applies to every server at once, immediately, and is recorded.
+            It only enables the capability; it does not itself start a task or command.
           </Dialog.Description>
           <Flex direction="column" gap="3">
             <label>

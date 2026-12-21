@@ -3,7 +3,7 @@ import { BackupsState } from "./backupsApi";
 import { Destination } from "../app/routes";
 import { summarizeApps } from "./apps";
 import { formatBytes, plural, shorten } from "./format";
-import { argoConverged, certState, daysUntil, nodeProblem, toneForUsage, volumeProblem } from "./status";
+import { argoConverged, certState, daysUntil, nodeProblem, volumeProblem } from "./status";
 import { pressureLabel, warningReason } from "./vocabulary";
 
 export interface AttentionItem {
@@ -132,19 +132,37 @@ export function summarizeAttention(report: Report, backups?: BackupsState | null
   // its own: a healthy cluster total can hide one server that is nearly full.
   for (const disk of rke2.storageCapacity?.disks ?? []) {
     const fraction = disk.maxBytes > 0 ? (disk.maxBytes - disk.availableBytes) / disk.maxBytes : 0;
-    const tone = toneForUsage(fraction);
-    if (tone !== "green") {
+    if (fraction >= 0.8) {
+      const urgent = fraction >= 0.9;
       items.push({
         id: `disk-${disk.node}-${disk.path}`,
-        severity: tone === "red" ? "critical" : "warning",
-        title: `The disk on ${disk.node} is ${Math.round(fraction * 100)}% full`,
-        detail: `There is ${formatBytes(disk.availableBytes)} free. Apps may stop saving data; ask whoever looks after this server to make space.`,
+        severity: urgent ? "critical" : "warning",
+        title: `Cluster storage disk ${disk.path} on ${disk.node} is ${Math.round(fraction * 100)}% full`,
+        detail: `Only ${formatBytes(disk.availableBytes)} is free. Apps may not be able to save data if it fills. Tell the server administrator.`,
         means: `This disk is ${Math.round(fraction * 100)}% full, with ${formatBytes(disk.availableBytes)} free.`,
         affected: "Apps may stop saving data if the disk fills.",
-        next: "Ask the server administrator to make space.",
+        next: "Tell the server administrator and ask them to review this disk and make space if needed.",
         to: { path: "workloads", params: { focus: "storage" } },
       });
     }
+  }
+
+  for (const volume of rke2.volumes ?? []) {
+    if (volume.usedBytes === undefined || !volume.capacityBytes || volume.capacityBytes <= 0) continue;
+    const fraction = volume.usedBytes / volume.capacityBytes;
+    if (fraction < 0.8) continue;
+    const urgent = fraction >= 0.9;
+    const name = `${volume.namespace}/${volume.name}`;
+    items.push({
+      id: `volume-usage-${name}`,
+      severity: urgent ? "critical" : "warning",
+      title: `App volume ${name} is ${Math.round(fraction * 100)}% full`,
+      detail: `The app volume has ${formatBytes(volume.capacityBytes - volume.usedBytes)} free. The app may not be able to save more data if it fills. Tell the server administrator.`,
+      means: `This app volume is ${Math.round(fraction * 100)}% full, with ${formatBytes(volume.capacityBytes - volume.usedBytes)} free.`,
+      affected: `The app using ${name} may not be able to save more data if the volume fills.`,
+      next: "Tell the server administrator and ask them to review this app volume and make space or expand it if needed.",
+      to: { path: "workloads", params: { focus: "storage" } },
+    });
   }
 
   for (const certificate of rke2.certificates ?? []) {
@@ -154,10 +172,10 @@ export function summarizeAttention(report: Report, backups?: BackupsState | null
         id: `cert-${certificate.name}`,
         severity: "critical",
         title: `A security certificate for ${certificate.name} is missing`,
-        detail: "The related app or connection may not work securely. Ask whoever looks after this server to check the certificate.",
+        detail: "A browser may show a security warning for the related app or connection. Do not click through it. Ask the server administrator to check the address and certificate.",
         means: "A required security certificate is missing.",
         affected: "The related app or connection may not work securely.",
-        next: "Ask the server administrator to check the certificate.",
+        next: "Do not click through a browser warning. Ask the server administrator to check that you have the right address and that its certificate is valid.",
         to: { path: "workloads", params: { focus: "certificates" } },
       });
     } else if (state === "expiring" && certificate.notAfter) {
@@ -165,10 +183,10 @@ export function summarizeAttention(report: Report, backups?: BackupsState | null
         id: `cert-${certificate.name}`,
         severity: "warning",
         title: `A security certificate for ${certificate.name} expires in ${plural(daysUntil(certificate.notAfter, now), "day")}`,
-        detail: "The related app or connection may stop working securely. Ask whoever looks after this server to renew it.",
+        detail: "A browser may show a security warning for the related app or connection when this certificate expires. Do not click through it. Ask the server administrator to check the address and certificate.",
         means: "A security certificate is nearing its expiry date.",
         affected: "The related app or connection may stop working securely.",
-        next: "Ask the server administrator to renew the certificate.",
+        next: "Do not click through a browser warning. Ask the server administrator to check that you have the right address and renew the certificate.",
         to: { path: "workloads", params: { focus: "certificates" } },
       });
     }

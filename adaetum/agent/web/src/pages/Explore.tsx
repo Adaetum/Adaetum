@@ -72,7 +72,7 @@ export function Explore() {
 
   return (
     <>
-      <PageHeader title="Add an app" description="Nothing is installed from this page. Search public apps to see who publishes each one and what to check first, then turn a result into a change for review." />
+      <PageHeader title="Add an app" description="Previewing or copying files changes nothing in the cluster or recovery repository; installing an app needs a reviewed change. Search public apps to see who publishes each one and what to check first." />
       {needsSignIn ? (
         <Login rejected={token !== ""} onSignedIn={() => setNeedsSignIn(false)} />
       ) : (

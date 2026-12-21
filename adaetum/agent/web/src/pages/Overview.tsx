@@ -14,11 +14,17 @@ import { useAssistant, useAssistantPage } from "../components/assistant/Assistan
 import { BackupsCard } from "./overview/BackupsCard";
 import { Tiles } from "./overview/Tiles";
 import { CopyMessageButton } from "./overview/CopyMessageButton";
+import { HostRecovery } from "./overview/hostRecovery";
+import { useConnection } from "../lib/connection";
+import { useRunsOverview } from "../lib/runsApi";
 
 export function Overview({ report }: { report: Report }) {
   const now = new Date(report.collectedAt);
   const { state: backups } = useBackups();
   const attention = summarizeAttention(report, backups);
+  const { connection } = useConnection();
+  const { runs } = useRunsOverview();
+  const hostAgent = connection?.role === "host";
   const critical = attention.filter((item) => item.severity === "critical").length;
   // The assistant is told exactly what the health card says, not left to read it off the screen.
   useAssistantPage(
@@ -37,6 +43,8 @@ export function Overview({ report }: { report: Report }) {
       />
       <Flex direction="column" gap="5">
         <HealthCard attention={attention} critical={critical} checkedAt={report.collectedAt} />
+        {hostAgent && connection?.cluster === "unreachable" && <HostClusterNotice />}
+        {hostAgent && <HostRecovery runs={runs} />}
         <Tiles report={report} now={now} backups={backups} />
         <BackupsCard backups={backups} now={now} />
         <PreviewsCard report={report} />
@@ -61,7 +69,7 @@ function HealthCard({ attention, critical, checkedAt }: { attention: AttentionIt
   const tone: Tone = critical > 0 ? "red" : attention.length > 0 ? "amber" : "green";
   const title =
     attention.length === 0
-      ? "Everything is running normally"
+      ? "All the checks Adaetum can see are passing"
       : critical > 0
         ? `${plural(critical, "problem")}${attention.length > critical ? `, ${plural(attention.length - critical, "warning")}` : ""}`
         : `${plural(attention.length, "thing")} to keep an eye on`;
@@ -76,8 +84,9 @@ function HealthCard({ attention, critical, checkedAt }: { attention: AttentionIt
         <Flex direction="column">
           <Heading size="5" as="h2">{title}</Heading>
           <Text size="2" color="gray">
-            {attention.length === 0 ? "This covers the checks Adaetum can see. It does not prove your data can be restored." : "Most important first. Select an item to see the details."}
+            {attention.length === 0 ? "This does not prove your data can be restored." : "Most important first. Select an item to see the details."}
           </Text>
+          <Text size="2" color="gray">Last checked {formatAgo(checkedAt, new Date())}</Text>
         </Flex>
       </Flex>
       {attention.length >= 2 && (
@@ -108,6 +117,23 @@ function HealthCard({ attention, critical, checkedAt }: { attention: AttentionIt
           <CopyMessageButton items={item} checkedAt={checkedAt} pageUrl={window.location.href} />
         </div>
       ))}
+    </Card>
+  );
+}
+
+function HostClusterNotice() {
+  return (
+    <Card size="2">
+      <Heading size="3" as="h2" mb="2">This server is up, but the cluster is not reachable from here</Heading>
+      <Text size="2" as="p" mb="2">
+        The cluster may be stopped, still starting, or disconnected from this server. This page can only show
+        this server's status while that link is down.
+      </Text>
+      <Text size="2" as="p">
+        Check whether the cluster machine is running and connected to the network, or ask your administrator.
+        For supported recovery tasks, open <Link href="#/automation">Automation → Run a task</Link>.
+        See the <Link href="https://github.com/Adaetum/Adaetum/blob/main/adaetum/agent/docs/recovery-login.md" target="_blank" rel="noreferrer noopener">recovery guide</Link> for the documented host recovery path.
+      </Text>
     </Card>
   );
 }

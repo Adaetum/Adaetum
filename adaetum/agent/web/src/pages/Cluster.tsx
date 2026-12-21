@@ -122,7 +122,7 @@ function Content({ data, nodes, now, onChanged }: { data: ClusterView; nodes: No
           />
         </Section>
       )}
-      <Section title="Add a machine">
+      <Section title="Connect a machine's agent to this cluster">
         <AddMachine />
       </Section>
     </Flex>
@@ -289,6 +289,8 @@ function AddMachine() {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [commandCopied, setCommandCopied] = useState(false);
+  const command = 'adaetum-agent join -cluster "<CLUSTER_AGENT_URL>" -fingerprint "<SHA256_FINGERPRINT>" -token-file "<PATH_TO_TOKEN_FILE>"';
 
   const make = async () => {
     setBusy(true);
@@ -313,14 +315,31 @@ function AddMachine() {
     }
   };
 
+  const copyCommand = async () => {
+    try {
+      await navigator.clipboard.writeText(command);
+      setCommandCopied(true);
+    } catch {
+      /* The template remains visible to copy by hand. */
+    }
+  };
+
   return (
     <Card size="2">
       <Flex direction="column" gap="3">
         <Text size="2" color="gray">
-          To bring another machine under management, make a one-time join token (good for an hour), put it in a file on that
-          machine, and run <Code variant="ghost">adaetum-agent join</Code> there. A machine that is already a server in the cluster is
-          approved automatically; any other waits for your approval above.
+          This connects that machine's Adaetum agent to this cluster so its host can be reported. It does not add the machine as a Kubernetes/RKE2 server.
+          Make a one-time join token (good for an hour), put it in a file on that machine, then run the template below there. A machine that is already
+          a server in the cluster is approved automatically; any other waits for your approval above.
         </Text>
+        <Text size="1" color="gray">Replace the URL and fingerprint with the cluster agent's address and certificate fingerprint, and the file path with the token file on that machine. The token itself stays in the file, not in the command.</Text>
+        <Flex align="center" gap="2">
+          <Code size="2" style={{ display: "block", overflowWrap: "anywhere", padding: "var(--space-2)" }}>{command}</Code>
+          <IconButton variant="soft" color="gray" aria-label={commandCopied ? "Command copied" : "Copy command template"} onClick={copyCommand}>
+            {commandCopied ? <Check size={14} /> : <Copy size={14} />}
+          </IconButton>
+        </Flex>
+        <Text size="1" color="gray">For the full node-join procedure, see adaetum/agent/docs/cluster.md, “Adopting a host automatically”.</Text>
         {failure && (
           <Callout.Root color="red" role="alert">
             <Callout.Icon><CircleAlert size={16} /></Callout.Icon>
