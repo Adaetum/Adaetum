@@ -19,12 +19,14 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
 
 const (
-	// Release is the Rocky Linux release setup offers.
-	Release = "10.2"
+	// Release asks setup to discover the newest Rocky Linux 10 release available
+	// from the official mirror. Operators can still request a fixed release explicitly.
+	Release = "latest"
 	// DefaultMirror is Rocky's official download tree for release 10.
 	DefaultMirror = "https://download.rockylinux.org/pub/rocky/10/isos"
 )
@@ -166,6 +168,48 @@ func (l Library) published(ctx context.Context, arch, base string) (string, erro
 	return "", errors.New("Rocky's checksum file did not contain a SHA-256 digest")
 }
 
+// latestRelease finds the highest numbered release currently published in the
+// official Rocky 10 directory for this architecture and image type. Rocky removes
+// old point-release files from this directory, so pinning a point release here
+// eventually makes fresh setup downloads fail even when the major version is still
+// supported.
+func (l Library) latestRelease(ctx context.Context, arch, kind string) (string, error) {
+	upstreamKind := kind
+	if upstreamKind == "dvd" {
+		upstreamKind = "dvd1"
+	}
+	re := regexp.MustCompile(`Rocky-(10\.([0-9]+))-` + regexp.QuoteMeta(arch) + `-` + regexp.QuoteMeta(upstreamKind) + `\.iso`)
+	url := fmt.Sprintf("%s/%s/", l.mirror(), arch)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return "", err
+	}
+	resp, err := l.client().Do(req)
+	if err != nil {
+		return "", fmt.Errorf("could not look up the latest Rocky 10 release: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("could not look up the latest Rocky 10 release: %s returned %s", url, resp.Status)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return "", err
+	}
+
+	bestRelease, bestMinor := "", -1
+	for _, match := range re.FindAllStringSubmatch(string(body), -1) {
+		minor, err := strconv.Atoi(match[2])
+		if err == nil && minor > bestMinor {
+			bestRelease, bestMinor = match[1], minor
+		}
+	}
+	if bestRelease == "" {
+		return "", fmt.Errorf("no Rocky Linux 10 %s ISO was listed for %s at %s", kind, arch, url)
+	}
+	return bestRelease, nil
+}
+
 // Verify checks an ISO against Rocky's published SHA-256.
 func (l Library) Verify(ctx context.Context, path string) error {
 	base := filepath.Base(path)
@@ -240,6 +284,13 @@ func (l Library) Download(ctx context.Context, arch, kind, release string, progr
 	}
 	if kind != "minimal" && kind != "dvd" {
 		return "", fmt.Errorf("unsupported Rocky installer image type: %s", kind)
+	}
+	if release == "latest" {
+		var err error
+		release, err = l.latestRelease(ctx, arch, kind)
+		if err != nil {
+			return "", err
+		}
 	}
 	base := Name(release, arch, kind)
 	output := filepath.Join(l.Root, base)

@@ -220,10 +220,10 @@ tasks:
       - go run ./cmd/adaetum-setup --reset --apply {{if .ENV_FILE}}--env '{{.ENV_FILE}}'{{end}} {{.CLI_ARGS}}
 
   iso:download:
-    desc: Download and verify Rocky installer media (set ROCKY_ARCH, ROCKY_IMAGE_TYPE, ROCKY_RELEASE)
+    desc: Download and verify the latest Rocky installer media (set ROCKY_ARCH, ROCKY_IMAGE_TYPE, ROCKY_RELEASE to override)
     dir: installer
     cmds:
-      - go run ./cmd/adaetum-setup --download-iso --arch '{{default "x86_64" .ROCKY_ARCH}}' --type '{{default "minimal" .ROCKY_IMAGE_TYPE}}' --release '{{default "10.2" .ROCKY_RELEASE}}'
+      - go run ./cmd/adaetum-setup --download-iso --arch '{{default "x86_64" .ROCKY_ARCH}}' --type '{{default "minimal" .ROCKY_IMAGE_TYPE}}' --release '{{default "latest" .ROCKY_RELEASE}}'
 
   clean:
     desc: Reset tracked public-safe config and remove derived installer artifacts

@@ -57,6 +57,9 @@ func mirror(t *testing.T, sum string) (*httptest.Server, *int) {
 	t.Helper()
 	ranged := 0
 	mux := http.NewServeMux()
+	mux.HandleFunc("/x86_64/", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, `<a href="%s">%s</a>`, name, name)
+	})
 	mux.HandleFunc("/x86_64/"+name+".CHECKSUM", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "# comment\nSHA256 (%s) = %s\n", name, sum)
 	})
@@ -130,6 +133,34 @@ func TestDownloadVerifiesAndInstallsTheImage(t *testing.T) {
 	}
 	if _, err := os.Stat(path + ".partial"); err == nil {
 		t.Fatal("the partial file was left behind")
+	}
+}
+
+func TestDownloadLatestUsesHighestPublishedReleaseAndVerifiesIt(t *testing.T) {
+	const latestName = "Rocky-10.10-x86_64-minimal.iso"
+	mux := http.NewServeMux()
+	mux.HandleFunc("/x86_64/", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `<a href="Rocky-10.3-x86_64-minimal.iso">10.3</a><a href="Rocky-10.10-x86_64-minimal.iso">10.10</a><a href="Rocky-10.11-aarch64-minimal.iso">other arch</a>`)
+	})
+	mux.HandleFunc("/x86_64/"+latestName+".CHECKSUM", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, "SHA256 (%s) = %s\n", latestName, digestOf(image))
+	})
+	mux.HandleFunc("/x86_64/"+latestName, func(w http.ResponseWriter, r *http.Request) {
+		http.ServeContent(w, r, latestName, time.Time{}, strings.NewReader(string(image)))
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	l := lib(t, srv)
+	path, err := l.Download(context.Background(), "x86_64", "minimal", "latest", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := filepath.Base(path); got != latestName {
+		t.Fatalf("downloaded %s, want %s", got, latestName)
+	}
+	if err := l.Verify(context.Background(), path); err != nil {
+		t.Fatalf("latest release did not verify: %v", err)
 	}
 }
 
