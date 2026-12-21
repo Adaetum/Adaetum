@@ -358,7 +358,6 @@ func TestCacheBusterHashesTheRuntimeEnvWhenPresentAndOtherwiseDotEnv(t *testing.
 	}
 }
 
-
 func TestAnArchitectureThisRunDidNotBuildFailsTheStage(t *testing.T) {
 	s, env, f, _ := fixture(t)
 	env.SetValue("media_arch", "both")

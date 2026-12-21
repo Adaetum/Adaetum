@@ -90,10 +90,11 @@ type Screen struct {
 
 // Note is progress from a running step.
 type Note struct {
-	StepID  string `json:"stepId"`
-	Kind    string `json:"kind"`
-	Message string `json:"message"`
-	Link    string `json:"link"`
+	StepID   string  `json:"stepId"`
+	Kind     string  `json:"kind"`
+	Message  string  `json:"message"`
+	Fraction float64 `json:"fraction,omitempty"`
+	Link     string  `json:"link"`
 }
 
 // steps builds the stage list for the checkout, or for no checkout at all (the
@@ -284,7 +285,7 @@ func (u rehearsalUI) Ask(ctx context.Context, screen engine.Screen) (string, err
 
 func (u rehearsalUI) Report(event engine.Event) {
 	u.UI.Report(event)
-	if event.Kind == engine.StepStarted || (event.Message != "" && (event.Kind == "" || event.Kind == engine.Progress)) {
+	if event.Kind == engine.StepStarted || (event.Message != "" && (event.Kind == "" || event.Kind == engine.Progress || event.Kind == engine.Percent)) {
 		_ = u.wait(u.ctx)
 	}
 }
@@ -344,7 +345,7 @@ func (w windowUI) Report(e engine.Event) {
 		w.app.current = e.StepID
 		w.app.mu.Unlock()
 	}
-	runtime.EventsEmit(w.app.ctx, "note", Note{StepID: e.StepID, Kind: e.Kind, Message: e.Message, Link: e.Link})
+	runtime.EventsEmit(w.app.ctx, "note", Note{StepID: e.StepID, Kind: e.Kind, Message: e.Message, Link: e.Link, Fraction: e.Fraction})
 }
 
 // CanRetry tells the engine a rejected answer can be shown on the question and

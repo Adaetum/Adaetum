@@ -148,6 +148,9 @@ type Event struct {
 	Message string
 	// Link goes with a KindCode event: where to enter the code.
 	Link string
+	// Fraction goes with a Percent event: how far the stage is, from 0 to 1.
+	// Message then names what is happening now.
+	Fraction float64
 }
 
 const (
@@ -164,6 +167,9 @@ const (
 	// Progress is a status line that is replaced by the next one (a download's
 	// percentage), not added to the log.
 	Progress = "progress"
+	// Percent reports measured progress (Fraction) for the stage. Unlike Progress it
+	// is not a status line: a front end draws it as a bar.
+	Percent = "percent"
 )
 
 // UI is everything a step may ask of a front end.

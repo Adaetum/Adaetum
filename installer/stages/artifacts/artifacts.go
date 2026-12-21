@@ -50,7 +50,9 @@ type Step struct {
 	// Sleep, PollEvery and MaxPolls shape how long a workflow is watched.
 	Sleep     func(time.Duration)
 	PollEvery time.Duration
-	MaxPolls  int
+	// progress folds the workflows' reported steps into one percentage while they run.
+	progress *tracker
+	MaxPolls int
 	// HTTP reaches the live Worker for the delivery smoke check. Tests replace it
 	// with an httptest client; production uses a bounded default client.
 	HTTP *http.Client
@@ -225,6 +227,7 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env, ui engine.UI) error {
 	if err := r.updateCacheBuster(); err != nil {
 		return err
 	}
+	s.progress = newTracker(ui, 3) // ks-worker, ks-publish and iso-build
 
 	// 1. Repository credentials must work before anything is published.
 	if err := r.validateSourceAuth(ctx); err != nil {
@@ -272,8 +275,10 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env, ui engine.UI) error {
 	isoRun := dispatched{file: "iso-build.yml"}
 	if id, err := s.dispatch(ctx, gh, repo, branch, "iso-build.yml", isoInputs, say); err != nil {
 		errs = append(errs, "iso-build.yml: "+err.Error())
+		s.progress.skip("iso-build.yml")
 	} else {
 		isoRun.id = id
+		s.progress.add("iso-build.yml", id)
 		runs = append(runs, isoRun)
 		say(fmt.Sprintf("iso-build.yml triggered (run %d) for %s.", id, strings.Join(arches, ", ")))
 	}
@@ -284,6 +289,7 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env, ui engine.UI) error {
 	r.warnIfUncommitted(ctx, "ks-worker.yml")
 	workerID, workerDispatchErr := s.dispatch(ctx, gh, repo, branch, "ks-worker.yml", map[string]string{}, say)
 	if workerDispatchErr != nil {
+		s.progress.skip("ks-worker.yml")
 		if bundleUploaded {
 			say("Warning: ks-worker.yml could not be dispatched, but the live Worker bundle upload was already verified.")
 		} else {
@@ -291,6 +297,7 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env, ui engine.UI) error {
 		}
 	} else {
 		workerRun := dispatched{file: "ks-worker.yml", id: workerID}
+		s.progress.add("ks-worker.yml", workerID)
 		say(fmt.Sprintf("%s triggered (run %d).", workerRun.file, workerRun.id))
 		if err := s.wait(ctx, gh, repo, workerRun, say); err != nil {
 			if bundleUploaded {
@@ -304,7 +311,9 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env, ui engine.UI) error {
 	r.warnIfUncommitted(ctx, "ks-publish.yml")
 	if id, err := s.dispatch(ctx, gh, repo, branch, "ks-publish.yml", map[string]string{}, say); err != nil {
 		errs = append(errs, "ks-publish.yml: "+err.Error())
+		s.progress.skip("ks-publish.yml")
 	} else {
+		s.progress.add("ks-publish.yml", id)
 		runs = append(runs, dispatched{"ks-publish.yml", id})
 		say(fmt.Sprintf("ks-publish.yml triggered (run %d).", id))
 	}

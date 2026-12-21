@@ -17,7 +17,8 @@ export interface Screen {
   stepId: string; id: string; kind: string; prompt: string; options: string[]; default: string; error?: string;
   title?: string; intro?: string; steps?: Instruction[]; listTitle?: string; list?: string[]; yesLabel?: string; noLabel?: string;
 }
-interface Note { stepId: string; kind: string; message: string; link?: string }
+interface Note { stepId: string; kind: string; message: string; link?: string; fraction?: number }
+interface Measured { fraction: number; label: string }
 interface Code { code: string; link: string; stepId: string }
 interface Line { text: string; progress: boolean }
 interface Selection { id: string; label: string; value: string }
@@ -77,6 +78,8 @@ export default function App() {
   const [live, setLive] = useState<Record<string, Status>>({});
   const [current, setCurrent] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, Line[]>>({});
+  // Measured progress (0 to 1) for a step that can report how far along it is.
+  const [measured, setMeasured] = useState<Record<string, Measured>>({});
   const [selections, setSelections] = useState<Record<string, Selection[]>>({});
   const pendingSelection = useRef<{ stepId: string; selection: Selection } | null>(null);
   const [screen, setScreen] = useState<Screen | null>(null);
@@ -136,7 +139,13 @@ export default function App() {
           setHandoffAnswer(null);
           setLive(l => ({ ...l, [n.stepId]: n.kind === "step-reset" ? "running" : "needed" }));
           setNotes(all => ({ ...all, [n.stepId]: [] }));
+          setMeasured(all => { const { [n.stepId]: _gone, ...rest } = all; return rest; });
           if (n.kind === "step-retry" && n.message) setToast({ message: n.message });
+          return;
+        }
+        if (n.kind === "percent") {
+          const fraction = Math.min(1, Math.max(0, n.fraction ?? 0));
+          setMeasured(all => ({ ...all, [n.stepId]: { fraction, label: n.message.replace(/^\d+%\s*·\s*/, "") } }));
           return;
         }
         if (n.kind === "code") {
@@ -332,7 +341,7 @@ export default function App() {
         {complete && !dryRunMode && item.id === shownId && <Callout.Root color="green" mb="4"><Callout.Icon><Check size={16} /></Callout.Icon><Callout.Text>All quests complete. Your server kit is ready.</Callout.Text></Callout.Root>}
         {dryRunComplete && item.id === shownId && <Callout.Root color="blue" mb="4"><Callout.Icon><Check size={16} /></Callout.Icon><Callout.Text>The UI rehearsal is complete. No services or files were changed.</Callout.Text></Callout.Root>}
         <div className="guide-card">
-          {screen && screen.stepId === item.id ? <QuestionCard screen={screen} busy={submitting} simulation={dryRunMode} code={code && code.stepId === item.id && item.id === shownId ? code : undefined} githubUser={githubUser} onAnswer={answer} /> : looking === item.id && (selections[item.id]?.length ?? 0) > 0 ? <SelectionReview selections={selections[item.id]} /> : <StepView stage={{ ...item, title: journey[item.id]?.title ?? item.title }} status={statusOf(item.id)} result={results[item.id]} lines={notes[item.id] ?? []} />}
+          {screen && screen.stepId === item.id ? <QuestionCard screen={screen} busy={submitting} simulation={dryRunMode} code={code && code.stepId === item.id && item.id === shownId ? code : undefined} githubUser={githubUser} onAnswer={answer} /> : looking === item.id && (selections[item.id]?.length ?? 0) > 0 ? <SelectionReview selections={selections[item.id]} /> : <StepView stage={{ ...item, title: journey[item.id]?.title ?? item.title }} status={statusOf(item.id)} result={results[item.id]} lines={notes[item.id] ?? []} measured={measured[item.id]} />}
         </div>
       </article>,
     ];
@@ -455,6 +464,23 @@ function CodeCard({ code, simulation = false, embedded = false }: { code: Code; 
   );
 }
 
+// Shows how far a remote job has got. The number is exact (steps GitHub reports as
+// finished) and the bar only moves forward, so it never suggests a step went back.
+function ProgressBar({ measured }: { measured: Measured }) {
+  const percent = Math.round(measured.fraction * 100);
+  return (
+    <section className="measure" aria-label="Progress">
+      <div className="measure-head">
+        <span className="measure-percent" aria-hidden="true">{percent}<small>%</small></span>
+        <span className="measure-label">{measured.label}</span>
+      </div>
+      <div className="measure-track" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-valuetext={`${percent}% · ${measured.label}`}>
+        <div className="measure-fill" style={{ transform: `scaleX(${measured.fraction})` }} />
+      </div>
+    </section>
+  );
+}
+
 function SelectionReview({ selections }: { selections: Selection[] }) {
   return <section className="selection-review" aria-label="Your selections">
     <h1 className="title">Your selections</h1>
@@ -465,7 +491,7 @@ function SelectionReview({ selections }: { selections: Selection[] }) {
 
 // What a step looks like when it is not asking anything: a live checklist while it runs,
 // the result when it is done, and the reason when something is in the way.
-function StepView({ stage, status, result, lines }: { stage: main.Stage; status: Status; result?: main.StageResult; lines: Line[] }) {
+function StepView({ stage, status, result, lines, measured }: { stage: main.Stage; status: Status; result?: main.StageResult; lines: Line[]; measured?: Measured }) {
   const running = status === "running";
   const latest = lines.at(-1);
   const history = lines.slice(0, -1);
@@ -479,6 +505,7 @@ function StepView({ stage, status, result, lines }: { stage: main.Stage; status:
         </Callout.Root>
       )}
       {status === "failed" && <Badge color="red" size="2" mt="3">This step failed</Badge>}
+      {measured && (running || status === "done") && <ProgressBar measured={status === "done" ? { ...measured, fraction: 1 } : measured} />}
       {latest ? (
         <section className="step-activity" aria-label="Quest activity">
           <div className="step-activity-label">{running ? "Latest update" : "Last update"}</div>

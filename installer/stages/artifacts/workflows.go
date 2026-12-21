@@ -48,7 +48,13 @@ func (s *Step) wait(ctx context.Context, gh githubapi.Client, repo string, d dis
 			return err
 		}
 		run, err := gh.Run(ctx, repo, d.id)
+		if s.progress != nil {
+			s.progress.refresh(ctx, gh, repo)
+		}
 		if err == nil && run.Status == "completed" {
+			if s.progress != nil {
+				s.progress.finish(d.file)
+			}
 			if run.Conclusion == "success" {
 				say(fmt.Sprintf("%s succeeded (%s).", d.file, run.HTMLURL))
 				return nil

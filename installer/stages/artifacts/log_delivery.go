@@ -56,7 +56,9 @@ func (r *run) verifyLogDelivery(ctx context.Context) error {
 		if resp.StatusCode != http.StatusOK {
 			return responseError("list", resp)
 		}
-		var listed struct{ Keys []string `json:"keys"` }
+		var listed struct {
+			Keys []string `json:"keys"`
+		}
 		if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&listed); err != nil {
 			return fmt.Errorf("decode list response: %w", err)
 		}
@@ -104,4 +106,3 @@ func responseError(operation string, resp *http.Response) error {
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
 	return fmt.Errorf("Worker %s returned HTTP %d: %s", operation, resp.StatusCode, strings.TrimSpace(string(body)))
 }
-

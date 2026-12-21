@@ -237,3 +237,13 @@ body { overflow: hidden; }
   .sanctum-light, .sanctum-dust { animation: none; }
   .sanctum-dust, .motion-toggle { display: none; }
 }
+
+/* Measured progress: a slim track that fills in gold, with the exact percentage above it. */
+.measure { margin-top: calc(22 * var(--u)); }
+.measure-head { display: flex; align-items: baseline; gap: calc(14 * var(--u)); }
+.measure-percent { color: #f0d9a8; font-size: calc(34 * var(--u)); font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.measure-percent small { margin-left: calc(2 * var(--u)); color: #d2ad70; font-size: calc(16 * var(--u)); font-weight: 500; }
+.measure-label { min-width: 0; color: var(--gray-11); font-size: calc(13 * var(--u)); line-height: 1.4; overflow-wrap: anywhere; }
+.measure-track { margin-top: calc(12 * var(--u)); height: calc(6 * var(--u)); overflow: hidden; border-radius: 999px; background: rgba(223, 189, 134, .14); }
+.measure-fill { height: 100%; width: 100%; border-radius: inherit; transform-origin: left center; background: linear-gradient(90deg, #b88f4f, #dfbd86 70%, #f0d9a8); box-shadow: 0 0 calc(10 * var(--u)) rgba(223, 189, 134, .45); transition: transform .8s cubic-bezier(.22, 1, .36, 1); }
+@media (prefers-reduced-motion: reduce) { .measure-fill { transition: none; } }
