@@ -34,6 +34,21 @@ func (u *guidedDownloadUI) Ask(_ context.Context, s engine.Screen) (string, erro
 	return "", fmt.Errorf("unexpected question: %s", s.ID)
 }
 
+type declineReuseUI struct{ screens []string }
+
+func (u *declineReuseUI) CanRetrySteps() bool { return true }
+func (u *declineReuseUI) Report(engine.Event) {}
+func (u *declineReuseUI) Ask(_ context.Context, s engine.Screen) (string, error) {
+	u.screens = append(u.screens, s.ID)
+	if s.ID == "reuse-media" {
+		return "no", nil
+	}
+	if len(s.Options) > 0 {
+		return s.Options[0], nil
+	}
+	return "", fmt.Errorf("unexpected question: %s", s.ID)
+}
+
 func TestGuidedDownloadStartsAfterImageAndArchitectureSelection(t *testing.T) {
 	srv, _ := mirror(t, digestOf(image))
 	s := &Step{Lib: lib(t, srv), Arch: "x86_64"}
@@ -238,6 +253,27 @@ func TestApplyUsesAnExistingImageFromDownloadsAndCopiesItIn(t *testing.T) {
 	}
 	if env.Value("iso_path") != filepath.Join(l.Root, name) {
 		t.Fatalf("iso_path = %q", env.Value("iso_path"))
+	}
+}
+
+func TestDecliningExistingISOOffersDownloadInstead(t *testing.T) {
+	srv, _ := mirror(t, digestOf(image))
+	l := lib(t, srv)
+	downloads := filepath.Join(l.Home, "Downloads")
+	if err := os.MkdirAll(downloads, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(downloads, name), image, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f := &sys.Fake{Rules: []sys.Rule{{Prefix: "python3 ./.validator/validate-setup-readiness.py", Result: sys.Result{}}}}
+	s := &Step{Lib: l, Run: f, Arch: "x86_64"}
+	ui := &declineReuseUI{}
+	if err := s.Apply(context.Background(), &engine.Env{}, ui); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(ui.screens, ",") != "reuse-media,media-type,media-arch" {
+		t.Fatalf("declining reuse did not continue to download choices: %v", ui.screens)
 	}
 }
 

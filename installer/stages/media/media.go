@@ -2,6 +2,7 @@ package media
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -77,6 +78,11 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env, ui engine.UI) error {
 	var err error
 	if found := s.Lib.Discover(); len(found) > 0 {
 		path, err = s.useExisting(ctx, ui, found, say)
+		if errors.Is(err, engine.ErrDeclined) {
+			// Saying no to reuse is a choice to download instead, not a stop
+			// condition: continue through the normal image and architecture prompts.
+			path, err = s.download(ctx, ui, say)
+		}
 	} else {
 		path, err = s.download(ctx, ui, say)
 	}
@@ -122,6 +128,11 @@ func (s *Step) useExisting(ctx context.Context, ui engine.UI, found []ISO, say f
 		}
 	}
 
+	if err := engine.Approve(ctx, ui, "reuse-media",
+		"Reuse "+chosen.Label()+"? Setup will verify its checksum before using it."); err != nil {
+		return "", err
+	}
+
 	say("Verifying the existing ISO against Rocky's published SHA-256...")
 	if err := s.Lib.Verify(ctx, chosen.Path); err != nil {
 		return "", fmt.Errorf("the discovered Rocky installer ISO failed verification: %w", err)
@@ -131,13 +142,8 @@ func (s *Step) useExisting(ctx context.Context, ui engine.UI, found []ISO, say f
 	if filepath.Dir(chosen.Path) == s.Lib.Root {
 		return chosen.Path, nil
 	}
-	// The private installer cache is managed by this stage, so reusing its
-	// checksum-verified download does not need a second operator approval.
-	if filepath.Clean(filepath.Dir(chosen.Path)) != filepath.Clean(s.Lib.CacheDir) {
-		if err := engine.Approve(ctx, ui, "adopt-media", "Use this installer ISO and copy it into the temporary setup workspace?"); err != nil {
-			return "", err
-		}
-	}
+	// The reuse confirmation also approves copying a discovered user ISO into the
+	// temporary checkout; do not ask again after the checksum has passed.
 	say("Copying " + filepath.Base(chosen.Path) + " into the temporary setup workspace...")
 	return s.Lib.Adopt(chosen.Path)
 }
