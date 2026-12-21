@@ -72,6 +72,7 @@ retry_cmd() {
 # recovery proof fail. The exit trap records both in diagnostics JSON.
 phase70_failures=0
 phase70_critical_failures=0
+phase70_runner_failure_summary=""
 
 phase70_exit_trap() {
   local rc=$?
@@ -376,6 +377,7 @@ PY
 ensure_ansible_runner_phase70() {
   local openbao_token=""
   local job_name="ansible-runner-image-build"
+  local runner_rollout_output=""
 
   if [[ -z "${kubectl_bin}" ]]; then
     echo "[phase70] kubectl not available; cannot reconcile ansible-runner" >&2
@@ -417,11 +419,21 @@ ensure_ansible_runner_phase70() {
 
   "${kubectl_bin}" -n ansible rollout restart deploy/ansible-runner >/dev/null
 
-  if ! bootstrap_wait_for_deployment_rollout \
-    "${kubectl_bin}" ansible ansible-runner ansible-runner 'app=ansible-runner'; then
-    echo "[phase70] ansible-runner deployment did not become ready after build completion" >&2
+  # Stream the rollout log live (operators watch it for ~minutes) and keep a copy
+  # so the failure summary can name the image and reason the helper reported.
+  runner_rollout_log="$(mktemp)"
+  local rollout_rc=0
+  bootstrap_wait_for_deployment_rollout \
+    "${kubectl_bin}" ansible ansible-runner ansible-runner 'app=ansible-runner' 2>&1 | tee "${runner_rollout_log}"
+  rollout_rc="${PIPESTATUS[0]}"
+  if (( rollout_rc != 0 )); then
+    runner_rollout_output="$(grep -E 'cannot start image|event:|failed|deadline' "${runner_rollout_log}" | tail -n 5 | tr '\n' ' ')"
+    rm -f "${runner_rollout_log}"
+    echo "[phase70] ansible-runner deployment failed after build completion: ${runner_rollout_output:-rollout did not complete}" >&2
+    phase70_runner_failure_summary="${runner_rollout_output:-rollout did not complete}"
     return 1
   fi
+  rm -f "${runner_rollout_log}"
 
   echo "[phase70] reconciled ansible-runner registry secret and restarted deployment after image build"
 }
@@ -910,7 +922,13 @@ run_phase70_step "reconcile ansible-runner" critical ensure_ansible_runner_phase
 run_phase70_step "run post-bootstrap healthcheck" critical run_post_bootstrap_healthcheck_settled_phase70
 
 if (( phase70_failures > 0 )); then
-  echo "[phase70] completed with ${phase70_failures} failed step(s); critical=${phase70_critical_failures}" >&2
+  if [[ -n "${phase70_runner_failure_summary}" ]]; then
+    echo "[phase70] completed with ${phase70_failures} failed step(s); critical=${phase70_critical_failures}; runner rollout failure: ${phase70_runner_failure_summary}" >&2
+  elif (( phase70_critical_failures > 0 )); then
+    echo "[phase70] healthcheck may have passed, but phase failed because of an earlier critical step (${phase70_critical_failures} critical failure(s))" >&2
+  else
+    echo "[phase70] completed with ${phase70_failures} failed step(s); critical=${phase70_critical_failures}" >&2
+  fi
   exit 1
 fi
 

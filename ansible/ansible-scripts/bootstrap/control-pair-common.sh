@@ -29,8 +29,12 @@ retry_cmd() {
   local sleep_seconds="${2:-5}"
   shift 2
   local i=1
+  local -a cmd=("$@")
+  if [[ -n "${RETRY_CMD_TIMEOUT:-}" ]] && command -v timeout >/dev/null 2>&1; then
+    cmd=(timeout "${RETRY_CMD_TIMEOUT}" "${cmd[@]}")
+  fi
   while (( i <= attempts )); do
-    if "$@"; then
+    if "${cmd[@]}"; then
       return 0
     fi
     if (( i == attempts )); then
@@ -584,6 +588,9 @@ wait_for_kube_api_ready() {
   for i in $(seq 1 "${attempts}"); do
     if "${kubectl_bin}" get ns >/dev/null 2>&1; then
       return 0
+    fi
+    if (( i == attempts )); then
+      return 1
     fi
     sleep "${delay}"
   done
@@ -1987,6 +1994,8 @@ bootstrap_wait_for_deployment_rollout() {
   local rollout_output=""
   local progressing_reason=""
   local replica_failure=""
+  local image_failure=""
+  local image_failure_since=-1
 
   echo "[rollout] watching ${namespace}/deploy/${deployment}; waiting for Kubernetes readiness"
   while true; do
@@ -2009,6 +2018,42 @@ bootstrap_wait_for_deployment_rollout() {
       bootstrap_capture_deployment_rollout_diagnostics \
         "${kubectl_path}" "${namespace}" "${deployment}" "${component}" "${pod_selector}"
       return 1
+    fi
+
+    # Keep the wait bounded by the controller deadline, but fail earlier when
+    # Kubernetes has repeatedly reported that a selected container cannot start.
+    if [[ -n "${pod_selector}" ]]; then
+      image_failure="$("${kubectl_path}" -n "${namespace}" get pods --selector="${pod_selector}" -o json 2>/dev/null | python3 -c '
+import json,sys
+try: pods=json.load(sys.stdin).get("items",[])
+except Exception: pods=[]
+bad={"ImagePullBackOff","ErrImagePull","InvalidImageName","CreateContainerConfigError"}
+for pod in pods:
+ for status in (pod.get("status",{}).get("containerStatuses",[]) or [])+(pod.get("status",{}).get("initContainerStatuses",[]) or []):
+  waiting=status.get("state",{}).get("waiting",{}) or {}
+  if waiting.get("reason") in bad:
+   print("|".join((pod.get("metadata",{}).get("name",""),status.get("image",""),waiting.get("reason",""),waiting.get("message",""))))
+   raise SystemExit
+' 2>/dev/null || true)"
+      if [[ -n "${image_failure}" ]]; then
+        local failed_pod="" failed_image="" failed_reason="" failed_message=""
+        IFS='|' read -r failed_pod failed_image failed_reason failed_message <<<"${image_failure}"
+        if (( image_failure_since < 0 )); then image_failure_since=${SECONDS:-0}; fi
+        local image_grace="${BOOTSTRAP_ROLLOUT_IMAGE_FAILURE_GRACE_SECONDS:-150}"
+        local terminal_grace="${BOOTSTRAP_ROLLOUT_TERMINAL_IMAGE_FAILURE_GRACE_SECONDS:-60}"
+        local failed_lower
+        failed_lower="$(printf '%s' "${failed_message}" | tr '[:upper:]' '[:lower:]')"
+        if [[ "${failed_lower}" == *"not found"* || "${failed_lower}" == *"notfound"* || "${failed_lower}" == *"manifest unknown"* || "${failed_lower}" == *"unauthorized"* ]]; then
+          image_grace="${terminal_grace}"
+        fi
+        if (( SECONDS - image_failure_since >= image_grace )); then
+          echo "[rollout] ${namespace}/deploy/${deployment}: pod/${failed_pod} cannot start image ${failed_image}: ${failed_reason}: ${failed_message}" >&2
+          "${kubectl_path}" -n "${namespace}" get events --field-selector="involvedObject.name=${failed_pod}" --sort-by=.lastTimestamp 2>/dev/null | tail -n 4 | sed 's/^/[rollout] event: /' >&2 || true
+          return 1
+        fi
+      else
+        image_failure_since=-1
+      fi
     fi
 
     echo "[rollout] ${namespace}/deploy/${deployment}: still progressing (${rollout_output:-no rollout response})"
