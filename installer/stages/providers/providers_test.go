@@ -200,6 +200,25 @@ func TestSavedValidCredentialsAreReusedWithoutAskingForAnything(t *testing.T) {
 	}
 }
 
+func TestDecliningTheSavedCloudflareTokenAsksForANewOne(t *testing.T) {
+	store := &secrets.Memory{}
+	ns := "github.com/alice/adaetum-cluster"
+	store.Set(ns, keyCloudflare, "cfat_saved")
+	s := step(runner(), store, apis(t, []string{"cfat_saved", "cfat_good"}, []string{"tskey-good"}, devices))
+	env := &engine.Env{}
+	answers := map[string]string{"cloudflare-token": "cfat_good", "cloudflare-zone": "example.com", "tailscale-token": "tskey-good",
+		"cloudflare-reuse-token": "no"}
+	if err := apply(t, s, env, answers); err != nil {
+		t.Fatal(err)
+	}
+	if env.Secret("cloudflare_token") != "cfat_good" {
+		t.Fatalf("the declined token was used: %q", env.Secret("cloudflare_token"))
+	}
+	if v, _ := store.Get(ns, keyCloudflare); v != "" {
+		t.Fatal("the declined token was kept in the credential store")
+	}
+}
+
 func TestARejectedSavedTokenIsForgottenAndAskedForAgain(t *testing.T) {
 	store := &secrets.Memory{}
 	ns := "github.com/alice/adaetum-cluster"

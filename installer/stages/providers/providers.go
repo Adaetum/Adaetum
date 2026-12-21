@@ -215,8 +215,19 @@ func (f *flow) cloudflare(ctx context.Context, existing platform.Profile) error 
 	if tok := f.saved(keyCloudflare); tok != "" {
 		f.say("Found a saved Cloudflare setup token (credential store or .env); validating it before reuse.")
 		if z, err := f.s.API.Zones(ctx, tok); err == nil {
-			token, zones = tok, z
-			f.say("Reusing the validated Cloudflare account token.")
+			// Zone discovery only proves the token can read zones, not that it has every
+			// permission setup needs now, so the operator decides whether to keep it.
+			// A silent run answers the default (keep), so reruns do not change.
+			switch err := engine.ApproveScreen(ctx, f.ui, savedCloudflareTokenScreen()); {
+			case err == nil:
+				token, zones = tok, z
+				f.say("Reusing the validated Cloudflare account token.")
+			case errors.Is(err, engine.ErrDeclined):
+				f.say("Not reusing the saved Cloudflare token; you will be asked for a new one.")
+				f.forget(keyCloudflare)
+			default:
+				return err
+			}
 		} else {
 			f.say("The saved Cloudflare token is no longer valid for zone discovery and was removed.")
 			f.forget(keyCloudflare)
@@ -251,6 +262,21 @@ func (f *flow) cloudflare(ctx context.Context, existing platform.Profile) error 
 	f.env.SetValue("cloudflare_account_id", zone.AccountID)
 	f.env.SetValue("cloudflare_account_name", zone.AccountName)
 	return nil
+}
+
+// savedCloudflareTokenScreen asks whether to keep a Cloudflare token found from an
+// earlier run. Declining makes setup ask for a new one; it does not revoke the old
+// token, which stays in the Cloudflare dashboard until the operator deletes it.
+func savedCloudflareTokenScreen() engine.Screen {
+	return engine.Screen{
+		ID: "cloudflare-reuse-token", Title: "Use the saved Cloudflare token?",
+		Intro: "Setup found a Cloudflare token from an earlier run and it can still read your domains. It may not have the permissions added since it was made.",
+		Steps: []engine.Instruction{
+			{Text: "Choose Make a new one if setup recently started needing more access, or if you are not sure."},
+			{Text: "The old token is not deleted. Remove it in the Cloudflare dashboard if you no longer need it."},
+		},
+		YesLabel: "Use it", NoLabel: "Make a new one",
+	}
 }
 
 func (f *flow) askCloudflareToken(ctx context.Context) (string, []provider.Zone, error) {
