@@ -77,17 +77,17 @@ To do:
 
 Done when a non-technical reader can get through Overview, Backups and Sign in without stopping on a word.
 
-- [ ] Replace jargon on Overview, Backups, Login and Notifications: volume, replicas, pod, cluster, pull request,
+- [x] Replace jargon on Overview, Backups, Login and Notifications: volume, replicas, pod, cluster, pull request,
       cron, agent, access token, OpenBao, tailnet. Keep the technical term in a hover or an Advanced section.
-- [ ] Confirmations on every immediate action: change a role, "Sign out everywhere", remove a notification
+- [x] Confirmations on every immediate action: change a role, "Sign out everywhere", remove a notification
       destination, change a volume's backup mode. Say what changes and who is affected.
-- [ ] Backups: "Protected" and "Set up" say what they do and do not prove ("a recent copy exists; restoring has not been tested").
-- [ ] Overview: no terminal commands in critical text (OpenBao warning in `lib/attention.ts`); say who to ask instead.
-- [ ] Overview: when the cluster is unreachable, say to open the host agent.
-- [ ] Put Notifications and People where they can be found from the sidebar.
-- [ ] People: note that an offline host keeps accepting a removed person until it reconnects.
-- [ ] Never show MFA as available; add the sign-in wording to match.
-- [ ] Accessibility: minimum tap target on `size="1"` controls, text beside the collapsed-sidebar connection dot.
+- [x] Backups: "Protected" and "Set up" say what they do and do not prove ("a recent copy exists; restoring has not been tested").
+- [x] Overview: no terminal commands in critical text (OpenBao warning in `lib/attention.ts`); say who to ask instead.
+- [x] Overview: when the cluster is unreachable, say to open the host agent.
+- [x] Put Notifications and People where they can be found from the sidebar.
+- [x] People: note that an offline host keeps accepting a removed person until it reconnects.
+- [x] Never show MFA as available. Nothing in the UI mentions it, so no change was needed.
+- [x] Accessibility: minimum tap target on `size="1"` controls, text beside the collapsed-sidebar connection dot.
 
 Click: every page at 200% zoom, keyboard only, and on a phone width.
 
@@ -190,6 +190,11 @@ Add each page or flow here as it ships. Clear a line only after a person has use
 - Everything shipped in the React cleanup commits (`323aa40`, `e95f503`, `fe5356c`, `cb9e430`): sidebar with the
   docked assistant, cleanup dialogs, Login modes, Security levers, run detail approvals, Backups storage forms,
   Notifications, People, app detail and sizing tables.
+
+- Phase 1 (`c54f8d6`, `0c1703a`, `7b1e8cc`, `ae00565`): plain wording on Overview, Backups, Login, Profile and
+  Notifications; the "Copy a request" forgot-password button; the four new confirmations and the offline-host
+  note; People and Alerts in the sidebar; the Workloads "display only" line; touch tap targets at 44px; the
+  collapsed connection dot's text alternative. Also check the page at 360px width and 200% zoom.
 
 ## Not planned
 
