@@ -227,7 +227,7 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env, ui engine.UI) error {
 	if err := r.updateCacheBuster(); err != nil {
 		return err
 	}
-	s.progress = newTracker(ui, 3) // ks-worker, ks-publish and iso-build
+	s.progress = newTracker(ui, r.isoStepProgress)
 
 	// 1. Repository credentials must work before anything is published.
 	if err := r.validateSourceAuth(ctx); err != nil {
@@ -394,6 +394,38 @@ func currentBranch(ctx context.Context, s *Step) string {
 // verifyISOs proves each requested architecture was built by this workflow run: the
 // run writes builds/<run id>/<arch>.json naming the ISO key, size and checksum, and
 // the object at that key must still match. The result is kept for the final stage.
+// isoStepProgress reads how far an iso-build step that reports its own progress has
+// got. The workflow publishes it to R2 per architecture; a job's architecture is in
+// its name. Anything unreadable is simply "no detail", never an error.
+func (r *run) isoStepProgress(ctx context.Context, file string, runID int64, job githubapi.Job) (string, float64) {
+	if file != "iso-build.yml" {
+		return "", 0
+	}
+	arch := ""
+	for _, a := range []string{"x86_64", "aarch64"} {
+		if strings.Contains(job.Name, a) {
+			arch = a
+		}
+	}
+	v := r.values
+	if arch == "" || v["R2_ENDPOINT"] == "" {
+		return "", 0
+	}
+	bucket := r2{run: r.s.Run, dir: r.s.Root, endpoint: v["R2_ENDPOINT"], bucket: v["R2_BUCKET"], key: v["R2_ACCESS_KEY_ID"], secret: v["R2_SECRET_ACCESS_KEY"]}
+	body, err := bucket.cat(ctx, fmt.Sprintf("builds/%d/%s.progress", runID, arch))
+	if err != nil {
+		return "", 0
+	}
+	var p struct {
+		Step     string  `json:"step"`
+		Fraction float64 `json:"fraction"`
+	}
+	if json.Unmarshal([]byte(body), &p) != nil {
+		return "", 0
+	}
+	return p.Step, p.Fraction
+}
+
 func (r *run) verifyISOs(ctx context.Context, env *engine.Env, runID int64, arches []string) error {
 	v := r.values
 	bucket := r2{run: r.s.Run, dir: r.s.Root, endpoint: v["R2_ENDPOINT"], bucket: v["R2_BUCKET"], key: v["R2_ACCESS_KEY_ID"], secret: v["R2_SECRET_ACCESS_KEY"]}

@@ -297,8 +297,11 @@ jobs:
             else
               rm -f "${ISO_PATH}"
               echo "Source ISO is not in R2 or does not verify; downloading from Rocky."
-              curl --fail --location --retry 3 --retry-all-errors --silent --show-error \
-                --output "${ISO_PATH}" "${mirror}/${ISO_NAME}"
+              # curl's progress meter goes through the reporter so setup can show
+              # how far the download is, not just that the step is running.
+              curl --fail --location --retry 3 --retry-all-errors --progress-bar \
+                --output "${ISO_PATH}" "${mirror}/${ISO_NAME}" 2>&1 \
+                | python3 .github/scripts/report-progress.py percent "Download golden ISO (if missing)" "${iso_arch}"
               if ! verified; then
                 rm -f "${ISO_PATH}"
                 echo "Downloaded ${ISO_NAME} does not match Rocky's published SHA-256." >&2
@@ -373,6 +376,7 @@ jobs:
             > "${env_file}"
 
           iso_out="dist/iso-out/${ISO_NAME%.iso}-${variant_name}.iso"
+          set -o pipefail
           KS_ENV="${env_file}" \
             KS_SRC_DIR="${ks_src_dir}" \
             KS_OUT_DIR="dist/ks-out/${variant_name}" \
@@ -385,16 +389,24 @@ jobs:
           KS_EMBED_KS="${variant_embed_ks}" \
           KS_FILE_URL="${ks_file_url}" \
           KS_TEMPLATE_FILE_NAME="${ks_template_file_name}" \
-            task iso:build:external
+            task iso:build:external 2>&1 \
+            | python3 .github/scripts/report-progress.py iso "Build ISO variant" "${{ matrix.arch.arch }}"
 
-          aws s3 cp "${iso_out}" \
-            "s3://${R2_BUCKET}/${os_prefix}/${ISO_NAME%.iso}-${variant_name}.iso" \
-            --endpoint-url "${R2_ENDPOINT}"
+          echo "ISO_BUILT_PATH=${iso_out}" >> "$GITHUB_ENV"
+          echo "ISO_OUT_KEY=${os_prefix}/${ISO_NAME%.iso}-${variant_name}.iso" >> "$GITHUB_ENV"
+
+      - name: Upload ISO to R2
+        run: |
+          set -euo pipefail
+          iso_out="${ISO_BUILT_PATH}"
+          aws s3 cp "${iso_out}" "s3://${R2_BUCKET}/${ISO_OUT_KEY}" \
+            --endpoint-url "${R2_ENDPOINT}" 2>&1 | tr '\r' '\n' \
+            | python3 .github/scripts/report-progress.py aws "Upload ISO to R2" "${{ matrix.arch.arch }}"
 
           # Setup proves this run produced the ISO by reading this marker, so an
           # old object or a skipped architecture can never pass for a fresh build.
           printf '{"key":"%s","size":%s,"sha256":"%s"}\n' \
-            "${os_prefix}/${ISO_NAME%.iso}-${variant_name}.iso" \
+            "${ISO_OUT_KEY}" \
             "$(stat -c %s "${iso_out}")" "$(sha256sum "${iso_out}" | cut -d' ' -f1)" \
             > "dist/build-marker.json"
           aws s3 cp dist/build-marker.json \
