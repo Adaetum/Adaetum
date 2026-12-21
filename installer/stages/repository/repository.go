@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
@@ -161,7 +162,12 @@ func (s *Step) usable(ctx context.Context, repo string, m repoMeta) (bool, strin
 // reusableRepositories lists accessible candidates, then applies the same
 // repository safety checks used immediately before connecting an origin.
 func (s *Step) reusableRepositories(ctx context.Context, owner string) ([]string, error) {
-	res, err := s.gh(ctx, "api", "--paginate", "user/repos?visibility=private&affiliation=owner,collaborator,organization_member&per_page=100", "--jq", `.[] | select(.private == true and .fork == false and .permissions.admin == true) | .full_name`)
+	// The list response already carries the metadata lookup() needs. Return those
+	// fields directly so selecting a repository does not cost one extra API request
+	// for every candidate; populated candidates still get the Adaetum marker check.
+	res, err := s.gh(ctx, "api", "--paginate",
+		"user/repos?visibility=private&affiliation=owner,collaborator,organization_member&per_page=100",
+		"--jq", `.[] | select(.private == true and .fork == false and .permissions.admin == true) | {full_name, visibility, fork, size, permissions: {admin: .permissions.admin}}`)
 	if err != nil {
 		return nil, err
 	}
@@ -169,22 +175,21 @@ func (s *Step) reusableRepositories(ctx context.Context, owner string) ([]string
 		return nil, fmt.Errorf("could not list GitHub repositories: %s", strings.TrimSpace(res.Stderr))
 	}
 	var repos []string
-	for _, name := range strings.Split(res.Stdout, "\n") {
-		name = strings.TrimSpace(name)
-		if name == "" {
-			continue
-		}
-		if prefix, _, ok := strings.Cut(name, "/"); !ok || !strings.EqualFold(prefix, owner) {
-			continue
-		}
-		m, state, err := s.lookup(ctx, name)
-		if err != nil {
-			return nil, err
-		}
-		if state == exists {
-			if ok, _ := s.usable(ctx, name, m); ok {
-				repos = append(repos, name)
+	dec := json.NewDecoder(strings.NewReader(res.Stdout))
+	for {
+		var m repoMeta
+		if err := dec.Decode(&m); err != nil {
+			if errors.Is(err, io.EOF) {
+				break
 			}
+			return nil, fmt.Errorf("could not read GitHub's repository list: %w", err)
+		}
+		if prefix, _, ok := strings.Cut(m.FullName, "/"); !ok || !strings.EqualFold(prefix, owner) {
+			continue
+		}
+		name := m.FullName
+		if ok, _ := s.usable(ctx, name, m); ok {
+			repos = append(repos, name)
 		}
 	}
 	return repos, nil

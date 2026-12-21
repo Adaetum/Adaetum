@@ -73,12 +73,12 @@ func TestSimulationSwitchAccountReturnsToSignInWithoutCommands(t *testing.T) {
 
 func TestReusableRepositoriesFiltersUnsafeRepositories(t *testing.T) {
 	f := &sys.Fake{Rules: []sys.Rule{
-		{Prefix: "gh api --paginate user/repos", Result: ok("alice/empty\nalice/recovery\nalice/unrelated\n")},
+		{Prefix: "gh api --paginate user/repos", Result: ok(
+			`{"full_name":"alice/empty","visibility":"private","fork":false,"size":0,"permissions":{"admin":true}}` + "\n" +
+				`{"full_name":"alice/recovery","visibility":"private","fork":false,"size":1,"permissions":{"admin":true}}` + "\n" +
+				`{"full_name":"alice/unrelated","visibility":"private","fork":false,"size":1,"permissions":{"admin":true}}` + "\n")},
 		{Prefix: "gh api repos/alice/recovery/contents/platform.yaml", Result: ok("{}")},
 		{Prefix: "gh api repos/alice/unrelated/contents/platform.yaml", Result: notFound},
-		{Prefix: "gh api repos/alice/empty", Result: ok(meta("private", true, false, 0, "main"))},
-		{Prefix: "gh api repos/alice/recovery", Result: ok(meta("private", true, false, 1, "main"))},
-		{Prefix: "gh api repos/alice/unrelated", Result: ok(meta("private", true, false, 1, "main"))},
 	}}
 	repos, err := newStep(f).reusableRepositories(context.Background(), "alice")
 	if err != nil {
@@ -86,6 +86,11 @@ func TestReusableRepositoriesFiltersUnsafeRepositories(t *testing.T) {
 	}
 	if strings.Join(repos, ",") != "alice/empty,alice/recovery" {
 		t.Fatalf("unexpected candidates: %v", repos)
+	}
+	for _, candidate := range []string{"alice/empty", "alice/recovery", "alice/unrelated"} {
+		if f.Ran("gh api repos/" + candidate + " ") {
+			t.Fatalf("made a redundant metadata request for %s", candidate)
+		}
 	}
 }
 
@@ -107,8 +112,9 @@ func TestRepositoryOwnersAndSelection(t *testing.T) {
 
 func TestReusableRepositoriesRestrictedToChosenOwner(t *testing.T) {
 	f := &sys.Fake{Rules: []sys.Rule{
-		{Prefix: "gh api --paginate user/repos", Result: ok("alice/one\nteam/two\n")},
-		{Prefix: "gh api repos/team/two", Result: ok(meta("private", true, false, 0, "main"))},
+		{Prefix: "gh api --paginate user/repos", Result: ok(
+			`{"full_name":"alice/one","visibility":"private","fork":false,"size":0,"permissions":{"admin":true}}` + "\n" +
+				`{"full_name":"team/two","visibility":"private","fork":false,"size":0,"permissions":{"admin":true}}` + "\n")},
 	}}
 	repos, err := newStep(f).reusableRepositories(context.Background(), "TEAM")
 	if err != nil || strings.Join(repos, ",") != "team/two" {
