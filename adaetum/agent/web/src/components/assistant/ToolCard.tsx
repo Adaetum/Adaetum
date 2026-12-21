@@ -3,7 +3,7 @@ import { Badge, Button, Card, Code, Flex, Text } from "@radix-ui/themes";
 import { useState } from "react";
 import { StatusBadge } from "../StatusBadge";
 import type { ToolCall } from "../../lib/assistantApi";
-import { LaunchSummary, TOOL_LABEL, TOOL_TONE, launchSummary, toolFromProps } from "./toolCardModel";
+import { LaunchSummary, TOOL_LABEL, TOOL_TONE, launchSummary, toolFromProps, toolMayContainPersonalData } from "./toolCardModel";
 
 const CODE_STYLE = { whiteSpace: "pre-wrap", display: "block", overflowWrap: "anywhere" } as const;
 
@@ -90,6 +90,7 @@ export function ToolCard(props: ToolCallMessagePartProps) {
           <StatusBadge tone={state.tone}>{state.label}</StatusBadge>
         </Flex>
         {launch && <Text size="2" color="gray">{launch.detail}</Text>}
+        {toolMayContainPersonalData(tool.name) && <Text size="1" color="gray">Logs may contain personal data.</Text>}
         <ToolInput input={input} launch={launch} />
         {tool.status === "pending" && <ApprovalActions launch={launch} respond={props.respondToApproval} />}
         <ToolResult tool={tool} />

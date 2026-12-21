@@ -19,6 +19,7 @@ import { setSharePage, useSharePage } from "../../lib/preferences";
 import { useToken } from "../../lib/auth";
 import { Login } from "../../pages/Login";
 import { ToolCard } from "./ToolCard";
+import { hasReadTool } from "./toolCardModel";
 import "./assistant.css";
 
 // The assistant's side drawer. The conversation itself lives in the agent and is read
@@ -115,6 +116,7 @@ export default function AssistantDrawer({ conversation, status, statusError, pag
 
 function Thread({ conversation, status, page }: { conversation: ConversationHook; status: AssistantStatus; page: () => string }) {
   const { items, state, error, send, decide, stop } = conversation;
+  const readToolUsed = hasReadTool(items);
   const messages = useMemo(() => toMessages(items, state), [items, state]);
 
   const runtime = useExternalStoreRuntime<ThreadMessageLike>({
@@ -138,6 +140,11 @@ function Thread({ conversation, status, page }: { conversation: ConversationHook
         <Text size="1" color="gray" className="assistant-note">
           Powered by {status.model} ({status.provider ?? "an outside AI service"}{status.endpoint ? `, ${status.endpoint}` : ""}). What you type and what it reads from the agent is sent there. Changes need your approval.
         </Text>
+        {readToolUsed && (
+          <Text size="1" color="gray" className="assistant-note" role="status">
+            Tool results from this conversation are sent to that AI service too.
+          </Text>
+        )}
         <ThreadPrimitive.Viewport className="assistant-viewport">
           <ThreadPrimitive.Empty>
             <div className="assistant-empty">

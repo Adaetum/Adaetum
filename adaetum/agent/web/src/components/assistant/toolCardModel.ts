@@ -1,5 +1,6 @@
 import type { ToolCallMessagePartProps } from "@assistant-ui/react";
 import type { ToolCall } from "../../lib/assistantApi";
+import type { Item } from "../../lib/assistantApi";
 import type { ToolArtifact } from "../../lib/assistantMessages";
 import { Tone } from "../../lib/status";
 
@@ -23,6 +24,14 @@ export const TOOL_LABEL: Record<string, string> = {
   recall: "Look through memory",
   forget: "Forget a memory",
 };
+
+export function hasReadTool(items: readonly Item[]): boolean {
+  return items.some((item) => item.kind === "tool" && item.tool !== undefined && !item.tool.mutates);
+}
+
+export function toolMayContainPersonalData(name: string): boolean {
+  return name === "read_pod_logs";
+}
 
 export const TOOL_TONE: Record<ToolCall["status"], { label: string; tone: Tone }> = {
   pending: { label: "Waiting for you", tone: "amber" },

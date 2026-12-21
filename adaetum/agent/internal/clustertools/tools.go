@@ -59,6 +59,19 @@ func integer(description string) map[string]any {
 	return map[string]any{"type": "integer", "description": description}
 }
 
+func validDNSName(value string, max int) bool {
+	if len(value) == 0 || len(value) > max || value[0] == '-' || value[len(value)-1] == '-' {
+		return false
+	}
+	for _, r := range value {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '.' {
+			continue
+		}
+		return false
+	}
+	return !strings.Contains(value, "..")
+}
+
 // Tools returns the tool set.
 func Tools(api agentapi.Client, options Options) []mcp.Tool {
 	via := options.Via
@@ -258,6 +271,92 @@ func Tools(api agentapi.Client, options Options) []mcp.Tool {
 			Description: "Which of the cluster's servers are running the Adaetum agent: missing, quiet, out of date or fine; machines waiting for approval; agents on machines outside the cluster; and the install plan. Read-only.",
 			InputSchema: object(map[string]any{}),
 			Call:        get("/api/v1/cluster"),
+		},
+		{
+			Name: "get_app_diagnostics", Group: "apps",
+			Description: "Read a compact, bounded diagnosis of one app workload: ready/desired copies, matching pod readiness and restart counts, recent warning events, and CPU/memory requests versus current use when metrics are available. Uses the existing read-only cluster inspector; no secrets are returned. The inspector currently does not expose last termination reasons, so do not infer them. Read-only.",
+			InputSchema: object(map[string]any{
+				"namespace": text("Exact workload namespace (1 to 63 characters)."),
+				"app":       text("Exact Deployment, StatefulSet or DaemonSet name (1 to 253 characters)."),
+			}, "namespace", "app"),
+			Call: func(ctx context.Context, raw json.RawMessage) (any, error) {
+				var in struct {
+					Namespace string `json:"namespace"`
+					App       string `json:"app"`
+				}
+				if err := json.Unmarshal(raw, &in); err != nil || !validDNSName(in.Namespace, 63) || !validDNSName(in.App, 253) {
+					return nil, errors.New("give a valid namespace and workload name")
+				}
+				var report struct {
+					RKE2 struct {
+						Workloads []struct {
+							Kind, Namespace, Name string
+							Desired, Ready        int
+						} `json:"workloads"`
+						Pods []struct {
+							Namespace, Name, Phase, Reason             string
+							ReadyContainers, TotalContainers, Restarts int
+							CPURequestMillis, MemoryRequestBytes       int64
+							HasUsage                                   bool
+							CPUMillis, MemoryBytes                     int64
+							Containers                                 []struct {
+								Name         string
+								RestartCount int
+								HasPrevious  bool
+							} `json:"containers"`
+						} `json:"pods"`
+						Events []struct {
+							Namespace, Object, Reason, Message, LastSeen string
+							Count                                        int
+						} `json:"events"`
+					} `json:"rke2"`
+				}
+				if err := api.Do(ctx, "GET", "/api/v1/inspect", nil, &report); err != nil {
+					return nil, err
+				}
+				var workload *struct {
+					Kind, Namespace, Name string
+					Desired, Ready        int
+				}
+				for i := range report.RKE2.Workloads {
+					w := &report.RKE2.Workloads[i]
+					if w.Namespace == in.Namespace && w.Name == in.App {
+						workload = w
+						break
+					}
+				}
+				if workload == nil {
+					return nil, fmt.Errorf("no workload %q in namespace %q", in.App, in.Namespace)
+				}
+				pods := make([]any, 0, 12)
+				for _, pod := range report.RKE2.Pods {
+					if pod.Namespace != in.Namespace || !strings.HasPrefix(pod.Name, in.App+"-") || len(pods) == 12 {
+						continue
+					}
+					pods = append(pods, map[string]any{
+						"name": pod.Name, "phase": pod.Phase, "reason": pod.Reason,
+						"readyContainers": pod.ReadyContainers, "totalContainers": pod.TotalContainers,
+						"restarts": pod.Restarts, "containers": pod.Containers,
+						"cpuRequestMillis": pod.CPURequestMillis, "memoryRequestBytes": pod.MemoryRequestBytes,
+						"hasUsage": pod.HasUsage, "cpuMillis": pod.CPUMillis, "memoryBytes": pod.MemoryBytes,
+					})
+				}
+				events := make([]any, 0, 8)
+				for _, event := range report.RKE2.Events {
+					if event.Namespace == in.Namespace && strings.HasPrefix(event.Object, "Pod/"+in.App+"-") && len(events) < 8 {
+						message := event.Message
+						if len(message) > 400 {
+							message = message[:400] + "…"
+						}
+						events = append(events, map[string]any{"object": event.Object, "reason": event.Reason, "message": message, "count": event.Count, "lastSeen": event.LastSeen})
+					}
+				}
+				return map[string]any{
+					"kind": workload.Kind, "namespace": workload.Namespace, "app": workload.Name,
+					"desired": workload.Desired, "ready": workload.Ready, "pods": pods,
+					"warningEvents": events, "lastTerminationReason": "not exposed by the existing inspector",
+				}, nil
+			},
 		},
 		{
 			Name:        "list_playbooks",

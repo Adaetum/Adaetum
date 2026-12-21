@@ -93,7 +93,7 @@ func TestEveryToolThatChangesSomethingSaysSoAndReadersDoNot(t *testing.T) {
 		"propose_agent_release": true, "propose_change_with_preview": true, "set_volume_backup_mode": true, "set_backup_default_rule": true, "set_backup_schedules": true, "set_sync_settings": true, "remove_backup_storage": true, "launch_playbook": true, "cancel_playbook_run": true, "run_host_command": true, "create_join_token": true,
 		"approve_host": true, "set_security_setting": true, "forget": true, "set_embedding": true, "reembed_memories": true,
 	}
-	reads := []string{"get_embedding", "test_embedding", "get_cluster", "list_playbooks", "list_playbook_runs", "get_playbook_run", "get_security_settings", "recall", "remember", "search_apps", "preview_app_install", "get_backups", "get_backup_default_rule", "read_pod_logs"}
+	reads := []string{"get_embedding", "test_embedding", "get_cluster", "get_app_diagnostics", "list_playbooks", "list_playbook_runs", "get_playbook_run", "get_security_settings", "recall", "remember", "search_apps", "preview_app_install", "get_backups", "get_backup_default_rule", "read_pod_logs"}
 	seen := map[string]bool{}
 	for _, tool := range Tools(agentapi.Client{}, Options{}) {
 		seen[tool.Name] = true
@@ -116,6 +116,46 @@ func TestEveryToolThatChangesSomethingSaysSoAndReadersDoNot(t *testing.T) {
 			t.Errorf("%s is marked as changing things but is not on the list of changers", tool.Name)
 		}
 	}
+}
+
+func TestGetAppDiagnosticsIsBoundedAndRejectsUnknownWorkload(t *testing.T) {
+	var requests int
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/inspect", func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		_, _ = w.Write([]byte(`{"rke2":{"workloads":[{"kind":"Deployment","namespace":"apps","name":"web","desired":2,"ready":1}],"pods":[{"namespace":"apps","name":"web-abc","phase":"Running","readyContainers":1,"totalContainers":1,"restarts":3,"hasUsage":true,"cpuMillis":20,"memoryBytes":1024,"containers":[{"name":"web","restartCount":3,"hasPrevious":true}]}],"events":[{"namespace":"apps","object":"Pod/web-abc","reason":"BackOff","message":"waiting","count":2,"lastSeen":"2026-06-01T00:00:00Z"}]}}`))
+	})
+	api := agentapi.Client{HTTP: &http.Client{Transport: agentapi.ServeTransport{Handler: mux}}, URL: "http://agent"}
+	tools := Tools(api, Options{})
+	got, err := call(t, tools, "get_app_diagnostics", map[string]any{"namespace": "apps", "app": "web"})
+	if err != nil || !strings.Contains(string(mustJSON(t, got)), `"warningEvents"`) {
+		t.Fatalf("diagnostics: %v %v", got, err)
+	}
+	if _, err := call(t, tools, "get_app_diagnostics", map[string]any{"namespace": "apps", "app": "missing"}); err == nil || !strings.Contains(err.Error(), "no workload") {
+		t.Fatalf("unknown app must fail clearly: %v", err)
+	}
+	before := requests
+	for _, input := range []map[string]any{
+		{"namespace": "../apps", "app": "web"},
+		{"namespace": strings.Repeat("a", 64), "app": "web"},
+		{"namespace": "apps", "app": strings.Repeat("a", 254)},
+	} {
+		if _, err := call(t, tools, "get_app_diagnostics", input); err == nil {
+			t.Errorf("invalid or over-limit input accepted: %#v", input)
+		}
+	}
+	if requests != before {
+		t.Fatal("invalid names must be refused before a cluster read")
+	}
+}
+
+func mustJSON(t *testing.T, value any) []byte {
+	t.Helper()
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }
 
 func TestReadPodLogsCallsSameBoundedEndpoint(t *testing.T) {
