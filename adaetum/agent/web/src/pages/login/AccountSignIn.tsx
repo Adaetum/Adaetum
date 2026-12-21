@@ -57,7 +57,10 @@ export function AccountSignIn({ onDone }: { onDone: () => void }) {
         <Button type="submit" disabled={busy || !email.trim() || !password}>{busy ? "Signing in…" : "Sign in"}</Button>
       </Flex>
       <Flex direction="column" gap="2" mt="3">
-        <Text size="2" color="gray">Forgot your password? Ask an owner of this server to reset it for you.</Text>
+        <Text size="2" color="gray">
+          Forgot your password? Ask an owner of this server to reset it. If there is no owner you can ask, use the{" "}
+          <a href="https://github.com/Adaetum/Adaetum/blob/main/adaetum/agent/docs/recovery-login.md#if-the-only-owner-is-locked-out">locked-out recovery steps</a>.
+        </Text>
         <Button type="button" variant="soft" color="gray" size="2" onClick={() => void copyRequest()}>Copy a request</Button>
         <Text size="2" color="gray" role="status" aria-live="polite">{copyStatus}</Text>
       </Flex>

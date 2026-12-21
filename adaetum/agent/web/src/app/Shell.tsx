@@ -1,7 +1,7 @@
 import { Throbber } from "../components/Throbber";
-import { Callout, Flex, Text } from "@radix-ui/themes";
+import { Button, Callout, Flex, Text } from "@radix-ui/themes";
 import { Activity, TriangleAlert } from "lucide-react";
-import { ReactNode } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import { Report } from "../api";
 import { useConnection } from "../lib/connection";
 import { useAssistant } from "../components/assistant/AssistantProvider";
@@ -14,6 +14,9 @@ import { useNow } from "./useReport";
 import { landingPath } from "./routes";
 import { useViewMode } from "../lib/preferences";
 import { useMe } from "../lib/session";
+import { subscribeAuthRequired } from "../lib/auth";
+import { errorText } from "../lib/errorText";
+import { Login } from "../pages/Login";
 
 interface ShellProps {
   report: Report | null;
@@ -33,6 +36,8 @@ interface ShellProps {
 }
 
 export function Shell({ report, error, refreshing, updatedAt, refresh, location, intervalMs, locked = false, clusterOnly = false, children }: ShellProps) {
+  const [needsSignIn, setNeedsSignIn] = useState(false);
+  useEffect(() => subscribeAuthRequired(() => setNeedsSignIn(true)), []);
   const shellState = useShellState({ error, updatedAt, location, intervalMs, clusterOnly, refresh });
   const { collapsed, toggleSidebar, connection, refreshAll } = shellState;
   const { assistant, meLoading } = shellState;
@@ -66,8 +71,17 @@ export function Shell({ report, error, refreshing, updatedAt, refresh, location,
         </Flex>
       </aside>
       <main className="content" id="main" tabIndex={-1}>
-        {error && report && <StaleBanner error={error} clusterUnreachable={shellState.clusterUnreachable} />}
-        {children}
+        {needsSignIn ? (
+          <>
+            <Text role="status" mb="4">Your sign-in ended. Sign in again.</Text>
+            <Login rejected={true} onSignedIn={() => { setNeedsSignIn(false); refresh(); }} />
+          </>
+        ) : (
+          <>
+            {error && report && <StaleBanner error={error} clusterUnreachable={shellState.clusterUnreachable} onRetry={refresh} />}
+            {children}
+          </>
+        )}
       </main>
     </div>
   );
@@ -98,13 +112,16 @@ function useShellState({ error, updatedAt, location, intervalMs, clusterOnly, re
   return { collapsed, toggleSidebar, connection, refreshAll, assistant, meLoading, navLocation, clusterUnreachable: link.connection?.role === "host" && link.connection.cluster === "unreachable" };
 }
 
-function StaleBanner({ error, clusterUnreachable }: { error: string; clusterUnreachable: boolean }) {
+function StaleBanner({ error, clusterUnreachable, onRetry }: { error: string; clusterUnreachable: boolean; onRetry: () => void }) {
+  const formatted = errorText(error);
   return (
     <Callout.Root color="amber" size="1" mb="4" role="status" className="stale-banner">
       <Callout.Icon><TriangleAlert size={16} /></Callout.Icon>
       <Callout.Text>
-        Showing the last successful report. Adaetum's server helper could not be reached: {error}
+        Showing the last successful report. {formatted.message}
         {clusterUnreachable && " The cluster view is unavailable here; open the Adaetum server helper on the cluster to see it."}
+        <Button size="1" variant="soft" ml="2" onClick={onRetry}>Retry</Button>
+        {formatted.technicalDetail && <details><summary>Technical detail</summary><Text as="p" size="1">{formatted.technicalDetail}</Text></details>}
       </Callout.Text>
     </Callout.Root>
   );

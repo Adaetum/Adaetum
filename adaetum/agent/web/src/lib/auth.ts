@@ -23,6 +23,12 @@ import { trackBusy } from "./busy";
 const TOKEN_KEY = "adaetum.agentToken";
 let memoryToken = "";
 const listeners = new Set<() => void>();
+const AUTH_REQUIRED_EVENT = "adaetum-auth-required";
+
+export function subscribeAuthRequired(listener: () => void): () => void {
+  window.addEventListener(AUTH_REQUIRED_EVENT, listener);
+  return () => window.removeEventListener(AUTH_REQUIRED_EVENT, listener);
+}
 
 export const tokenStore = {
   get(): string {
@@ -72,6 +78,9 @@ export async function authedFetch(input: string, init: RequestInit & { quiet?: b
   if (token) headers.set("Authorization", `Bearer ${token}`);
   const sent = fetch(input, { ...request, headers });
   const response = await (quiet ? sent : trackBusy(sent));
-  if (response.status === 401) throw new AuthRequiredError();
+  if (response.status === 401) {
+    window.dispatchEvent(new Event(AUTH_REQUIRED_EVENT));
+    throw new AuthRequiredError();
+  }
   return response;
 }

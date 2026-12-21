@@ -34,6 +34,11 @@ export function TokenSignIn({ rejected, onSignedIn }: { rejected: boolean; onSig
           <Code variant="ghost">sudo cat /etc/adaetum/agent-token</Code>.
         </Text>
         <Text size="1" color="gray">Operators may know this as an access token.</Text>
+        <Text size="2" color="gray">
+          No owner to ask? Use the{" "}
+          <a href="https://github.com/Adaetum/Adaetum/blob/main/adaetum/agent/docs/recovery-login.md#if-the-only-owner-is-locked-out">locked-out recovery steps</a>{" "}
+          to regain access and create an owner.
+        </Text>
         {checking && <Text color="gray" size="2">Checking the token…</Text>}
         {rejected && !checking && <Problem>That token wasn't accepted. Check it and try again.</Problem>}
         <label htmlFor={tokenId}>

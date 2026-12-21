@@ -23,6 +23,7 @@ import {
 } from "../lib/automationApi";
 import { formatAgo, plural } from "../lib/format";
 import { Tone } from "../lib/status";
+import { errorText } from "../lib/errorText";
 
 const RUN_STATUS: Record<RunStatus, { label: string; tone: Tone }> = {
   success: { label: "Succeeded", tone: "green" },
@@ -33,6 +34,7 @@ const RUN_STATUS: Record<RunStatus, { label: string; tone: Tone }> = {
 
 export function Automation({ location }: { location: AppLocation }) {
   const { data, error, loading, refresh } = useAutomation();
+  const formattedError = error ? errorText(error) : null;
   const now = new Date(useNow(30_000));
 
   return (
@@ -47,10 +49,7 @@ export function Automation({ location }: { location: AppLocation }) {
         }
       />
       {error && !data ? (
-        <Callout.Root color="red" role="alert">
-          <Callout.Icon><CircleAlert size={16} /></Callout.Icon>
-          <Callout.Text>Couldn't read the automation state: {error}.</Callout.Text>
-        </Callout.Root>
+        <AutomationError message={formattedError?.message} technicalDetail={formattedError?.technicalDetail} onRetry={refresh} />
       ) : !data ? (
         <Flex direction="column" gap="4" aria-busy="true" aria-label="Loading">
           <Skeleton height="96px" />
@@ -60,6 +59,19 @@ export function Automation({ location }: { location: AppLocation }) {
         <Content data={data} now={now} location={location} />
       )}
     </>
+  );
+}
+
+function AutomationError({ message, technicalDetail, onRetry }: { message?: string; technicalDetail?: string; onRetry: () => void }) {
+  return (
+    <Callout.Root color="red" role="alert">
+      <Callout.Icon><CircleAlert size={16} /></Callout.Icon>
+      <Callout.Text>
+        Couldn't read the automation state: {message}
+        <Button size="1" variant="soft" ml="2" onClick={onRetry}>Retry</Button>
+        {technicalDetail && <details><summary>Technical detail</summary><Text as="p" size="1">{technicalDetail}</Text></details>}
+      </Callout.Text>
+    </Callout.Root>
   );
 }
 

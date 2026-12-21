@@ -171,10 +171,10 @@ body { margin: 0; }
 .split {
   display: grid;
   gap: var(--space-4);
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
 }
 
-.table-scroll { overflow-x: auto; }
+.table-scroll { overflow-x: auto; max-width: 100%; border-radius: var(--radius-2); }
 .table-scroll table { width: 100%; }
 /* Short values (node, counts, badges) stay on one line; the first column and
    explicitly wrapping content (.clamp, .mono) may wrap. */
@@ -185,6 +185,10 @@ body { margin: 0; }
    inner scroll area, which would be a second, unfocusable one. */
 .table-scroll .rt-ScrollAreaRoot, .table-scroll .rt-ScrollAreaViewport { overflow: visible !important; }
 .table-scroll:focus-visible { outline: 2px solid var(--focus-8); outline-offset: 2px; }
+.basic-hidden-hint { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1); margin: 0 0 var(--space-3); color: var(--gray-11); font-size: var(--font-size-1); }
+.basic-advanced-links { margin-top: var(--space-2); }
+.basic-advanced-links > summary { padding: var(--space-2) var(--space-3); color: var(--gray-10); font-size: var(--font-size-1); }
+.basic-advanced-links .nav-link { padding-left: var(--space-5); font-size: var(--font-size-1); }
 
 .sort-button {
   display: inline-flex;

@@ -51,6 +51,14 @@ export function Login({ rejected, onSignedIn }: LoginProps) {
             {useToken ? "Sign in with an account instead" : "Use the emergency sign-in code instead"}
           </Button>
         )}
+
+        <details>
+          <summary style={{ cursor: "pointer", color: "var(--gray-11)", fontSize: "var(--font-size-1)" }}>Locked out?</summary>
+          <p style={{ color: "var(--gray-11)", fontSize: "var(--font-size-2)", marginBottom: 0 }}>
+            Use the cluster emergency token to sign in, create or restore an owner, then replace the token.{" "}
+            <a href="https://github.com/Adaetum/Adaetum/blob/main/adaetum/agent/docs/recovery-login.md#if-the-only-owner-is-locked-out">Read the recovery steps</a>.
+          </p>
+        </details>
       </Flex>
     </Card>
   );

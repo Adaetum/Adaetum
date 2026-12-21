@@ -20,6 +20,60 @@ choice is wrong.
    time-limited, confirmed, recorded) and runs the break-glass playbooks.
 7. The host is repaired, Kubernetes recovers, the pods return, and everything syncs.
 
+## If the only owner is locked out
+
+Use the cluster agent's emergency access token to get back in, then create or restore
+an owner account before retiring the token. The token is stored on the agent's
+persistent volume, so a pod restart does not replace it.
+
+1. From an operator machine with access to the cluster, read the existing token
+   (keep the output private):
+
+   ```sh
+   kubectl exec -n adaetum deployment/adaetum-cluster-agent -c agent -- cat /data/access-token
+   ```
+
+2. In the cluster agent sign-in page choose **Use the emergency sign-in code
+   instead**, paste the token, and sign in. The token is accepted as owner-level
+   access.
+
+3. If the sign-in page offers first-owner setup because there are no accounts,
+   create the owner there using the setup code from the auth container:
+
+   ```sh
+   kubectl exec -n adaetum deployment/adaetum-cluster-agent -c auth -- cat /data/auth/setup-code
+   ```
+
+   Otherwise, while signed in with the token, open People and add an owner account.
+   Verify that the new owner can sign in in a separate session before continuing.
+
+4. Mint a replacement in the running agent container. The CLI refuses to overwrite
+   an existing file, so move the old token aside first. This briefly leaves the
+   running agent using its current in-memory token; do not restart until the new
+   file exists:
+
+   ```sh
+   kubectl exec -n adaetum deployment/adaetum-cluster-agent -c agent -- \
+     sh -ec 'mv /data/access-token /data/access-token.retired && adaetum-agent token create -file /data/access-token && chmod 600 /data/access-token'
+   kubectl rollout restart -n adaetum deployment/adaetum-cluster-agent
+   kubectl rollout status -n adaetum deployment/adaetum-cluster-agent
+   ```
+
+   On the sign-in page, choose the emergency sign-in code and read the replacement
+   with the same `kubectl exec ... cat /data/access-token` command from step 1.
+   Sign in with it and confirm the new owner still works. Then remove the retired
+   token file:
+
+   ```sh
+   kubectl exec -n adaetum deployment/adaetum-cluster-agent -c agent -- rm /data/access-token.retired
+   ```
+
+   **Not verified:** the exact live-cluster `kubectl exec`/rollout behavior and
+   whether the deployed images contain `sh`, `cat`, and `rm` at the paths used.
+   The manifest confirms the mounted paths, container names, CLI, and persistent
+   volume; validate these commands against the deployed image before relying on
+   them during an incident.
+
 The point of the product: **a layman with a dead cluster can still sign in with their
 own account and fix it.** An access token they would have to remember is not an
 answer (the token stays as an admin and command-line path only).

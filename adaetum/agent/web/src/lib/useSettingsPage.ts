@@ -1,9 +1,6 @@
 import { useCallback, useState } from "react";
 import { AuthRequiredError } from "./auth";
-
-function messageOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
+import { errorText } from "./errorText";
 
 // useSettingsPage is the loading and saving shell shared by the AI model and embedding
 // pages: it fetches the server's state, remembers whether sign-in is needed, and runs one
@@ -24,8 +21,10 @@ export function useSettingsPage<S, Busy extends string>(fetchState: () => Promis
       setNeedsSignIn(false);
       return next;
     } catch (err) {
-      if (err instanceof AuthRequiredError) setNeedsSignIn(true);
-      else setError(messageOf(err));
+      if (err instanceof AuthRequiredError) {
+        setNeedsSignIn(true);
+        setError("Your sign-in ended. Sign in again.");
+      } else setError(errorText(err).message);
       return null;
     }
   }, [fetchState]);
@@ -37,7 +36,7 @@ export function useSettingsPage<S, Busy extends string>(fetchState: () => Promis
     try {
       await action();
     } catch (err) {
-      setError(messageOf(err));
+      setError(errorText(err).message);
     } finally {
       setBusy(null);
     }

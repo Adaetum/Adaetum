@@ -15,7 +15,7 @@ import { Home } from "../pages/Home";
 import { History } from "../pages/History";
 import { AppLocation } from "./routes";
 import { useMe } from "../lib/session";
-import { setViewIdentity, useViewMode } from "../lib/preferences";
+import { setViewIdentity, setViewMode, useViewMode } from "../lib/preferences";
 import { landingPath } from "./routes";
 
 interface RouteContentProps {
@@ -35,7 +35,20 @@ export function RouteContent({ report, error, clusterOnly, location, refresh }: 
   const landing = landingPath(location.hasExplicitHash, mode);
   if (!location.hasExplicitHash && meLoading) return <Loading />;
   const path = landing ?? location.path;
-  return <RouteOutcome path={path} report={report} error={error} clusterOnly={clusterOnly} location={location} refresh={refresh} />;
+  const basicPaths = ["home", "workloads", "backups", "notifications", "people"];
+  const canSeeHistory = Boolean(me?.viaToken || me?.role === "admin" || me?.role === "owner");
+  const hiddenInBasic = mode === "basic" && !basicPaths.includes(location.path) && !(location.path === "history" && canSeeHistory);
+  return (
+    <>
+      {hiddenInBasic && (
+        <p className="basic-hidden-hint">
+          This page is hidden in the Basic menu.{" "}
+          <Button variant="ghost" size="1" onClick={() => setViewMode("advanced")}>Show the full menu</Button>
+        </p>
+      )}
+      <RouteOutcome path={path} report={report} error={error} clusterOnly={clusterOnly} location={location} refresh={refresh} />
+    </>
+  );
 }
 
 function RouteOutcome({ path, report, error, clusterOnly, location, refresh }: RouteContentProps & { path: string }) {

@@ -23,8 +23,7 @@ export function SidebarNav({ location, collapsed }: { location: AppLocation; col
   const { me } = useMe();
   const basicPaths: RouteId[] = ["home", "workloads", "backups", "notifications", "people", "history"];
   const canSeeHistory = Boolean(me?.viaToken || me?.role === "admin" || me?.role === "owner");
-  const routes = ROUTES.filter((route) => (route.id !== "history" || canSeeHistory) && (advanced || basicPaths.includes(route.id) || route.id === location.path));
-  const currentIsHidden = !advanced && !basicPaths.includes(location.path);
+  const routes = ROUTES.filter((route) => (route.id !== "history" || canSeeHistory) && (advanced || basicPaths.includes(route.id)));
   return (
     <nav aria-label="Primary" className="nav">
       {routes.map((route) => {
@@ -51,7 +50,13 @@ export function SidebarNav({ location, collapsed }: { location: AppLocation; col
         </a>
         );
       })}
-      {currentIsHidden && <span className="visually-hidden" role="status">You are in a page the Basic menu hides.</span>}
+      {!advanced && (me?.role === "admin" || me?.role === "owner") && (
+        <details className="basic-advanced-links">
+          <summary>More</summary>
+          <a className="nav-link" href={hrefFor({ path: "automation" })}>Automation</a>
+          <a className="nav-link" href="#/settings?tab=security">Security</a>
+        </details>
+      )}
     </nav>
   );
 }
