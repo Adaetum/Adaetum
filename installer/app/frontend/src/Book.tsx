@@ -260,7 +260,7 @@ export default function Book({ pageIndex, chapter, title, className = "", chapte
       return () => window.clearTimeout(fallback);
     }
     return undefined;
-  }, [closing, motion, reduced, returnToCover, onClosed]);
+  }, [closing, motion, reduced, returnToCover, onClosed, pages.length]);
 
   function handleInit() {
     ready.current = true;
