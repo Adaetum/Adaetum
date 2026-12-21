@@ -20,6 +20,11 @@ export function ConnectionStatus({
   return (
     <Flex align="center" justify="between" gap="2">
       <Flex direction="column" title={collapsed ? `${connection.label}. ${connection.detail}` : undefined}>
+        {collapsed && (
+          <span className="visually-hidden" role="status">
+            Connection status: {connection.label}. {connection.detail}
+          </span>
+        )}
         <Flex align="center" gap="2">
           <span className={`status-dot ${connection.color}`} aria-hidden />
           <Text size="2" weight="medium" className="label">{connection.label}</Text>

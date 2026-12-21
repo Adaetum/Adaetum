@@ -105,6 +105,42 @@ body { margin: 0; }
 .status-dot.amber { background: var(--amber-9); }
 .status-dot.red { background: var(--red-9); }
 
+/* Keep the collapsed connection state available without changing the icon-rail
+   layout. Unlike .label, this text remains in the accessibility tree. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Touch users need room to hit compact Radix controls. Restrict the larger
+   targets to coarse pointers so the desktop density remains unchanged. These
+   rules change vertical sizing only (and icon-button width), never table width. */
+@media (pointer: coarse) {
+  .rt-Button,
+  .rt-IconButton,
+  .rt-SelectTrigger,
+  .rt-TabsTrigger,
+  .rt-TextFieldRoot,
+  .rt-CheckboxRoot,
+  .rt-SwitchRoot,
+  .rt-SegmentedControlItem,
+  .nav-link,
+  .sort-button {
+    min-height: 44px;
+  }
+
+  .rt-IconButton {
+    min-width: 44px;
+  }
+}
+
 /* border-box so padding does not push the column past its grid cell. */
 /* The signed-out screen: just the sign-in card, centred, with none of the shell around it. */
 .lock-screen { box-sizing: border-box; min-height: 100vh; padding: var(--space-4); display: flex; align-items: center; justify-content: center; }
@@ -186,6 +222,7 @@ body { margin: 0; }
 @media (max-width: 560px) {
   .attention-item { flex-wrap: wrap; padding-bottom: var(--space-3); }
   .attention-fix { margin: 0 0 0 var(--space-4); }
+  .split { grid-template-columns: minmax(0, 1fr); }
 }
 .attention-row {
   display: flex;
