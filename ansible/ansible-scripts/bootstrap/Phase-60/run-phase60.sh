@@ -968,6 +968,7 @@ pin_ansible_runner_gitops_image() {
   local pf_log=""
   local pf_pid=""
   local clone_log=""
+  local pf_ready=0
   local owner="${GITEA_SEED_TARGET_OWNER:-gitea-admin}"
   local repo="${GITEA_SEED_TARGET_REPO:-cluster}"
   local old_tag=""
@@ -1013,11 +1014,22 @@ pin_ansible_runner_gitops_image() {
   pf_port="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')"
   "${kubectl_bin}" -n gitea port-forward "pod/${pod}" "${pf_port}:3000" >"${pf_log}" 2>&1 &
   pf_pid=$!
+  # Install cleanup before probing: an early port-forward or curl failure must not
+  # leave a background kubectl process behind during first-boot retries.
+  trap 'kill "${pf_pid:-}" >/dev/null 2>&1 || true; wait "${pf_pid:-}" >/dev/null 2>&1 || true; rm -rf "${tmp_dir:-}"; trap - RETURN' RETURN
   repo_url="http://127.0.0.1:${pf_port}/${owner}/${repo}.git"
-  for _ in $(seq 1 15); do
-    curl -fsS --connect-timeout 1 --max-time 2 "http://127.0.0.1:${pf_port}/api/v1/version" >/dev/null 2>&1 && break
-    sleep 1
+  for attempt in $(seq 1 15); do
+    if curl -fsS --connect-timeout 1 --max-time 2 "http://127.0.0.1:${pf_port}/api/v1/version" >/dev/null 2>&1; then
+      pf_ready=1
+      break
+    fi
+    if (( attempt < 15 )); then sleep 1; fi
   done
+  if [[ "${pf_ready}" != "1" ]]; then
+    echo "[phase60] Gitea port-forward to pod/${pod} did not become ready on 127.0.0.1:${pf_port}; log follows" >&2
+    tail -n 10 "${pf_log}" 2>/dev/null | sed 's/^/[phase60]   /' >&2 || true
+    return 1
+  fi
   askpass="${tmp_dir}/askpass.sh"
   cat >"${askpass}" <<'SH'
 #!/bin/sh
@@ -1029,10 +1041,6 @@ SH
   chmod 0700 "${askpass}"
   # This short-lived checkout is the only place the moving bundle pin is
   # committed; keeping it separate avoids mutating the ISO's own checkout.
-  # A RETURN trap outlives this function in bash. Under `set -u` a later function
-  # return would hit an unbound tmp_dir and abort the phase, so the trap guards its
-  # variable and removes itself after running once.
-  trap 'kill "${pf_pid:-}" >/dev/null 2>&1 || true; rm -rf "${tmp_dir:-}"; trap - RETURN' RETURN
   if ! GIT_ASKPASS="${askpass}" GIT_ASKPASS_USERNAME="gitea-admin" \
     GIT_ASKPASS_PASSWORD="${token}" GIT_TERMINAL_PROMPT=0 \
     retry_cmd 3 2 git clone --single-branch --branch main "${repo_url}" "${tmp_dir}/repo" >"${clone_log}" 2>&1; then
