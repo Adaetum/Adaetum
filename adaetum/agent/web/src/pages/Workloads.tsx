@@ -27,7 +27,9 @@ export function Workloads({ report, location, refresh }: { report: Report; locat
   const [showSystem, setShowSystem] = useState(false);
   const history = useHistory();
 
-  const autoscalers = report.rke2.autoscalers ?? [];
+  const reportedAutoscalers = report.rke2.autoscalers;
+  // Memoized so the empty fallback is one stable array, not a new one every render.
+  const autoscalers = useMemo(() => reportedAutoscalers ?? [], [reportedAutoscalers]);
   const cards = useMemo(
     () => summarizeAppCards(report.rke2.workloads ?? [], report.rke2.pods ?? [], report.rke2.argoApps ?? [], report.rke2.volumes ?? []),
     [report.rke2.workloads, report.rke2.pods, report.rke2.argoApps, report.rke2.volumes],

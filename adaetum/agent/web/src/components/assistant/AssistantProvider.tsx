@@ -48,7 +48,7 @@ const Context = createContext<AssistantApi | null>(null);
 // at all) to fall back to the screen's text.
 export function useAssistantPage(summary: string | null): void {
   const { registerPage } = useAssistant();
-  const owner = useRef(Symbol("page")).current;
+  const [owner] = useState(() => Symbol("page"));
   useEffect(() => {
     registerPage(owner, summary);
     return () => registerPage(owner, null);

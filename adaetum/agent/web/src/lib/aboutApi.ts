@@ -33,16 +33,20 @@ export function useAbout(names: string[], enabled: boolean): AboutState {
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
+    let current = true;
     setState({ loading: true });
     Promise.all(key.split("\n").filter(Boolean).map((name) => fetchAbout(name, controller.signal).catch(() => ({ about: null }) as AboutResult)))
       .then((results) => {
-        if (controller.signal.aborted) return;
+        if (!current) return;
         setState({ loading: false, result: results.find((r) => r.about || r.problem) ?? { about: null } });
       })
       .catch(() => {
-        if (!controller.signal.aborted) setState({ loading: false, result: { about: null } });
+        if (current) setState({ loading: false, result: { about: null } });
       });
-    return () => controller.abort();
+    return () => {
+      current = false;
+      controller.abort();
+    };
   }, [key, enabled]);
   return state;
 }

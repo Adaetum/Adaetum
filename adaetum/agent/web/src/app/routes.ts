@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 
 export const ROUTES = [
   { id: "overview", label: "Overview" },
@@ -39,12 +39,16 @@ function parse(hash: string): AppLocation {
   return { path, params: new URLSearchParams(query) };
 }
 
+function subscribeToHash(onChange: () => void): () => void {
+  window.addEventListener("hashchange", onChange);
+  return () => window.removeEventListener("hashchange", onChange);
+}
+
+function readHash(): string {
+  return window.location.hash;
+}
+
 export function useLocation(): AppLocation {
-  const [hash, setHash] = useState(() => window.location.hash);
-  useEffect(() => {
-    const onChange = () => setHash(window.location.hash);
-    window.addEventListener("hashchange", onChange);
-    return () => window.removeEventListener("hashchange", onChange);
-  }, []);
+  const hash = useSyncExternalStore(subscribeToHash, readHash);
   return useMemo(() => parse(hash), [hash]);
 }

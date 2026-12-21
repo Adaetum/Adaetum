@@ -102,7 +102,7 @@ export interface ConversationHook {
 // live in the agent's memory only, so a conversation the agent no longer has is
 // replaced by a fresh one.
 export function useConversation(enabled: boolean): ConversationHook {
-  const [id, setId] = useState<string | null>(storedId());
+  const [id, setId] = useState<string | null>(() => storedId());
   const [items, setItems] = useState<Item[]>([]);
   const [state, setState] = useState<ConversationState>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -150,6 +150,7 @@ export function useConversation(enabled: boolean): ConversationHook {
       try {
         const after = open.current ? 0 : next.current;
         const response = await authedFetch(`/api/v1/assistant/conversations/${id}?after=${after}`, { quiet: true });
+        if (stopped) return;
         if (response.status === 404) {
           // The agent restarted or dropped it: start over cleanly.
           storeId(null);
@@ -161,6 +162,7 @@ export function useConversation(enabled: boolean): ConversationHook {
         }
         if (!response.ok) throw await failure(response, "Could not read the conversation");
         const view: View = await response.json();
+        if (stopped) return;
         if (after === 0) setItems(view.items);
         else if (view.items.length > 0) setItems((current) => [...current, ...view.items]);
         next.current = view.next;

@@ -355,6 +355,7 @@ export function useRunsOverview(): RunsOverview {
   // react-doctor-disable-next-line effect-needs-cleanup -- the effect's cleanup clears this timer (and stops the loop); the timer is set inside an async tick the rule cannot follow.
   useEffect(() => {
     const controller = new AbortController();
+    let current = true;
     let timer: ReturnType<typeof setTimeout>;
     const load = async () => {
       try {
@@ -363,7 +364,7 @@ export function useRunsOverview(): RunsOverview {
           fetchProcedures(controller.signal),
           fetchRuns(controller.signal),
         ]);
-        if (controller.signal.aborted) return;
+        if (!current || controller.signal.aborted) return;
         setCapabilities(caps);
         setProcedures(procs);
         // Newest first reads best for "what just happened".
@@ -371,9 +372,9 @@ export function useRunsOverview(): RunsOverview {
         anyRunning.current = list.some((run) => run.state === "running");
         setError(null);
       } catch (err) {
-        if (!controller.signal.aborted) setError(err instanceof Error ? err.message : String(err));
+        if (current) setError(err instanceof Error ? err.message : String(err));
       } finally {
-        if (!controller.signal.aborted) {
+        if (current) {
           setLoading(false);
           timer = setTimeout(load, anyRunning.current ? 2_000 : 10_000);
         }
@@ -381,6 +382,7 @@ export function useRunsOverview(): RunsOverview {
     };
     void load();
     return () => {
+      current = false;
       controller.abort();
       clearTimeout(timer);
     };
@@ -411,20 +413,21 @@ export function useRunDetail(id: string | null, nudge: number): RunDetailState {
     setError(null);
     if (!id) return;
     const controller = new AbortController();
+    let current = true;
     let timer: ReturnType<typeof setTimeout>;
     let have: RunRecord[] = [];
     const tick = async () => {
       let delay = 1_500;
       try {
         const view = await fetchRunDetail(id, have.length, controller.signal);
-        if (controller.signal.aborted) return;
+        if (!current || controller.signal.aborted) return;
         have = [...have, ...(view.events ?? [])];
         setEvents(have);
         setDetail(view);
         setError(null);
         if (view.run.state !== "running") delay = 8_000;
       } catch (err) {
-        if (controller.signal.aborted) return;
+        if (!current) return;
         setError(err instanceof Error ? err.message : String(err));
         delay = 5_000;
       }
@@ -432,6 +435,7 @@ export function useRunDetail(id: string | null, nudge: number): RunDetailState {
     };
     void tick();
     return () => {
+      current = false;
       controller.abort();
       clearTimeout(timer);
     };

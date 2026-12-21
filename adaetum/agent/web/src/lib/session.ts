@@ -98,11 +98,14 @@ export function useMe(): { me: Me | null; refresh: () => void } {
     void (async () => {
       try {
         const response = await authedFetch("/api/v1/me");
-        if (!response.ok || !(response.headers.get("content-type") ?? "").includes("json")) return current && setMe(null);
+        if (!response.ok || !(response.headers.get("content-type") ?? "").includes("json")) {
+          if (current) setMe(null);
+          return;
+        }
         const body = (await response.json()) as Me;
-        current && setMe(body.role ? body : null);
+        if (current) setMe(body.role ? body : null);
       } catch {
-        current && setMe(null);
+        if (current) setMe(null);
       }
     })();
     return () => {

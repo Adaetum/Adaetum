@@ -3,15 +3,16 @@ import { authedFetch } from "../lib/auth";
 
 // Logos come from the agent (never straight from a third party), and need the login
 // token, so they are fetched and shown from a local object URL. Each picture is asked
-// for once per page load; "no logo" is remembered too, "try later" is not.
-const pictures = new Map<string, Promise<string | null>>();
+// for once per page load; "no logo" is remembered too, "try later" is not. The image bytes
+// are cached, and each AppLogo makes (and revokes) its own object URL from them.
+const pictures = new Map<string, Promise<Blob | null>>();
 
-function load(query: string): Promise<string | null> {
+function load(query: string): Promise<Blob | null> {
   let picture = pictures.get(query);
   if (!picture) {
     const asked = authedFetch(`/api/v1/catalog/logo?${query}`)
       .then(async (response) => {
-        if (response.ok) return URL.createObjectURL(await response.blob());
+        if (response.ok) return await response.blob();
         // 404 means this app has no logo. Anything else means "not now", so a later
         // visit to the page may ask again instead of inheriting the miss.
         if (response.status !== 404) pictures.delete(query);
@@ -53,11 +54,17 @@ export function AppLogo({ source, label, size = 40 }: { source: LogoSource | nul
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     let current = true;
+    let objectUrl: string | null = null;
     setUrl(null);
     if (!query) return;
-    void load(query).then((found) => current && setUrl(found));
+    void load(query).then((found) => {
+      if (!current || !found) return;
+      objectUrl = URL.createObjectURL(found);
+      setUrl(objectUrl);
+    });
     return () => {
       current = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [query]);
 
