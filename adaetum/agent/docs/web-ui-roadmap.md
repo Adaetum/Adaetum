@@ -256,6 +256,13 @@ git push (Chad's expectation) is a separate, later decision; this phase is "get 
 - [ ] **MFA (#16, L).** The sign-in service has none and passkeys are listed as not done.
 - [ ] **Delegated "manage people" permission (#15, L).** Needed by Maria and the Payments team.
 - [ ] **Team and namespace scoping.** Not planned. Needs backend-enforced namespace authorization first.
+- [ ] **Host screen, KVM-style (post-v1).** Each host shows its screen in the web, like a remote desktop or
+      KVM. Needs its own design first: how the screen is captured and carried (and over what), who may watch
+      or control (admin or owner, named confirmation, history record, a visible "someone is watching" cue),
+      and how it differs from the browser shell we do not build. Control, not just viewing, is the risky half.
+- [ ] **Interactive widget displays (post-v1).** Let a host screen, or a tile, be shown as an interactive
+      widget on the person's dashboard instead of a fixed card. Builds on the pinned Home dashboard
+      (`pinnedTiles`), so keep tile ids and options open-ended enough to carry a widget kind later.
 - [ ] Reachability labels per address, a secret inventory, an image vulnerability report, a total-loss
       readiness checklist, storage growth ranking, a handover note for incidents.
 
