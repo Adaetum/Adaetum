@@ -161,6 +161,7 @@ export function useRun(id: string | null, intervalMs = 1000): RunState {
     [id],
   );
 
+  // react-doctor-disable-next-line effect-needs-cleanup -- the effect's cleanup clears this timer (and stops the loop); the timer is set inside an async tick the rule cannot follow.
   useEffect(() => {
     next.current = 0;
     lines.current = [];

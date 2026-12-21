@@ -352,6 +352,7 @@ export function useRunsOverview(): RunsOverview {
   const [tick, setTick] = useState(0);
   const anyRunning = useRef(false);
 
+  // react-doctor-disable-next-line effect-needs-cleanup -- the effect's cleanup clears this timer (and stops the loop); the timer is set inside an async tick the rule cannot follow.
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
@@ -403,6 +404,7 @@ export function useRunDetail(id: string | null, nudge: number): RunDetailState {
   const [events, setEvents] = useState<RunRecord[]>([]);
   const [error, setError] = useState<string | null>(null);
 
+  // react-doctor-disable-next-line effect-needs-cleanup -- the effect's cleanup clears this timer (and stops the loop); the timer is set inside an async tick the rule cannot follow.
   useEffect(() => {
     setDetail(null);
     setEvents([]);

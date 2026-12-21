@@ -1,4 +1,4 @@
-import { createContext, lazy, ReactNode, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, lazy, ReactNode, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AssistantStatus, fetchAssistantStatus, useConversation } from "../../lib/assistantApi";
 import { AuthRequiredError } from "../../lib/auth";
 import { describeScreen } from "../../lib/pageContext";
@@ -80,13 +80,17 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   const [statusError, setStatusError] = useState<string | null>(null);
   const conversation = useConversation(isOpen);
   const state = useRef(conversation.state);
-  state.current = conversation.state;
   const startNew = useRef(conversation.startNew);
-  startNew.current = conversation.startNew;
   const pageNow = useRef(page);
-  pageNow.current = page;
   const known = useRef<AssistantStatus | null>(null);
-  known.current = status;
+  // Kept current after each commit rather than during render, so a render React
+  // discards cannot leave its values behind for the callbacks below to read.
+  useLayoutEffect(() => {
+    state.current = conversation.state;
+    startNew.current = conversation.startNew;
+    pageNow.current = page;
+    known.current = status;
+  });
 
   const open = useCallback(() => {
     setEverOpened(true);

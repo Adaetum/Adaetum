@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AuthRequiredError, authedFetch } from "./auth";
 
 // Client for the in-page assistant (agent/internal/assistant).
@@ -112,8 +112,11 @@ export function useConversation(enabled: boolean): ConversationHook {
   // closed) an idle conversation is not polled, but a working one still is.
   const enabledRef = useRef(enabled);
   const stateRef = useRef(state);
-  enabledRef.current = enabled;
-  stateRef.current = state;
+  // Updated after commit, not during render (see AssistantProvider).
+  useLayoutEffect(() => {
+    enabledRef.current = enabled;
+    stateRef.current = state;
+  });
   // The transcript is append-only except for tool calls, whose status and result change
   // as they run. While any call is unfinished the whole transcript is re-read, so the
   // page never shows an old "Waiting for you" after the change was approved.
@@ -131,6 +134,7 @@ export function useConversation(enabled: boolean): ConversationHook {
     return created.id;
   }, [id]);
 
+  // react-doctor-disable-next-line effect-needs-cleanup -- the effect's cleanup clears this timer (and stops the loop); the timer is set inside an async tick the rule cannot follow.
   useEffect(() => {
     if (!id) return;
     let stopped = false;
