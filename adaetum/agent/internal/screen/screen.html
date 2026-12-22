@@ -15,6 +15,15 @@ nothing else changed, only those are replaced, and a tap or a scroll goes on und
 <div id="root">
 <header>
 <div class="name-plate">{{template "seal"}}<div><p class="t3 quiet">Adaetum</p><h1 class="t7">{{.Hostname}}</h1></div></div>
+{{- with .Install}}
+<div class="progress">
+{{- with .Note}}
+<p class="t3 now">{{with $.Install.At}}<strong>{{.}} · </strong>{{end}}{{.}}</p>
+{{- end}}
+<div class="bar thick {{if .Running}}indigo{{else}}amber{{end}}"><i style="width:{{.Percent}}%"></i></div>
+<div class="row t3"><span>{{.Percent}}% done</span>{{with .Pace}}<span class="quiet">{{.}}</span>{{end}}<span class="quiet">{{if .Running}}Running for{{else}}Ran for{{end}} <span class="tick">{{.Elapsed}}</span></span></div>
+</div>
+{{- end}}
 <div class="clock"><p class="t7 medium"><span class="tick">{{.Time}}</span></p><p class="t3 quiet">{{.Date}}</p></div>
 </header>
 <main>
@@ -52,14 +61,11 @@ shape because this machine does not have its font. */}}
 {{- /* data-moving tells the display program to draw smoothly for a moment. */}}
 <div class="split level"{{if .Moved}} data-moving{{end}}>
 <div class="stack">
+{{- with .Stopped}}
 <div class="lead">
 <p class="t5 quiet">{{.Headline}}</p>
-<h2 class="t9">{{.At}}</h2>
-{{- with .Note}}
-<p class="t5 quiet">{{.}}</p>
-{{- end}}
+<h2 class="t9">{{$.At}}</h2>
 </div>
-{{- with .Stopped}}
 <div class="notice">{{template "alert"}}
 <p class="t4">
 {{- with .Reason}}<strong>{{.}}.</strong><br>{{end}}
@@ -69,10 +75,6 @@ To see why or try again, open Runs at the address below.
 {{- with .StepName}}<br><span class="t3">Step: {{.}}</span>{{end}}</p>
 </div>
 {{- end}}
-<div class="progress">
-<div class="bar thick {{if .Running}}indigo{{else}}amber{{end}}"><i style="width:{{.Percent}}%"></i></div>
-<div class="row t4"><span>{{.Percent}}% done</span><span class="quiet">{{if .Running}}Running for{{else}}Ran for{{end}} <span class="tick">{{.Elapsed}}</span></span></div>
-</div>
 {{- if .Running}}
 {{- /* Room for the display program's game (adaetum/screen/src/game.rs), which fills it. */}}
 <div id="game"></div>

@@ -162,6 +162,8 @@ type StepStatus struct {
 	Code     string      `json:"code,omitempty"`
 	Detail   string      `json:"detail,omitempty"`
 	Failure  FailureKind `json:"failure,omitempty"`
+	// Started is when its work began since the run was last started, zero if there was none.
+	Started time.Time `json:"started,omitzero"`
 }
 
 // Snapshot is a run as it stands, derived from its records.
@@ -220,7 +222,7 @@ func Fold(records []Record) []Snapshot {
 			snap.Started, snap.Finished = rec.At, time.Time{}
 			snap.FailedStep, snap.Failure, snap.Code, snap.Detail = "", "", "", ""
 			for i := range snap.Steps {
-				snap.Steps[i].State = StepPending
+				snap.Steps[i].State, snap.Steps[i].Started = StepPending, time.Time{}
 			}
 		case KindRunFinished:
 			snap.State, snap.Finished = rec.State, rec.At
@@ -234,6 +236,9 @@ func Fold(records []Record) []Snapshot {
 			switch rec.Kind {
 			case KindStepApply:
 				step.State = StepApplying
+				if step.Started.IsZero() { // trying again is still the same work
+					step.Started = rec.At
+				}
 			case KindStepWaiting:
 				step.State, step.Code, step.Detail = StepWaiting, rec.Code, rec.Detail
 			case KindStepDone:
