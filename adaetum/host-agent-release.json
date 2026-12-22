@@ -1,7 +1,11 @@
 {
-  "version": "0.1.2-beta.1",
+  "version": "0.1.2-beta.3",
   "sha256": {
-    "amd64": "e45f5e297828ebf2f3f278a231fa47f34a75932b1dfbd80795031e5679919a0e",
-    "arm64": "b148afde457ca6003953203bdbdf2d28a707bd539f308d5002c2e1cd14cdd8cb"
+    "amd64": "c176ed8d4f6039a8d52b09a722f5032b10cfa7a61bac508701c021bf9a0b48ae",
+    "arm64": "809cc566239ace441bdf1ee97ba5aa2a5c170047d768bb7ed69383893cbdbf6b"
+  },
+  "screen_sha256": {
+    "amd64": "2ae606c285175b5e2e109a9f721136aabdbab691c6c5998b2873223cafd4e937",
+    "arm64": "02f919efcf56b64e7ddab48a12eaefc1691316e09c16a9aba1fde5510175fa86"
   }
 }
