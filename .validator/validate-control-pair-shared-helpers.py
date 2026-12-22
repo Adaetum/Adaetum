@@ -1237,6 +1237,76 @@ def validate_phase50_gitea_postgresql_handoff() -> list[str]:
     return []
 
 
+def validate_phase50_gitea_service_probe() -> list[str]:
+    """Exercise service-path probing across transient Gitea pod replacement."""
+    phase_50_functions = functions(PHASE_50)
+    required = (
+        "require_gitea_golden_path",
+        "fail_local_requirement",
+        "run_or_fail",
+    )
+    if any(name not in phase_50_functions for name in required):
+        return ["Phase 50 is missing the Gitea service-probe helpers"]
+
+    implementation = "\n".join(phase_50_functions[name] for name in required)
+    fixture = r'''
+set -euo pipefail
+PHASE50_GITEA_ROLLOUT_TIMEOUT=10s
+PHASE50_GITEA_ROLLOUT_ATTEMPTS=1
+PHASE50_GITEA_PROGRESS_DEADLINE_SECONDS=30
+PHASE50_GITEA_SERVICE_PROBE_TIMEOUT_SECONDS=15
+PHASE50_WARNING_ONLY=0
+PHASE50_MODE=install
+BOOTSTRAP_DIAG_LOG_PATH=/dev/null
+CLUSTER_LOCAL_DOMAIN=cluster.local
+GITEA_INTERNAL_SERVICE_NAME=gitea-http
+kubectl_bin=mock_kubectl
+COUNT_FILE="$(mktemp)"
+trap 'rm -f "$COUNT_FILE"' EXIT
+bootstrap_diag_record() { :; }
+bootstrap_diag_step() { :; }
+bootstrap_diag_classify_failure_kind() { echo unknown; }
+run_or_fail() { shift; "$@"; }
+wait_for_gitea_rollout() { return 0; }
+mock_kubectl() {
+  case "$*" in
+    *'get deployment gitea') return 0 ;;
+    *'patch deployment gitea'*) return 0 ;;
+    *'get endpoints gitea-http'*) echo '10.42.0.9'; return 0 ;;
+    *'exec deployment/gitea'*)
+      COUNT="$(cat "$COUNT_FILE")"
+      COUNT=$((COUNT+1))
+      printf '%s' "$COUNT" > "$COUNT_FILE"
+      [[ "$*" == *'gitea-http.gitea.svc.cluster.local'* ]] || return 44
+      # A reschedule interrupts two exec streams; the next deployment exec
+      # resolves against the replacement pod and reaches the stable Service.
+      if (( COUNT < 3 )); then echo 'pod replaced during exec'; return 1; fi
+      return 0
+      ;;
+    *'get service gitea-http'*|*'get endpointslices '*|*'get pods '*|*'get events '*)
+      return 0
+      ;;
+    *'get deployment gitea -o wide'*) return 0 ;;
+    *) echo "unexpected kubectl call: $*" >&2; return 90 ;;
+  esac
+}
+require_gitea_golden_path
+[[ "$(cat "$COUNT_FILE")" == 3 ]]
+'''
+    result = subprocess.run(
+        ["bash", "-c", implementation + fixture],
+        cwd=REPOSITORY_ROOT,
+        text=True,
+        capture_output=True,
+        timeout=20,
+        check=False,
+    )
+    if result.returncode == 0:
+        return []
+    detail = result.stderr.strip() or result.stdout.strip() or "unknown failure"
+    return [f"Phase 50 Gitea service probe did not recover from pod churn: {detail}"]
+
+
 def validate_gitea_asset_probe() -> list[str]:
     """Keep the UI gate on a stable Gitea asset instead of a built bundle name."""
     failures: list[str] = []
@@ -1546,6 +1616,7 @@ def main() -> int:
     failures.extend(validate_secret_foundation_ready())
     failures.extend(validate_phase70_realization_gate())
     failures.extend(validate_phase50_gitea_postgresql_handoff())
+    failures.extend(validate_phase50_gitea_service_probe())
     failures.extend(validate_gitea_asset_probe())
     failures.extend(validate_registry_token_service_discovery())
     failures.extend(validate_rancher_origin_settle())

@@ -2080,18 +2080,18 @@ require_rancher_origin_ready() {
 }
 
 require_gitea_golden_path() {
-  local health_code=""
-  local asset_code=""
-  local pod_name=""
-  local selector=""
-  local pf_pid=""
-  local pf_port=""
-  local pf_log=""
   local available_replicas="0"
   local ready_replicas="0"
-  local attempt=""
-  local last_failure="no Gitea pod was available for probing"
-  local probe_ok="0"
+  local service_name="${GITEA_INTERNAL_SERVICE_NAME:-gitea-http}"
+  local service_host="${GITEA_INTERNAL_SERVICE_NAME:-gitea-http}.gitea.svc.${CLUSTER_LOCAL_DOMAIN:-cluster.local}"
+  local service_url="http://${service_host}:3000"
+  local ready_endpoints=""
+  local attempt=0
+  local started="${SECONDS}"
+  local timeout_seconds="${PHASE50_GITEA_SERVICE_PROBE_TIMEOUT_SECONDS:-180}"
+  local last_failure="Gitea service probe has not run"
+  local probe_output=""
+  local remaining=""
 
   run_or_fail \
     "gitea deployment not found (namespace gitea, deployment/gitea)" \
@@ -2114,76 +2114,48 @@ require_gitea_golden_path() {
     echo "[phase50] warning: gitea rollout did not fully settle, but deployment has ready replicas (ready=${ready_replicas} available=${available_replicas}); continuing with API health checks"
   fi
 
-  # A pod can be marked Ready while its old runtime sandbox is being replaced.
-  # Re-select and re-forward on a failed probe so this transient does not fail an
-  # otherwise healthy first-boot retry.
-  for attempt in 1 2 3; do
-    pod_name=""
-    for selector in \
-      'app.kubernetes.io/instance=gitea,app.kubernetes.io/name=gitea' \
-      'app=gitea'
-    do
-      pod_name="$("${kubectl_bin}" -n gitea get pod -l "${selector}" --field-selector=status.phase=Running \
-        -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{range .status.conditions[?(@.type=="Ready")]}{.status}{"\n"}{end}{end}' 2>/dev/null \
-        | awk '$2 == "True" {print $1; exit}' || true)"
-      [[ -n "${pod_name}" ]] && break
-    done
-    if [[ -z "${pod_name}" ]]; then
-      last_failure="no ready Gitea pod was available on probe attempt ${attempt}/3"
-      echo "[phase50] ${last_failure}" >&2
-      [[ "${attempt}" == "3" ]] || sleep 2
-      continue
-    fi
-
-    pf_port="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')"
-    pf_log="$(mktemp /tmp/gitea-portforward.XXXXXX.log)"
-    "${kubectl_bin}" -n gitea port-forward "pod/${pod_name}" "${pf_port}:3000" >"${pf_log}" 2>&1 &
-    pf_pid=$!
-    health_code=""
-    for probe in $(seq 1 15); do
-      if ! kill -0 "${pf_pid}" >/dev/null 2>&1; then
-        break
-      fi
-      health_code="$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 1 --max-time 2 \
-        "http://127.0.0.1:${pf_port}/api/v1/version" 2>/dev/null || true)"
-      [[ "${health_code}" == "200" ]] && break
-      [[ "${probe}" == "15" ]] || sleep 1
-    done
-
-    asset_code=""
-    if [[ "${health_code}" == "200" ]]; then
-      asset_code="$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 \
-        "http://127.0.0.1:${pf_port}/assets/img/logo.svg" 2>/dev/null || true)"
-      if [[ "${asset_code}" == "200" ]]; then
-        probe_ok="1"
-      else
-        last_failure="Gitea asset probe through pod/${pod_name} returned http=${asset_code:-<empty>} on attempt ${attempt}/3"
-      fi
+  # Probe the stable in-cluster Service DNS name from Gitea's network namespace.
+  # This avoids binding the health gate to a host-side port-forward tunnel for a
+  # single pod UID, which can disappear while Argo replaces the pod. Re-run
+  # kubectl exec on every attempt so a replacement pod is selected after churn.
+  echo "[phase50] probing Gitea service ${service_url} from the current deployment pod (timeout=${timeout_seconds}s)"
+  while (( SECONDS - started < timeout_seconds )); do
+    attempt=$((attempt + 1))
+    ready_endpoints="$("${kubectl_bin}" -n gitea get endpoints "${service_name}" \
+      -o jsonpath='{range .subsets[*].addresses[*]}{.ip}{" "}{end}' 2>/dev/null || true)"
+    if [[ -z "${ready_endpoints//[[:space:]]/}" ]]; then
+      last_failure="service/${service_name} has no ready endpoints"
+    elif probe_output="$("${kubectl_bin}" --request-timeout=12s -n gitea exec deployment/gitea -c gitea -- \
+      sh -c 'wget -q -T 5 -O /dev/null "$1/api/v1/version" && wget -q -T 5 -O /dev/null "$1/assets/img/logo.svg"' \
+      sh "${service_url}" 2>&1)"; then
+      echo "[phase50] gitea golden-path service checks passed service=${service_host}:3000 attempts=${attempt} elapsed_seconds=$((SECONDS-started)) ready_endpoints=${ready_endpoints% }"
+      return 0
     else
-      last_failure="Gitea API probe through pod/${pod_name} returned http=${health_code:-<empty>} on attempt ${attempt}/3"
+      last_failure="service probe failed via deployment/gitea (attempt=${attempt}, exit_status=$?, endpoints=${ready_endpoints% })"
+      if [[ -n "${probe_output}" ]]; then
+        last_failure="${last_failure}: $(printf '%s' "${probe_output}" | tr '\r\n' '  ' | cut -c1-240)"
+      fi
     fi
-
-    if [[ "${probe_ok}" == "1" ]]; then
-      kill "${pf_pid}" >/dev/null 2>&1 || true
-      wait "${pf_pid}" >/dev/null 2>&1 || true
-      rm -f "${pf_log}" >/dev/null 2>&1 || true
-      break
-    fi
-
-    echo "[phase50] ${last_failure}; port-forward log follows" >&2
-    cat "${pf_log}" >&2 || true
-    kill "${pf_pid}" >/dev/null 2>&1 || true
-    wait "${pf_pid}" >/dev/null 2>&1 || true
-    rm -f "${pf_log}" >/dev/null 2>&1 || true
-    [[ "${attempt}" == "3" ]] || sleep 2
+    remaining=$((timeout_seconds - (SECONDS - started)))
+    (( remaining > 0 )) || break
+    echo "[phase50] Gitea service probe waiting: attempt=${attempt} elapsed_seconds=$((SECONDS-started)) remaining_seconds=${remaining} reason=${last_failure}"
+    sleep "$((remaining < 3 ? remaining : 3))"
   done
 
-  if [[ "${probe_ok}" != "1" ]]; then
-    fail_local_requirement "Gitea did not pass its API and asset checks after 3 fresh-pod port-forward attempts: ${last_failure}"
-    return $?
-  fi
-
-  echo "[phase50] gitea golden-path health checks passed"
+  echo "[phase50] Gitea service probe exhausted after ${timeout_seconds}s: ${last_failure}" >&2
+  echo "[phase50] Gitea Service, ready endpoints and EndpointSlices:" >&2
+  "${kubectl_bin}" --request-timeout=8s -n gitea get service "${service_name}" -o wide >&2 || true
+  "${kubectl_bin}" --request-timeout=8s -n gitea get endpoints "${service_name}" -o yaml >&2 || true
+  "${kubectl_bin}" --request-timeout=8s -n gitea get endpointslices \
+    -l "kubernetes.io/service-name=${service_name}" -o wide >&2 || true
+  echo "[phase50] Gitea deployment and pod status:" >&2
+  "${kubectl_bin}" --request-timeout=8s -n gitea get deployment gitea -o wide >&2 || true
+  "${kubectl_bin}" --request-timeout=8s -n gitea get pods -l 'app.kubernetes.io/instance=gitea,app.kubernetes.io/name=gitea' \
+    -o custom-columns='NAME:.metadata.name,PHASE:.status.phase,READY:.status.containerStatuses[*].ready,RESTARTS:.status.containerStatuses[*].restartCount,REASON:.status.containerStatuses[*].state.waiting.reason' >&2 || true
+  "${kubectl_bin}" --request-timeout=8s -n gitea get events --sort-by=.metadata.creationTimestamp \
+    -o custom-columns='TIME:.metadata.creationTimestamp,OBJECT:.involvedObject.name,REASON:.reason,MESSAGE:.message' \
+    2>/dev/null | tail -20 >&2 || true
+  fail_local_requirement "Gitea service ${service_host}:3000 did not pass API and asset checks within ${timeout_seconds}s: ${last_failure}"
 }
 
 require_local_domain_access() {
