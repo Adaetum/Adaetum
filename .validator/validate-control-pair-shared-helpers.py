@@ -1518,6 +1518,11 @@ def validate_secret_foundation_handoff() -> list[str]:
             failures.append(
                 "first-boot and deferred Application sets must partition all 45 definitions"
             )
+    image_check = PHASE_70.read_text(encoding="utf-8").partition("ansible_runner_image_exists_phase70() {")[2].partition("\n}\n")[0]
+    if "get svc gitea-bootstrap-access" not in image_check:
+        failures.append(
+            "Phase 70 must ask Gitea's bootstrap Service for the runner image; the public name has no HTTPS yet"
+        )
     if 'wait_for_argo_application_crd "180s"' in phase_40:
         failures.append(
             "Phase 40 must not wait for the Argo CRD before the phase that installs Argo CD"
