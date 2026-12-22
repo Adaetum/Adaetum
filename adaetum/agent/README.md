@@ -153,8 +153,10 @@ code with it. `internal/screen` writes it as plain HTML with no JavaScript and s
 own loopback port (`-screen`) without a login: first boot, then health, apps, servers and
 storage. [`adaetum/screen`](../screen/README.md) draws it on the machine. Both decide what needs
 attention by the same rules, and `.validator/validate-screen-rules.mjs` checks that they agree.
-To work on the page, open it in a browser with example data (`/as/run`, `/as/fail` and
-`/as/monitor` change what it shows):
+To work on the page, run this in `adaetum/agent` and open <http://127.0.0.1:28480/watch>. It
+shows example data, and its buttons finish a step, make the install fail or show the dashboard.
+The space for the game stays empty there, because the display program draws that.
+Run it again after changing the page:
 
 ```bash
 SCREEN_PREVIEW=127.0.0.1:28480 go test ./internal/screen -run TestPreview -timeout 0

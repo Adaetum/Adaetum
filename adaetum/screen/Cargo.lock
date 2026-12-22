@@ -14,6 +14,7 @@ dependencies = [
  "blitz-shell",
  "blitz-traits",
  "drm",
+ "image-webp",
  "input",
  "keyboard-types",
  "libc",

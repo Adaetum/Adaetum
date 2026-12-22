@@ -1,7 +1,7 @@
 //! Fetching from the agent on this machine, and from nowhere else.
 use blitz_traits::net::{Bytes, NetHandler, NetProvider, Request};
 use std::{
-    io::{self, Read, Write},
+    io::{self, BufRead, BufReader, Read, Write},
     net::TcpStream,
     time::Duration,
 };
@@ -14,7 +14,7 @@ pub fn is_this_machine(url: &Url) -> bool {
     url.scheme() == "http" && matches!(url.host_str(), Some("127.0.0.1" | "localhost"))
 }
 
-pub fn get(url: &Url) -> io::Result<Vec<u8>> {
+fn ask(url: &Url) -> io::Result<TcpStream> {
     if !is_this_machine(url) {
         return Err(io::Error::new(io::ErrorKind::PermissionDenied, "not this machine's agent"));
     }
@@ -25,9 +25,45 @@ pub fn get(url: &Url) -> io::Result<Vec<u8>> {
     let path = &url[url::Position::BeforePath..url::Position::AfterQuery];
     // HTTP/1.0: the answer is everything until the agent closes the connection.
     write!(agent, "GET {path} HTTP/1.0\r\nHost: {host}:{port}\r\n\r\n")?;
+    Ok(agent)
+}
+
+pub fn get(url: &Url) -> io::Result<Vec<u8>> {
     let mut answer = Vec::new();
-    agent.take(LARGEST).read_to_end(&mut answer)?;
+    ask(url)?.take(LARGEST).read_to_end(&mut answer)?;
     body(answer)
+}
+
+/// One connection the agent keeps sending the page on, with a zero byte after each. It sends
+/// every second, so ten seconds of silence is an error here like any other.
+pub struct Live(BufReader<TcpStream>);
+
+impl Live {
+    pub fn open(url: &Url) -> io::Result<Live> {
+        let mut answer = BufReader::new(ask(url)?);
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            if answer.by_ref().take(LARGEST - head.len() as u64).read_until(b'\n', &mut head)? == 0 {
+                break;
+            }
+        }
+        body(head)?;
+        Ok(Live(answer))
+    }
+
+    /// The same connection, for another thread to end the wait in `next`.
+    pub fn line(&self) -> io::Result<TcpStream> {
+        self.0.get_ref().try_clone()
+    }
+
+    pub fn next(&mut self) -> io::Result<String> {
+        let mut page = Vec::new();
+        self.0.by_ref().take(LARGEST).read_until(0, &mut page)?;
+        if page.pop() != Some(0) {
+            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "it ended the connection"));
+        }
+        Ok(String::from_utf8_lossy(&page).into_owned())
+    }
 }
 
 fn body(mut answer: Vec<u8>) -> io::Result<Vec<u8>> {

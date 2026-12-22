@@ -53,8 +53,9 @@ func startScreen(address, listen string, inspector *inspect.Inspector, cfg *runs
 			}
 			return cfg.firstBootRun()
 		},
-		Collect: inspector.Collect,
-		Now:     time.Now,
+		Workloads: inspector.Workloads,
+		Collect:   inspector.Collect,
+		Now:       time.Now,
 	}}
 	server := &http.Server{Handler: page.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	go func() {

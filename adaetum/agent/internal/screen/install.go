@@ -1,9 +1,13 @@
 package screen
 
 import (
+	"fmt"
+	"html/template"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/Adaetum/Adaetum/agent/internal/inspect"
 	"github.com/Adaetum/Adaetum/agent/internal/runs"
 )
 
@@ -20,7 +24,7 @@ var stageList = []struct {
 	{"Build the cluster", "Installing Kubernetes, storage and networking", []string{"phases/cluster"}},
 	{"Secure the secrets", "Moving secrets into OpenBao", []string{"phases/openbao"}},
 	{"Start deployments", "Installing Argo CD and Gitea", []string{"phases/control-pair", "phases/handoff"}},
-	{"Start the apps", "Waiting for the apps to come up", []string{"phases/applications", "phases/reconcile"}},
+	{"Start the apps", "Bringing up the apps and checking them", []string{"phases/applications", "phases/reconcile"}},
 	{"Finish and clean up", "Removing the temporary install secrets", []string{"phases/burn", "phases/finish"}},
 }
 
@@ -28,16 +32,15 @@ type stage struct {
 	Label string
 	// State is done, active, stopped or pending.
 	State string
-	// Status says the same in words, or how far a stage of several steps has come.
-	Status string
-	note   string
-	steps  []runs.StepStatus
+	// Place is where the stage is on the wheel, and where it was on the page before.
+	Place template.CSS
+	// note is why it stopped or what it waits for, if that is known; doing is what it does.
+	note, doing string
+	steps       []runs.StepStatus
 }
 
 // Here is whether this is the stage the install is at.
 func (s stage) Here() bool { return s.State == "active" || s.State == "stopped" }
-
-var stageWords = map[string]string{"done": "Done", "active": "Working", "stopped": "Stopped", "pending": "Next"}
 
 func stagesOf(run runs.Snapshot) []stage {
 	all := make([]stage, len(stageList))
@@ -59,14 +62,7 @@ func stagesOf(run runs.Snapshot) []stage {
 			continue
 		}
 		s.Label = stageList[i].label
-		done, current := 0, -1
-		for j, step := range s.steps {
-			if step.State == runs.StepDone {
-				done++
-			} else if current < 0 {
-				current = j
-			}
-		}
+		current := slices.IndexFunc(s.steps, func(step runs.StepStatus) bool { return step.State != runs.StepDone })
 		switch {
 		case current < 0:
 			s.State = "done"
@@ -78,17 +74,33 @@ func stagesOf(run runs.Snapshot) []stage {
 			if run.State == runs.StateRunning {
 				s.State = "active"
 			}
-			if s.note = stepNote(s.steps[current]); s.note == "" {
-				s.note = stageList[i].doing
-			}
-		}
-		s.Status = stageWords[s.State]
-		if s.Here() && len(s.steps) > 1 {
-			s.Status = count(done) + " of " + count(len(s.steps))
+			s.note, s.doing = stepNote(s.steps[current]), stageList[i].doing
 		}
 		out = append(out, s)
 	}
 	return out
+}
+
+// wheel is how a stage looks by its distance from the one the install is at, which is in the
+// middle and the largest: how far away in rem, its size, and how visible. Those further than
+// the last one wait there unseen, so they have somewhere to come from.
+var wheel = []struct{ away, size, visible float64 }{
+	{0, 1, 1}, {4.2, .74, .8}, {7.3, .6, .62}, {9.8, .5, .34}, {11.8, .42, 0},
+}
+
+func place(distance int, suffix string) string {
+	at, side := wheel[min(max(distance, -distance), len(wheel)-1)], 1.0
+	if distance < 0 {
+		side = -1
+	}
+	return fmt.Sprintf("--y%s:%grem;--size%s:%g;--visible%s:%g;", suffix, side*at.away, suffix, at.size, suffix, at.visible)
+}
+
+// turn puts the stage at now in the middle. before was there on the page before this one.
+func turn(stages []stage, now, before int) {
+	for i := range stages {
+		stages[i].Place = template.CSS(place(i-now, "") + place(i-before, "-before"))
+	}
 }
 
 func hasAnyPrefix(name string, prefixes []string) bool {
@@ -103,7 +115,7 @@ func hasAnyPrefix(name string, prefixes []string) bool {
 // The run engine records why as short fixed codes; people get sentences. An unknown code shows
 // nothing rather than itself. The full interface has the same words (web/src/lib/runsApi.ts).
 var reasons = map[string]string{
-	runs.CodeAlready: "Already in place", runs.CodeApplied: "Done", runs.CodeStarting: "Starting up",
+	runs.CodeAlready: "Already in place", runs.CodeApplied: "Done",
 	runs.CodeImagePull: "An image can't be downloaded", runs.CodeImagePulling: "Downloading an image",
 	runs.CodeCrashLoop: "Something keeps crashing", runs.CodeUnschedulable: "There is no room to place it",
 	runs.CodeVolume: "Storage isn't ready", runs.CodeNetwork: "Can't reach something it needs",
@@ -124,6 +136,9 @@ var failures = map[runs.FailureKind]string{
 func stepNote(step runs.StepStatus) string {
 	reason := reasons[step.Code]
 	if step.State != runs.StepFailed {
+		if step.Code == runs.CodeStarting {
+			return "" // every step of the bundle says this for as long as it runs
+		}
 		return reason
 	}
 	return joined(" · ", failures[step.Failure], reason)
@@ -136,7 +151,11 @@ type installView struct {
 	Percent  int
 	Elapsed  string
 	Stages   []stage
-	Stopped  *stopped
+	// Position is "Stage 5 of 9".
+	Position string
+	// Moved says that the page before this one had another stage in the middle.
+	Moved   bool
+	Stopped *stopped
 }
 
 // stopped is what happened and what happens next.
@@ -144,6 +163,8 @@ type stopped struct {
 	Reason   string
 	WillTry  bool
 	StepName string
+	// NotUp are the apps that had not come up.
+	NotUp string
 }
 
 var headlines = map[runs.State]string{
@@ -152,19 +173,26 @@ var headlines = map[runs.State]string{
 	runs.StateCancelled: "The install was cancelled at",
 }
 
-func install(run runs.Snapshot, now time.Time) *installView {
+// install makes the view. workloads are what the cluster runs, if it could be asked. middle is the stage the page before had in the middle of the wheel,
+// or -1; it is set to the one this page has.
+func install(run runs.Snapshot, workloads []inspect.Workload, now time.Time, middle *int) *installView {
 	view := &installView{
 		Running: run.State == runs.StateRunning, Headline: headlines[run.State], At: "Almost done", Stages: stagesOf(run),
 	}
-	for _, s := range view.Stages {
+	here := len(view.Stages) - 1
+	for i, s := range view.Stages {
 		if s.Here() {
+			here = i
 			view.At = s.Label
 			if view.Running {
-				view.Note = s.note
+				if view.Note = s.note; view.Note == "" {
+					view.Note = activity(s.doing, workloads)
+				}
 			}
 			break
 		}
 	}
+	view.Position = "Stage " + count(here+1) + " of " + count(len(view.Stages))
 	done := 0
 	for _, step := range run.Steps {
 		if step.State == runs.StepDone {
@@ -172,13 +200,22 @@ func install(run runs.Snapshot, now time.Time) *installView {
 		}
 	}
 	view.Percent = done * 100 / max(len(run.Steps), 1)
+	view.Moved = *middle >= 0 && *middle != here
+	before := here
+	if view.Moved {
+		before = *middle
+	}
+	turn(view.Stages, here, before)
+	*middle = here
 	end := now
 	if !run.Finished.IsZero() {
 		end = run.Finished
 	}
-	view.Elapsed = duration(end.Sub(run.Started))
+	view.Elapsed = stopwatch(run.Started, end)
 	if !view.Running && run.State != runs.StateSucceeded {
 		view.Stopped = &stopped{WillTry: run.State == runs.StateFailed && run.Code == runs.CodeRetries, StepName: run.FailedStep}
+		starting, _ := appsUp(workloads)
+		view.Stopped.NotUp = listed(starting)
 		for _, step := range run.Steps {
 			if step.Name == run.FailedStep {
 				view.Stopped.Reason = stepNote(step)

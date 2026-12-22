@@ -1,13 +1,16 @@
 package screen
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,7 +25,8 @@ func screenOf(change func(*Source)) *Screen {
 	source := Source{
 		Hostname: func() string { return "node-1" }, Addresses: func() []string { return []string{"https://10.0.0.5:28443"} },
 		Installing: func() bool { return false }, Run: func() (runs.Snapshot, bool) { return runs.Snapshot{}, false },
-		Collect: func(context.Context) inspect.Report { return inspect.Report{} }, Now: time.Now,
+		Workloads: func(context.Context) ([]inspect.Workload, error) { return nil, errors.New("no cluster") },
+		Collect:   func(context.Context) inspect.Report { return inspect.Report{} }, Now: time.Now,
 	}
 	change(&source)
 	return &Screen{Source: source}
@@ -71,7 +75,7 @@ func TestDuringFirstBootItShowsTheStageAndNotTheDetail(t *testing.T) {
 		runs.StepStatus{Name: "phases/cluster-ready", State: runs.StepWaiting, Detail: secret, Code: runs.CodeImagePulling})
 	run.Steps = append(run.Steps, steps(runs.StepPending, "phases/openbao")...)
 	body := ask(t, installing(run), "/")
-	wants(t, body, "Installing this server", ">Build the cluster</h2>", "Downloading an image", "60% done", "width:60%", "Running for 18m", "1 of 2", "icon working")
+	wants(t, body, "Installing this server", ">Build the cluster</h2>", "Downloading an image", "60% done", "width:60%", `Running for <span class="tick">18m 00s</span>`, "Stage 2 of 3", "icon working", `<div id="game"></div>`)
 	if strings.Contains(body, secret) || strings.Contains(body, "a-new-step") {
 		t.Error("free text or an unknown step reached the screen")
 	}
@@ -89,14 +93,104 @@ func TestAStoppedInstallSaysWhyAndWhatHappensNext(t *testing.T) {
 	}
 	run.Finished = run.Started.Add(17 * time.Minute)
 	body := ask(t, installing(run), "/")
-	wants(t, body, "The install stopped at", ">Secure the secrets</h2>", "Something needs fixing · OpenBao is sealed.", "It continues from here once this is fixed.", "Step: phases/openbao", "Ran for 17m")
+	wants(t, body, "The install stopped at", ">Secure the secrets</h2>", "Something needs fixing · OpenBao is sealed.", "It continues from here once this is fixed.", "Step: phases/openbao", `Ran for <span class="tick">17m 00s</span>`)
 	if strings.Contains(body, secret) {
 		t.Error("free text reached the screen")
+	}
+	if strings.Contains(body, `id="game"`) {
+		t.Error("the game is still there when someone is needed")
 	}
 	run.Code = runs.CodeRetries
 	wants(t, ask(t, installing(run), "/"), "It will try again by itself.")
 	run.State = runs.StateNeedsHuman
 	wants(t, ask(t, installing(run), "/"), "The install is waiting for you at", "It continues from here once this is fixed.")
+}
+
+func workload(namespace, name string, ready, desired int) inspect.Workload {
+	return inspect.Workload{Namespace: namespace, Name: name, Ready: ready, Desired: desired}
+}
+
+func TestItNamesTheAppsThatAreStarting(t *testing.T) {
+	step := runs.StepStatus{Name: "phases/applications", State: runs.StepWaiting, Code: runs.CodeStarting}
+	run := runs.Snapshot{State: runs.StateRunning, Started: time.Now(), Steps: append(steps(runs.StepDone, "phases/cluster"), step)}
+	middle := -1
+	up := []inspect.Workload{workload("openbao", "openbao", 1, 1), workload("argocd", "argocd-server", 1, 1), workload("gitea", "gitea", 0, 0), workload("shop", secret, 0, 1)}
+	for _, test := range []struct {
+		want  string
+		found []inspect.Workload
+	}{
+		{"Bringing up the apps and checking them", nil}, // also when the cluster cannot be asked
+		{"Bringing up the apps and checking them · 2 apps running", up},
+		{"Starting Gitea · 2 apps running", append(slices.Clone(up), workload("gitea", "gitea-postgresql", 1, 1), workload("gitea", "gitea", 0, 1))},
+		{"Starting Authentik and Prometheus", []inspect.Workload{workload("observability", "kube-prometheus-stack-operator", 0, 1), workload("authentik", "authentik-worker", 0, 1)}},
+		{"Starting OpenBao, Argo CD and 2 more", []inspect.Workload{workload("gitea", "a", 0, 1), workload("authentik", "a", 0, 1), workload("argocd", "a", 0, 1), workload("openbao", "a", 0, 1)}},
+	} {
+		if got := install(run, test.found, time.Now(), &middle).Note; got != test.want {
+			t.Errorf("got %q, want %q", got, test.want)
+		}
+	}
+	run.State, run.FailedStep = runs.StateFailed, step.Name
+	if got := install(run, []inspect.Workload{workload("authentik", "authentik-worker", 0, 1)}, time.Now(), &middle).Stopped.NotUp; got != "Authentik" {
+		t.Errorf("a stopped install does not say what had not come up: %q", got)
+	}
+}
+
+func TestTheClusterIsAskedOnlyOnceThereCanBeOne(t *testing.T) {
+	asked := make(chan struct{}, 10)
+	run := runs.Snapshot{State: runs.StateRunning, Started: time.Now(), Steps: append(steps(runs.StepWaiting, "phases/tools"), steps(runs.StepPending, "phases/cluster")...)}
+	s := installing(run)
+	s.Run = func() (runs.Snapshot, bool) { return run, true }
+	s.Workloads = func(context.Context) ([]inspect.Workload, error) {
+		asked <- struct{}{}
+		return []inspect.Workload{workload("calico-system", "calico-node", 0, 1)}, nil
+	}
+	ask(t, s, "/")
+	if len(asked) > 0 {
+		t.Fatal("asked before there was a cluster")
+	}
+	run.Steps = append(steps(runs.StepDone, "phases/tools"), steps(runs.StepApplying, "phases/cluster")...)
+	deadline := time.Now().Add(5 * time.Second)
+	for !strings.Contains(ask(t, s, "/"), "Starting the network") {
+		if time.Now().After(deadline) {
+			t.Fatal("what starts was never shown")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if len(asked) != 1 {
+		t.Fatalf("the cluster was asked %d times", len(asked))
+	}
+}
+
+func TestTheWheelTurnsOnceWhenAStageIsFinished(t *testing.T) {
+	run := runs.Snapshot{State: runs.StateRunning, Steps: steps(runs.StepPending, "host-readiness/network", "tailnet/joined", "phases/cluster")}
+	middle := -1
+	see := func(moved bool, distance, before int) {
+		t.Helper()
+		view := install(run, nil, time.Now(), &middle)
+		want := place(distance, "") + place(before, "-before")
+		if got := string(view.Stages[2].Place); view.Moved != moved || got != want {
+			t.Errorf("moved %v, the last stage at %s, want %v and %s", view.Moved, got, moved, want)
+		}
+	}
+	see(false, 2, 2) // the first page has nothing to come from
+	run.Steps[0].State = runs.StepDone
+	see(true, 1, 2)
+	see(false, 1, 1)
+	run.Steps[1].State, run.Steps[2].State = runs.StepDone, runs.StepDone
+	see(true, 0, 1)
+	see(false, 0, 0) // everything is done, and the last one stays in the middle
+}
+
+func TestTheRunningTimeMovesWithTheClock(t *testing.T) {
+	start := time.Date(2026, 12, 22, 13, 4, 5, 900_000_000, time.UTC)
+	for after, want := range map[time.Duration]string{
+		-time.Minute: "0s", 100 * time.Millisecond: "1s", 65 * time.Second: "1m 05s", 26*time.Hour + 3*time.Second: "26h 00m 03s",
+	} {
+		if got := stopwatch(start, start.Add(after)); got != want {
+			t.Errorf("after %s: %q, want %q", after, got, want)
+		}
+	}
+	wants(t, ask(t, screenOf(func(source *Source) { source.Now = func() time.Time { return start } }), "/"), `<span class="tick">01:04:05 PM</span>`)
 }
 
 func TestBeforeTheFirstRunItStillSaysItIsInstalling(t *testing.T) {
@@ -144,7 +238,7 @@ func monitoring(report inspect.Report) *Screen {
 	s := screenOf(func(source *Source) {
 		source.Now = func() time.Time { return report.CollectedAt.Add(20 * time.Second) }
 	})
-	s.report, s.readAt = &report, s.Now()
+	s.report.value, s.report.readAt = &report, s.Now()
 	return s
 }
 
@@ -155,6 +249,27 @@ func TestEveryTabIsAPageOfItsOwn(t *testing.T) {
 	wants(t, ask(t, s, "/?tab=apps"), `class="active">Apps</a>`, "Fewer copies running than wanted", ">photos<", "Working")
 	wants(t, ask(t, s, "/?tab=storage"), `class="active">Storage</a>`, "This server&#39;s disks", "41% · 41 GiB of 100 GiB", "photos · 200Gi", "Waiting for storage")
 	wants(t, ask(t, s, "/?tab=nonsense"), `class="active">Overview</a>`)
+}
+
+func TestTheDisplayIsSentEverySecond(t *testing.T) {
+	server := httptest.NewServer(monitoring(example(t)).Handler())
+	defer server.Close()
+	answer, err := http.Get(server.URL + "/live?tab=apps")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer answer.Body.Close()
+	pages, start := bufio.NewReader(answer.Body), time.Now()
+	for range 3 {
+		page, err := pages.ReadString(0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wants(t, page, `class="active">Apps</a>`, "</html>\n\x00")
+	}
+	if took := time.Since(start); took < time.Second || took > 3*time.Second {
+		t.Errorf("three pages took %s", took)
+	}
 }
 
 func TestAServerWithoutAClusterDoesNotSayAllIsWell(t *testing.T) {
@@ -252,22 +367,23 @@ func TestEveryFileThePageNamesIsServed(t *testing.T) {
 //
 //	SCREEN_PREVIEW=127.0.0.1:28480 go test ./internal/screen -run TestPreview -timeout 0
 //
-// Open http://127.0.0.1:28480/, and /as/run, /as/fail or /as/monitor to change what it shows.
+// Open http://127.0.0.1:28480/watch. Its buttons open /as/run, /as/next, /as/fail and /as/monitor,
+// which change what is shown. / is the page as the display program first gets it.
 func TestPreview(t *testing.T) {
 	address := os.Getenv("SCREEN_PREVIEW")
 	if address == "" {
 		t.Skip("SCREEN_PREVIEW is not set")
 	}
 	report := example(t)
-	started, state := time.Now().Add(-18*time.Minute), "run"
+	started, state, at := time.Now().Add(-18*time.Minute), "run", 4
 	run := func() (runs.Snapshot, bool) {
 		out := runs.Snapshot{State: runs.StateRunning, Started: started}
 		for i, stage := range stageList {
 			for _, name := range stage.prefixes {
 				step := runs.StepStatus{Name: name, State: runs.StepDone}
-				if i > 4 {
+				if i > at {
 					step.State = runs.StepPending
-				} else if i == 4 {
+				} else if i == at {
 					step.State = runs.StepApplying
 				}
 				out.Steps = append(out.Steps, step)
@@ -285,6 +401,18 @@ func TestPreview(t *testing.T) {
 	}
 	handler := screenOf(func(source *Source) {
 		source.Installing, source.Run = func() bool { return state != "monitor" }, run
+		// The apps come up in the order of their stages; the last one started is not up yet.
+		source.Workloads = func(context.Context) ([]inspect.Workload, error) {
+			var out []inspect.Workload
+			for i, app := range known[:min(max(at-3, 0)*5, len(known))] {
+				ready := 1
+				if i >= (at-3)*5-2 && at < len(stageList)-1 {
+					ready = 0
+				}
+				out = append(out, inspect.Workload{Namespace: app.namespace, Name: app.prefix + "-main", Ready: ready, Desired: 1})
+			}
+			return out, nil
+		}
 		source.Collect = func(context.Context) inspect.Report {
 			report.CollectedAt = time.Now()
 			return report
@@ -292,8 +420,13 @@ func TestPreview(t *testing.T) {
 	}).Handler()
 	mux := http.NewServeMux()
 	mux.Handle("/", handler)
+	mux.HandleFunc("GET /watch", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, "testdata/watch.html")
+	})
 	mux.HandleFunc("GET /as/{state}", func(w http.ResponseWriter, r *http.Request) {
-		state = r.PathValue("state")
+		if state = r.PathValue("state"); state == "next" {
+			state, at = "run", (at+1)%len(stageList)
+		}
 		http.Redirect(w, r, "/", http.StatusFound)
 	})
 	t.Fatal(http.ListenAndServe(address, mux))

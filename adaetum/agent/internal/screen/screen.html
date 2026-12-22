@@ -1,6 +1,8 @@
 {{- /* The page. adaetum/screen replaces what is inside #root when it changes, so everything
 that can change is in there. It also marks #root when the agent stops answering (data-stale)
-and while someone uses the keyboard (data-keys); screen.css says what those look like. */ -}}
+and while someone uses the keyboard (data-keys); screen.css says what those look like. What
+changes every second is in <span class="tick">, written exactly so and holding only text: when
+nothing else changed, only those are replaced, and a tap or a scroll goes on undisturbed. */ -}}
 <!doctype html>
 <html lang="en">
 <head>
@@ -12,8 +14,8 @@ and while someone uses the keyboard (data-keys); screen.css says what those look
 <body>
 <div id="root">
 <header>
-<div><p class="t3 quiet">Adaetum</p><h1 class="t7">{{.Hostname}}</h1></div>
-<div class="clock"><p class="t7 medium">{{.Time}}</p><p class="t3 quiet">{{.Date}}</p></div>
+<div class="name-plate">{{template "seal"}}<div><p class="t3 quiet">Adaetum</p><h1 class="t7">{{.Hostname}}</h1></div></div>
+<div class="clock"><p class="t7 medium"><span class="tick">{{.Time}}</span></p><p class="t3 quiet">{{.Date}}</p></div>
 </header>
 <main>
 <p class="lost t4">The agent isn't answering, so this may be out of date. It normally comes back by itself.</p>
@@ -34,8 +36,21 @@ and while someone uses the keyboard (data-keys); screen.css says what those look
 </body>
 </html>
 
+{{- /* The mark of the setup program (installer/app/build/appicon.svg), with the letter as a
+shape because this machine does not have its font. */}}
+{{- define "seal"}}
+<svg class="seal" viewBox="172 174 680 680" fill="none"><defs><linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f0d294"/><stop offset=".5" stop-color="#c39a59"/><stop offset="1" stop-color="#f3dca8"/></linearGradient><radialGradient id="cover" cx=".5" cy=".36" r=".78"><stop offset="0" stop-color="#4d2a21"/><stop offset="1" stop-color="#1e110e"/></radialGradient></defs>
+<circle cx="512" cy="514" r="332" fill="url(#cover)" stroke="url(#gold)" stroke-width="14"/>
+<circle cx="512" cy="514" r="306" stroke="#e4c687" stroke-width="3" opacity=".5"/>
+<path d="M310 704V492c0-112 90-202 202-202s202 90 202 202v212" stroke="#c39a59" stroke-width="15" stroke-linecap="round" opacity=".72"/>
+<path d="M352 704V492c0-89 71-160 160-160s160 71 160 160v212" stroke="#e2c27e" stroke-width="3" opacity=".46"/>
+<path d="M688 699H546V682Q565 681 577 677Q590 674 590 668Q590 666 589 663Q589 660 588 657L560 581H440Q433 598 429 610Q425 623 422 633Q419 644 417 650Q416 657 416 661Q416 670 431 676Q446 681 465 682V699H337V682Q343 681 353 679Q362 677 368 673Q378 667 383 659Q388 652 393 640Q419 576 450 496Q481 416 505 353H524L638 647Q642 657 646 662Q651 668 659 674Q665 677 673 679Q682 682 688 682ZM551 560 499 428 449 560Z" fill="url(#gold)"/>
+<path d="M512 210l12 24 26 4-19 18 5 26-24-13-24 13 5-26-19-18 26-4z" fill="url(#gold)"/></svg>
+{{- end}}
+
 {{- define "install"}}
-<div class="split">
+{{- /* data-moving tells the display program to draw smoothly for a moment. */}}
+<div class="split level"{{if .Moved}} data-moving{{end}}>
 <div class="stack">
 <div class="lead">
 <p class="t5 quiet">{{.Headline}}</p>
@@ -50,19 +65,25 @@ and while someone uses the keyboard (data-keys); screen.css says what those look
 {{- with .Reason}}<strong>{{.}}.</strong><br>{{end}}
 {{- if .WillTry}}It will try again by itself. Leave this server on.{{else}}Leave this server on. It continues from here once this is fixed.{{end}}<br>
 To see why or try again, open Runs at the address below.
+{{- with .NotUp}}<br>Not running yet: {{.}}.{{end}}
 {{- with .StepName}}<br><span class="t3">Step: {{.}}</span>{{end}}</p>
 </div>
 {{- end}}
 <div class="progress">
 <div class="bar thick {{if .Running}}indigo{{else}}amber{{end}}"><i style="width:{{.Percent}}%"></i></div>
-<div class="row t4"><span>{{.Percent}}% done</span><span class="quiet">{{if .Running}}Running for{{else}}Ran for{{end}} {{.Elapsed}}</span></div>
+<div class="row t4"><span>{{.Percent}}% done</span><span class="quiet">{{if .Running}}Running for{{else}}Ran for{{end}} <span class="tick">{{.Elapsed}}</span></span></div>
 </div>
+{{- if .Running}}
+{{- /* Room for the display program's game (adaetum/screen/src/game.rs), which fills it. */}}
+<div id="game"></div>
+{{- end}}
 </div>
-<ol class="stages">
+<ol class="wheel">
+{{- $position := .Position}}
 {{- range .Stages}}
-<li{{if .Here}} class="here"{{end}}>
+<li{{if .Here}} class="here"{{end}} style="{{.Place}}">
 {{- if eq .State "done"}}{{template "done"}}{{else if eq .State "active"}}{{template "working"}}{{else if eq .State "stopped"}}{{template "alert"}}{{else}}{{template "next"}}{{end -}}
-<span class="t4">{{.Label}}</span><span class="t3 quiet">{{.Status}}</span></li>
+<div><p class="t7">{{.Label}}</p>{{if .Here}}<p class="t3 quiet">{{$position}}</p>{{end}}</div></li>
 {{- end}}
 </ol>
 </div>
