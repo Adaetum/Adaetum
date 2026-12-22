@@ -45,6 +45,10 @@ the role runs:
   Prometheus target discovery to converge after GitOps reconciliation.
 - `healthcheck_required_monitor_names`: stable monitor names required after
   GitOps reconciliation.
+- `healthcheck_during_first_boot`: set by the first-boot phases, which run before
+  every application is released. Leaves out `healthcheck_deferred_monitor_names`.
+- `healthcheck_deferred_monitor_names`: monitors of applications that first boot
+  holds back.
 
 ## Example overrides
 

@@ -156,7 +156,7 @@
   ansible.builtin.assert:
     that:
       - >-
-        healthcheck_required_monitor_names
+        healthcheck_expected_monitor_names
         | difference(
             (health_monitor_resources.stdout | from_json)['items']
             | map(attribute='metadata.name')
@@ -165,7 +165,15 @@
         | length == 0
     fail_msg: >-
       Required Rancher-compatible ServiceMonitor or PodMonitor resources are
-      missing after GitOps reconciliation.
+      missing after GitOps reconciliation: {{
+        healthcheck_expected_monitor_names
+        | difference(
+            (health_monitor_resources.stdout | from_json)['items']
+            | map(attribute='metadata.name')
+            | list
+          )
+        | join(', ')
+      }}
     quiet: true
   when:
     - healthcheck_check_observability | bool
@@ -186,7 +194,7 @@
   until: >-
     health_adaetum_prometheus_targets.rc == 0
     and
-    healthcheck_required_monitor_names
+    healthcheck_expected_monitor_names
     | difference(
         ((health_adaetum_prometheus_targets.stdout | from_json)['data']['activeTargets'])
         | map(attribute='scrapePool')
@@ -199,7 +207,7 @@
     ((health_adaetum_prometheus_targets.stdout | from_json)['data']['activeTargets'])
     | selectattr('health', 'equalto', 'down')
     | map(attribute='scrapePool')
-    | select('search', '/(' + (healthcheck_required_monitor_names | join('|')) + ')/')
+    | select('search', '/(' + (healthcheck_expected_monitor_names | join('|')) + ')/')
     | list
     | length == 0
   retries: "{{ healthcheck_observability_target_retries | int }}"
@@ -212,7 +220,7 @@
   ansible.builtin.assert:
     that:
       - >-
-        healthcheck_required_monitor_names
+        healthcheck_expected_monitor_names
         | difference(
             (health_adaetum_prometheus_targets.stdout | from_json)['data']['activeTargets']
             | map(attribute='scrapePool')
@@ -225,7 +233,7 @@
         (health_adaetum_prometheus_targets.stdout | from_json)['data']['activeTargets']
         | selectattr('health', 'equalto', 'down')
         | map(attribute='scrapePool')
-        | select('search', '/(' + (healthcheck_required_monitor_names | join('|')) + ')/')
+        | select('search', '/(' + (healthcheck_expected_monitor_names | join('|')) + ')/')
         | list
         | length == 0
     fail_msg: >-
@@ -264,7 +272,7 @@
   until: >-
     health_rancher_prometheus_targets.rc == 0
     and
-    healthcheck_required_monitor_names
+    healthcheck_expected_monitor_names
     | difference(
         ((health_rancher_prometheus_targets.stdout | from_json)['data']['activeTargets'])
         | map(attribute='scrapePool')
@@ -284,7 +292,7 @@
   ansible.builtin.assert:
     that:
       - >-
-        healthcheck_required_monitor_names
+        healthcheck_expected_monitor_names
         | difference(
             (health_rancher_prometheus_targets.stdout | from_json)['data']['activeTargets']
             | map(attribute='scrapePool')

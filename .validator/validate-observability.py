@@ -154,6 +154,21 @@ def main() -> int:
     }
     if required_live_monitors != expected_monitors | chart_monitor_names:
         failures.append("the live healthcheck monitor inventory is out of sync with desired state")
+    # First boot runs this check before it releases the applications it held back. A monitor of
+    # one of those can never appear by then, and waiting for it stopped a real install.
+    first_boot = re.search(
+        r"(?ms)^    firstboot\)\n(.*?)^PATHS$",
+        (ROOT / "ansible/ansible-scripts/bootstrap/control-pair-common.sh").read_text(encoding="utf-8"),
+    )
+    kubescape_held = first_boot is not None and "kubescape.app.yaml" not in first_boot.group(1)
+    deferred = healthcheck_defaults.get("healthcheck_deferred_monitor_names")
+    if deferred != (["prometheus-exporter"] if kubescape_held else []):
+        failures.append("healthcheck_deferred_monitor_names must name exactly the monitors of held-back applications")
+    for phase in ("70", "90"):
+        script = (ROOT / f"ansible/ansible-scripts/bootstrap/Phase-{phase}/run-phase{phase}.sh").read_text(encoding="utf-8")
+        plays = re.findall(r'(?m)^\s*ansible-playbook .*"\$\{ANSIBLE_PLAYBOOK\}".*$', script)
+        if not plays or any("healthcheck_during_first_boot=true" not in play for play in plays):
+            failures.append(f"Phase {phase} must tell the healthcheck that first boot is not finished")
     for setting in (
         "healthcheck_observability_target_retries",
         "healthcheck_observability_target_delay",

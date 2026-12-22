@@ -56,3 +56,10 @@ healthcheck_required_monitor_names:
   - kured
   - prometheus-exporter
   - reloader-reloader
+# First boot holds back every application that is not on its list
+# (bootstrap_control_pair_application_paths) until its last step. The phases that
+# run this role before that set healthcheck_during_first_boot, so it does not wait
+# for monitors that cannot exist yet. prometheus-exporter belongs to Kubescape.
+healthcheck_during_first_boot: false
+healthcheck_deferred_monitor_names:
+  - prometheus-exporter
