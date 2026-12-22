@@ -129,3 +129,25 @@ func TestFailuresAreLoggedAndNeverStopTheLoop(t *testing.T) {
 		t.Fatalf("log lines: %v", lines)
 	}
 }
+
+func TestTheAgentsOwnFirstBootIsShownStepByStep(t *testing.T) {
+	f := &fake{lan: "192.168.2.15", idle: true}
+	line := "First boot: step 3 of 9 (intake/payload-format)"
+	k := keeper(f)
+	k.Progress = func() string { return line }
+	k.Check()
+	k.Check() // the same step: the prompt is left alone
+	if len(f.shows) != 1 || !strings.Contains(f.banner, line) {
+		t.Fatalf("shows=%v banner=%q", f.shows, f.banner)
+	}
+	line = "First boot stopped at bundle/installed."
+	k.Check()
+	if len(f.shows) != 2 || !strings.Contains(f.banner, line) {
+		t.Fatalf("shows=%v banner=%q", f.shows, f.banner)
+	}
+	f.done = true
+	k.Check()
+	if strings.Contains(f.banner, "First boot") || !f.shows[2] {
+		t.Fatalf("shows=%v banner=%q", f.shows, f.banner)
+	}
+}

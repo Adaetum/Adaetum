@@ -1,0 +1,139 @@
+{{- /* The page. adaetum/screen replaces what is inside #root when it changes, so everything
+that can change is in there. It also marks #root when the agent stops answering (data-stale)
+and while someone uses the keyboard (data-keys); screen.css says what those look like. */ -}}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Adaetum screen</title>
+<link rel="stylesheet" href="{{.Stylesheet}}">
+</head>
+<body>
+<div id="root">
+<header>
+<div><p class="t3 quiet">Adaetum</p><h1 class="t7">{{.Hostname}}</h1></div>
+<div class="clock"><p class="t7 medium">{{.Time}}</p><p class="t3 quiet">{{.Date}}</p></div>
+</header>
+<main>
+<p class="lost t4">The agent isn't answering, so this may be out of date. It normally comes back by itself.</p>
+{{- if .NothingStarted}}
+<h2 class="t9">Getting ready to install</h2>
+{{- end}}
+{{- if .NoReport}}
+<p class="t5 quiet">Reading this server's state…</p>
+{{- end}}
+{{- with .Install}}{{template "install" .}}{{end}}
+{{- with .Monitor}}{{template "monitor" .}}{{end}}
+</main>
+<footer class="t4 quiet">
+{{- if .Addresses}}To manage this server, open {{range $i, $address := .Addresses}}{{if $i}} or {{end}}<strong>{{$address}}</strong>{{end}} on another device.
+{{- else}}This server has no network address yet.{{end -}}
+</footer>
+</div>
+</body>
+</html>
+
+{{- define "install"}}
+<div class="split">
+<div class="stack">
+<div class="lead">
+<p class="t5 quiet">{{.Headline}}</p>
+<h2 class="t9">{{.At}}</h2>
+{{- with .Note}}
+<p class="t5 quiet">{{.}}</p>
+{{- end}}
+</div>
+{{- with .Stopped}}
+<div class="notice">{{template "alert"}}
+<p class="t4">
+{{- with .Reason}}<strong>{{.}}.</strong><br>{{end}}
+{{- if .WillTry}}It will try again by itself. Leave this server on.{{else}}Leave this server on. It continues from here once this is fixed.{{end}}<br>
+To see why or try again, open Runs at the address below.
+{{- with .StepName}}<br><span class="t3">Step: {{.}}</span>{{end}}</p>
+</div>
+{{- end}}
+<div class="progress">
+<div class="bar thick {{if .Running}}indigo{{else}}amber{{end}}"><i style="width:{{.Percent}}%"></i></div>
+<div class="row t4"><span>{{.Percent}}% done</span><span class="quiet">{{if .Running}}Running for{{else}}Ran for{{end}} {{.Elapsed}}</span></div>
+</div>
+</div>
+<ol class="stages">
+{{- range .Stages}}
+<li{{if .Here}} class="here"{{end}}>
+{{- if eq .State "done"}}{{template "done"}}{{else if eq .State "active"}}{{template "working"}}{{else if eq .State "stopped"}}{{template "alert"}}{{else}}{{template "next"}}{{end -}}
+<span class="t4">{{.Label}}</span><span class="t3 quiet">{{.Status}}</span></li>
+{{- end}}
+</ol>
+</div>
+{{- end}}
+
+{{- define "monitor"}}
+<nav>{{range .Tabs}}<a href="{{.Link}}"{{if .Active}} class="active"{{end}}>{{.Label}}</a>{{end}}</nav>
+{{- with .Overview}}
+<div class="split">
+<div class="stack">
+<div class="lead">
+<div class="verdict {{.Tone}}">{{if eq .Tone "green"}}{{template "done"}}{{else if eq .Tone "amber"}}{{template "warning"}}{{else}}{{template "alert"}}{{end}}<h2 class="t9">{{.Verdict}}</h2></div>
+<p class="t4 quiet">{{.Facts}}</p>
+</div>
+{{- if .Items}}
+<ul class="items">
+{{- range .Items}}
+<li class="{{if .Critical}}red{{else}}amber{{end}}">{{if .Critical}}{{template "alert"}}{{else}}{{template "warning"}}{{end}}<div><p class="t5 medium">{{.Title}}</p><p class="t4 quiet">{{.Detail}}</p></div></li>
+{{- end}}
+</ul>
+{{- end}}
+</div>
+<section>
+<h2 class="t5">{{.ServersTitle}}</h2>
+{{- if .NoMetrics}}
+<p class="t3 quiet">Its processor and memory use could not be read.</p>
+{{- end}}
+{{- range .Servers}}
+<div class="card server">
+<div class="row"><span class="t4 medium">{{.Name}}</span>{{if .Status}}<span class="badge {{.Tone}}">{{.Status}}</span>{{end}}</div>
+{{- range .Meters}}{{template "meter" .}}{{end}}
+</div>
+{{- end}}
+</section>
+</div>
+{{- end}}
+{{- with .Apps}}
+<div class="grid">
+{{- range .}}
+<div class="card"><div class="row"><span class="t4 medium name">{{.Name}}</span><span class="badge {{if .Healthy}}green{{else}}red{{end}}">{{if .Healthy}}Working{{else}}Problem{{end}}</span></div><p class="t3 quiet">{{.Text}}</p></div>
+{{- else}}
+<p class="t4 quiet">No apps can be seen from this server.</p>
+{{- end}}
+</div>
+{{- end}}
+{{- if .Storage}}
+<div class="stack">
+{{- range .Storage}}
+<section>
+<h2 class="t5">{{.Title}}</h2>
+<div class="grid">
+{{- range .Meters}}
+<div class="card">{{template "meter" .}}</div>
+{{- end}}
+{{- range .Stored}}
+<div class="card"><div class="row"><span class="t4 medium name">{{.Name}}</span><span class="badge {{.Tone}}">{{.Status}}</span></div><p class="t3 quiet">{{.Text}}</p></div>
+{{- end}}
+</div>
+</section>
+{{- end}}
+</div>
+{{- end}}
+{{- end}}
+
+{{- define "meter"}}
+<div class="meter"><div class="row"><span class="medium">{{.Label}}</span><span class="quiet">{{.Detail}}</span></div><div class="bar {{.Tone}}"><i style="width:{{.Percent}}%"></i></div></div>
+{{- end}}
+
+{{- /* Icons from Lucide (ISC). */ -}}
+{{- define "done"}}<svg class="icon done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/></svg>{{end}}
+{{- define "alert"}}<svg class="icon alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>{{end}}
+{{- define "warning"}}<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/></svg>{{end}}
+{{- define "working"}}<svg class="icon working" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>{{end}}
+{{- define "next"}}<svg class="icon next" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.1 2.182a10 10 0 0 1 3.8 0M13.9 21.818a10 10 0 0 1-3.8 0M17.609 3.721a10 10 0 0 1 2.69 2.7M2.182 13.9a10 10 0 0 1 0-3.8M20.279 17.609a10 10 0 0 1-2.7 2.69M21.818 10.1a10 10 0 0 1 0 3.8M3.721 6.391a10 10 0 0 1 2.7-2.69M6.391 20.279a10 10 0 0 1-2.69-2.7"/></svg>{{end}}

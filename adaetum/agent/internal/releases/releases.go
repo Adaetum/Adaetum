@@ -194,7 +194,12 @@ func validate(m Manifest, expected, tag string) error {
 			return fmt.Errorf("release manifest has an invalid %s image", component)
 		}
 	}
-	for _, component := range []string{"agent", "auth"} {
+	components := []string{"agent", "auth"}
+	// Releases before the display program was part of one do not list it.
+	if _, ok := m.Binaries["adaetum-screen-linux-amd64"]; ok {
+		components = append(components, "screen")
+	}
+	for _, component := range components {
 		for _, arch := range []string{"amd64", "arm64"} {
 			name := "adaetum-" + component + "-linux-" + arch
 			binary, ok := m.Binaries[name]

@@ -148,6 +148,18 @@ appliances without internet access. It is read-only and organized as:
   Advanced user mode, which keeps every Advanced section open), AI model, Memory, Embedding
   and Security as tabs.
 
+The page on **a monitor attached to the server** is separate from that interface and shares no
+code with it. `internal/screen` writes it as plain HTML with no JavaScript and serves it on its
+own loopback port (`-screen`) without a login: first boot, then health, apps, servers and
+storage. [`adaetum/screen`](../screen/README.md) draws it on the machine. Both decide what needs
+attention by the same rules, and `.validator/validate-screen-rules.mjs` checks that they agree.
+To work on the page, open it in a browser with example data (`/as/run`, `/as/fail` and
+`/as/monitor` change what it shows):
+
+```bash
+SCREEN_PREVIEW=127.0.0.1:28480 go test ./internal/screen -run TestPreview -timeout 0
+```
+
 The UI favors plain language over Kubernetes vocabulary. A namespace is an
 *app*, a workload is a *component*, a pod is an *instance*, a node is a *server*,
 and Argo CD applications are *deployments*. `src/lib/vocabulary.ts` is the only

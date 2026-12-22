@@ -1,0 +1,300 @@
+package screen
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"reflect"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Adaetum/Adaetum/agent/internal/inspect"
+	"github.com/Adaetum/Adaetum/agent/internal/runs"
+)
+
+const secret = "hunter2"
+
+func screenOf(change func(*Source)) *Screen {
+	source := Source{
+		Hostname: func() string { return "node-1" }, Addresses: func() []string { return []string{"https://10.0.0.5:28443"} },
+		Installing: func() bool { return false }, Run: func() (runs.Snapshot, bool) { return runs.Snapshot{}, false },
+		Collect: func(context.Context) inspect.Report { return inspect.Report{} }, Now: time.Now,
+	}
+	change(&source)
+	return &Screen{Source: source}
+}
+
+func ask(t *testing.T, s *Screen, path string) string {
+	t.Helper()
+	recorder := httptest.NewRecorder()
+	s.Handler().ServeHTTP(recorder, httptest.NewRequest("GET", "http://127.0.0.1:28480"+path, nil))
+	if recorder.Code != 200 || !strings.HasSuffix(recorder.Body.String(), "</html>\n") {
+		t.Fatalf("%s: %d, an unfinished page: %s", path, recorder.Code, recorder.Body)
+	}
+	return recorder.Body.String()
+}
+
+func wants(t *testing.T, body string, words ...string) {
+	t.Helper()
+	for _, word := range words {
+		if !strings.Contains(body, word) {
+			t.Errorf("the page does not say %q:\n%s", word, body)
+		}
+	}
+}
+
+func steps(state runs.StepState, names ...string) (out []runs.StepStatus) {
+	for _, name := range names {
+		out = append(out, runs.StepStatus{Name: name, State: state})
+	}
+	return out
+}
+
+func installing(run runs.Snapshot) *Screen {
+	return screenOf(func(source *Source) {
+		source.Installing = func() bool { return true }
+		source.Run = func() (runs.Snapshot, bool) { return run, true }
+		source.Now = func() time.Time { return run.Started.Add(18 * time.Minute) }
+		source.Collect = func(context.Context) inspect.Report {
+			panic("the cluster was read while it is still being built")
+		}
+	})
+}
+
+func TestDuringFirstBootItShowsTheStageAndNotTheDetail(t *testing.T) {
+	run := runs.Snapshot{State: runs.StateRunning, Started: time.Now(), Steps: steps(runs.StepDone, "host-readiness/network", "phases/a-new-step")}
+	run.Steps = append(run.Steps, runs.StepStatus{Name: "phases/cluster", State: runs.StepDone},
+		runs.StepStatus{Name: "phases/cluster-ready", State: runs.StepWaiting, Detail: secret, Code: runs.CodeImagePulling})
+	run.Steps = append(run.Steps, steps(runs.StepPending, "phases/openbao")...)
+	body := ask(t, installing(run), "/")
+	wants(t, body, "Installing this server", ">Build the cluster</h2>", "Downloading an image", "60% done", "width:60%", "Running for 18m", "1 of 2", "icon working")
+	if strings.Contains(body, secret) || strings.Contains(body, "a-new-step") {
+		t.Error("free text or an unknown step reached the screen")
+	}
+	// The unknown step counts towards the stage before it, so that stage is still done.
+	if got := stagesOf(run); len(got) != 3 || got[0].State != "done" || len(got[0].steps) != 2 || got[2].State != "pending" {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestAStoppedInstallSaysWhyAndWhatHappensNext(t *testing.T) {
+	failed := runs.StepStatus{Name: "phases/openbao", State: runs.StepFailed, Code: runs.CodeSealed, Failure: runs.FailBroken, Detail: secret}
+	run := runs.Snapshot{
+		State: runs.StateFailed, Started: time.Now(), FailedStep: failed.Name, Detail: secret, Inputs: map[string]string{"x": secret},
+		Steps: append(steps(runs.StepDone, "phases/cluster"), failed),
+	}
+	run.Finished = run.Started.Add(17 * time.Minute)
+	body := ask(t, installing(run), "/")
+	wants(t, body, "The install stopped at", ">Secure the secrets</h2>", "Something needs fixing · OpenBao is sealed.", "It continues from here once this is fixed.", "Step: phases/openbao", "Ran for 17m")
+	if strings.Contains(body, secret) {
+		t.Error("free text reached the screen")
+	}
+	run.Code = runs.CodeRetries
+	wants(t, ask(t, installing(run), "/"), "It will try again by itself.")
+	run.State = runs.StateNeedsHuman
+	wants(t, ask(t, installing(run), "/"), "The install is waiting for you at", "It continues from here once this is fixed.")
+}
+
+func TestBeforeTheFirstRunItStillSaysItIsInstalling(t *testing.T) {
+	wants(t, ask(t, screenOf(func(source *Source) { source.Installing = func() bool { return true } }), "/"), "Getting ready to install", "node-1")
+}
+
+func example(t *testing.T) (report inspect.Report) {
+	t.Helper()
+	read(t, "testdata/report.json", &report)
+	return report
+}
+
+func read(t *testing.T, path string, into any) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err == nil {
+		err = json.Unmarshal(data, into)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The full interface's answer to the same report, written by .validator/validate-screen-rules.mjs.
+func TestItJudgesAReportAsTheFullInterfaceDoes(t *testing.T) {
+	var want struct {
+		Attention []item
+		Apps      []card
+	}
+	read(t, "testdata/answer.json", &want)
+	report := example(t)
+	if got := attention(report); !reflect.DeepEqual(got, want.Attention) {
+		t.Errorf("what needs attention:\n got %+v\nwant %+v", got, want.Attention)
+	}
+	got := appCards(report.RKE2)
+	for i := range got {
+		got[i].system = false // only decides the order
+	}
+	if !reflect.DeepEqual(got, want.Apps) {
+		t.Errorf("apps:\n got %+v\nwant %+v", got, want.Apps)
+	}
+}
+
+func monitoring(report inspect.Report) *Screen {
+	s := screenOf(func(source *Source) {
+		source.Now = func() time.Time { return report.CollectedAt.Add(20 * time.Second) }
+	})
+	s.report, s.readAt = &report, s.Now()
+	return s
+}
+
+func TestEveryTabIsAPageOfItsOwn(t *testing.T) {
+	s := monitoring(example(t))
+	wants(t, ask(t, s, "/"), `<a href="/" class="active">Overview</a>`, `<a href="/?tab=apps">Apps</a>`, "things need attention",
+		"2 of 3 servers ready", "checked just now", "Low on resources", "91% · 29 GiB of 32 GiB", "To manage this server, open <strong>https://10.0.0.5:28443</strong> on another device.")
+	wants(t, ask(t, s, "/?tab=apps"), `class="active">Apps</a>`, "Fewer copies running than wanted", ">photos<", "Working")
+	wants(t, ask(t, s, "/?tab=storage"), `class="active">Storage</a>`, "This server&#39;s disks", "41% · 41 GiB of 100 GiB", "photos · 200Gi", "Waiting for storage")
+	wants(t, ask(t, s, "/?tab=nonsense"), `class="active">Overview</a>`)
+}
+
+func TestAServerWithoutAClusterDoesNotSayAllIsWell(t *testing.T) {
+	report := example(t)
+	report.RKE2, report.Host.FailedUnits = inspect.RKE2{}, nil
+	wants(t, ask(t, monitoring(report), "/"), "The cluster can&#39;t be seen from here", "This server", "26%", "56% · 18 GiB of 32 GiB")
+	report.Metrics = nil
+	wants(t, ask(t, monitoring(report), "/"), "could not be read")
+	wants(t, ask(t, monitoring(report), "/?tab=apps"), "No apps can be seen from this server.")
+}
+
+func TestNamesFromTheClusterCannotBecomeMarkup(t *testing.T) {
+	report := inspect.Report{}
+	report.RKE2.Nodes = []inspect.Node{{Name: "<script>x</script>"}}
+	if body := ask(t, monitoring(report), "/"); strings.Contains(body, "<script>") {
+		t.Fatal(body)
+	}
+}
+
+func TestAfterFirstBootASlowReportNeverHoldsUpTheScreen(t *testing.T) {
+	release := make(chan struct{})
+	reads := make(chan struct{}, 10)
+	s := screenOf(func(source *Source) {
+		source.Collect = func(context.Context) inspect.Report {
+			reads <- struct{}{}
+			<-release
+			report := inspect.Report{CollectedAt: time.Now(), Host: inspect.Host{Hostname: "node-1"}, Errors: []string{secret}}
+			report.RKE2.Nodes = []inspect.Node{{Name: "node-1", Ready: true}}
+			report.RKE2.Pods = []inspect.Pod{{Namespace: "shop", Name: "p", Reason: secret, Calls: []string{secret}}}
+			report.RKE2.ArgoApps = []inspect.ArgoApp{{Name: "a", Message: secret, Operation: secret}}
+			report.RKE2.Certificates = []inspect.Certificate{{Name: "c", Message: secret}}
+			report.RKE2.Events = []inspect.Event{{Message: secret}}
+			return report
+		}
+	})
+	for range 3 { // answers at once, and asks only once
+		wants(t, ask(t, s, "/"), "Reading this server's state")
+	}
+	close(release)
+	deadline := time.Now().Add(5 * time.Second)
+	for !strings.Contains(ask(t, s, "/"), "shop") {
+		if time.Now().After(deadline) {
+			t.Fatal("the report never arrived")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	for _, path := range []string{"/", "/?tab=apps", "/?tab=storage"} {
+		if strings.Contains(ask(t, s, path), secret) {
+			t.Errorf("free text reached %s", path)
+		}
+	}
+	if len(reads) != 1 {
+		t.Fatalf("the cluster was read %d times", len(reads))
+	}
+}
+
+func TestItAnswersOnlyUnderItsOwnAddressAndOnlyToReads(t *testing.T) {
+	handler := screenOf(func(*Source) {}).Handler()
+	status := func(method, url string) int {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(method, url, nil))
+		return recorder.Code
+	}
+	for url, want := range map[string]int{
+		"http://127.0.0.1:28480/": 200, "http://localhost:28480/": 200, "http://[::1]:28480/": 200,
+		"http://evil.example/": 403, "http://10.0.0.5:28480/": 403, "http://127.0.0.1:28480/api/v1/report": 404,
+	} {
+		if got := status("GET", url); got != want {
+			t.Errorf("%s: %d, want %d", url, got, want)
+		}
+	}
+	if status("POST", "http://127.0.0.1:28480/") == 200 {
+		t.Error("a write was accepted")
+	}
+}
+
+// The display program fetches only from this agent, so everything the page names must be here.
+func TestEveryFileThePageNamesIsServed(t *testing.T) {
+	s := screenOf(func(*Source) {})
+	named := append(regexp.MustCompile(`(?:src|href)="([^"]+)"`).FindAllStringSubmatch(ask(t, s, "/"), -1),
+		regexp.MustCompile(`url\(([^)]+)\)`).FindAllStringSubmatch(string(stylesheet), -1)...)
+	if len(named) < 2 {
+		t.Fatalf("got %q", named)
+	}
+	for _, name := range named {
+		recorder := httptest.NewRecorder()
+		s.Handler().ServeHTTP(recorder, httptest.NewRequest("GET", "http://127.0.0.1:28480"+name[1], nil))
+		if recorder.Code != 200 || recorder.Body.Len() == 0 {
+			t.Errorf("%s: %d", name[1], recorder.Code)
+		}
+	}
+}
+
+// TestPreview is for working on the page, not a test. It serves example states until stopped:
+//
+//	SCREEN_PREVIEW=127.0.0.1:28480 go test ./internal/screen -run TestPreview -timeout 0
+//
+// Open http://127.0.0.1:28480/, and /as/run, /as/fail or /as/monitor to change what it shows.
+func TestPreview(t *testing.T) {
+	address := os.Getenv("SCREEN_PREVIEW")
+	if address == "" {
+		t.Skip("SCREEN_PREVIEW is not set")
+	}
+	report := example(t)
+	started, state := time.Now().Add(-18*time.Minute), "run"
+	run := func() (runs.Snapshot, bool) {
+		out := runs.Snapshot{State: runs.StateRunning, Started: started}
+		for i, stage := range stageList {
+			for _, name := range stage.prefixes {
+				step := runs.StepStatus{Name: name, State: runs.StepDone}
+				if i > 4 {
+					step.State = runs.StepPending
+				} else if i == 4 {
+					step.State = runs.StepApplying
+				}
+				out.Steps = append(out.Steps, step)
+			}
+		}
+		if state == "fail" {
+			out.State, out.FailedStep, out.Finished = runs.StateFailed, "phases/cluster", started.Add(17*time.Minute)
+			for i := range out.Steps {
+				if out.Steps[i].Name == out.FailedStep {
+					out.Steps[i].State, out.Steps[i].Failure, out.Steps[i].Code = runs.StepFailed, runs.FailBroken, runs.CodeNetwork
+				}
+			}
+		}
+		return out, true
+	}
+	handler := screenOf(func(source *Source) {
+		source.Installing, source.Run = func() bool { return state != "monitor" }, run
+		source.Collect = func(context.Context) inspect.Report {
+			report.CollectedAt = time.Now()
+			return report
+		}
+	}).Handler()
+	mux := http.NewServeMux()
+	mux.Handle("/", handler)
+	mux.HandleFunc("GET /as/{state}", func(w http.ResponseWriter, r *http.Request) {
+		state = r.PathValue("state")
+		http.Redirect(w, r, "/", http.StatusFound)
+	})
+	t.Fatal(http.ListenAndServe(address, mux))
+}

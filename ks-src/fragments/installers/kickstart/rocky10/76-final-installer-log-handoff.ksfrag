@@ -1,5 +1,5 @@
 # This is deliberately a separate, final %post block.  If the main bootstrap
-# %post exits before it creates tailscale-firstboot.service, Anaconda still runs
+# %post exits before it enables the agent, Anaconda still runs
 # this non-erroronfail handoff and the installed system retains a way to report
 # the failure on its first ordinary boot.
 %post --nochroot --interpreter=/bin/bash

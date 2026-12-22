@@ -100,7 +100,7 @@ func (l *sniffListener) sort(conn net.Conn) {
 	}
 	// One request, one answer, then close: this connection exists only to send people
 	// to the https address.
-	_ = http.Serve(&singleConnListener{conn: replay}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	_ = http.Serve(newSingleConnListener(replay), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Connection", "close")
 		l.redirect.ServeHTTP(w, r)
 	}))
@@ -134,35 +134,30 @@ func (c *replayConn) Read(p []byte) (int, error) { return c.reader.Read(p) }
 
 // singleConnListener lets http.Serve handle exactly one connection and then stop.
 type singleConnListener struct {
-	conn net.Conn
-	once sync.Once
-	done chan struct{}
+	conn   net.Conn
+	accept sync.Once
+	finish sync.Once
+	done   chan struct{}
+}
+
+// The channel is made here, not on first use: Accept waits on it in one goroutine while the
+// connection's own goroutine closes it, and each could otherwise make a different one.
+func newSingleConnListener(conn net.Conn) *singleConnListener {
+	return &singleConnListener{conn: conn, done: make(chan struct{})}
 }
 
 func (l *singleConnListener) Accept() (net.Conn, error) {
 	var conn net.Conn
-	l.once.Do(func() { conn = l.conn })
+	l.accept.Do(func() { conn = l.conn })
 	if conn != nil {
-		return &closeNotifyConn{Conn: conn, release: func() { l.close() }}, nil
+		return &closeNotifyConn{Conn: conn, release: l.close}, nil
 	}
-	<-l.closed()
+	<-l.done
 	return nil, errors.New("single connection served")
 }
 
-func (l *singleConnListener) closed() chan struct{} {
-	if l.done == nil {
-		l.done = make(chan struct{})
-	}
-	return l.done
-}
-
-func (l *singleConnListener) close() {
-	select {
-	case <-l.closed():
-	default:
-		close(l.done)
-	}
-}
+// close may be called twice: by the connection ending and by http.Serve returning.
+func (l *singleConnListener) close() { l.finish.Do(func() { close(l.done) }) }
 
 func (l *singleConnListener) Close() error   { l.close(); return nil }
 func (l *singleConnListener) Addr() net.Addr { return l.conn.LocalAddr() }

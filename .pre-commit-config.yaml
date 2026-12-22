@@ -35,6 +35,12 @@ repos:
         additional_dependencies: [pyyaml]
         pass_filenames: false
         files: ^(tasks/scripts/(bootstrap-tailscale\.py|clean-public-safe-config\.py|configure-platform-profile\.py|gum-ui\.sh)|\.github/workflows/ks-worker\.yml|\.validator/validate-first-run-contract\.py|ansible/playbooks/platform-bootstrap\.yml|ks-src/fragments/installers/kickstart/rocky10/00-header\.ksfrag)$
+      - id: validate-screen-rules
+        name: Validate that the machine's screen and the interface agree on problems
+        entry: node .validator/validate-screen-rules.mjs
+        language: system
+        pass_filenames: false
+        files: ^(adaetum/agent/(internal/screen/|web/src/lib/(attention|apps)\.ts)|\.validator/validate-screen-rules\.mjs)
       - id: validate-react-doctor
         name: Validate React apps (React Doctor)
         entry: python3 .validator/validate-react-doctor.py
@@ -117,24 +123,18 @@ repos:
         language: python
         pass_filenames: false
         files: ^(adaetum/host-agent-release\.json|tasks/scripts/fetch-host-agent\.py|\.validator/validate-host-agent-iso\.py)$
-      - id: validate-firstboot-console
-        name: Validate first-boot console contract
-        entry: python3 .validator/validate-firstboot-console.py
+      - id: validate-firstboot-contract
+        name: Validate first-boot contract
+        entry: python3 .validator/validate-firstboot-contract.py
         language: system
         pass_filenames: false
-        files: ^(ansible/ansible-scripts/(bundle-bootstrap|bootstrap/Phase-10/run-phase10\.sh)|ks-src/fragments/shared/portable/(11-tailscale-firstboot-lib|12-tailscale-firstboot-flow)\.shfrag|ks-src/fragments/installers/kickstart/rocky10/(60-embed-repo|70-firstboot)\.ksfrag|tasks/iso\.yml|\.github/workflows/iso-build\.yml|\.validator/validate-firstboot-console\.py)$
+        files: ^(ansible/ansible-scripts/(bundle-bootstrap|bootstrap/(control-pair-common|Phase-(10|70|90)/run-phase(10|70|90|99))\.sh)|adaetum/agent/internal/hostboot/hostboot\.go|ks-src/fragments/installers/kickstart/rocky10/(70-firstboot|75-firstboot-install-handoff)\.ksfrag|tasks/iso\.yml|\.validator/validate-firstboot-contract\.py)$
       - id: validate-cloud-reset
         name: Validate Tailscale and R2 reset selection
         entry: python3 .validator/validate-cloud-reset.py
         language: python
         pass_filenames: false
         files: ^(tasks/scripts/bootstrap-(tailscale|cloudflare)\.py|\.validator/validate-cloud-reset\.py)$
-      - id: validate-bootstrap-mode
-        name: Validate Tailscale bootstrap mode detection
-        entry: python3 .validator/validate-bootstrap-mode.py
-        language: python
-        pass_filenames: false
-        files: ^(ansible/ansible-scripts/detect-cluster-bootstrap-mode\.py|\.validator/validate-bootstrap-mode\.py|ks-src/fragments/shared/portable/12-tailscale-firstboot-flow\.shfrag|ks-src/fragments/installers/kickstart/rocky10/(60-embed-repo|75-firstboot-install-handoff)\.ksfrag|tasks/iso\.yml|tasks/scripts/generate-env-files\.sh)$
       - id: render-pods-config-check
         name: Validate rendered pods config
         entry: python3 tasks/scripts/render-pods-config.py

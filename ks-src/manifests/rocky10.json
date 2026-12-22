@@ -64,106 +64,16 @@
       "path": "fragments/installers/kickstart/rocky10/70-firstboot.ksfrag"
     },
     {
-      "id": "tailscale-firstboot-open",
+      "id": "screen",
       "phase": "firstboot",
       "kind": "installer",
-      "path": "fragments/installers/kickstart/rocky10/71-tailscale-firstboot-open.ksfrag"
+      "path": "fragments/installers/kickstart/rocky10/72-screen.ksfrag"
     },
     {
-      "id": "tailscale-dependency-bootstrap",
-      "phase": "firstboot",
-      "kind": "shared",
-      "path": "fragments/shared/portable/dependency-bootstrap.shfrag"
-    },
-    {
-      "id": "tailscale-package-manager",
-      "phase": "firstboot",
-      "kind": "os-family",
-      "path": "fragments/os-family/rhel/package-manager.shfrag"
-    },
-    {
-      "id": "tailscale-service-manager",
-      "phase": "firstboot",
-      "kind": "os-family",
-      "path": "fragments/os-family/rhel/service-manager.shfrag"
-    },
-    {
-      "id": "tailscale-runtime",
-      "phase": "firstboot",
-      "kind": "os-family",
-      "path": "fragments/os-family/rhel/tailscale-runtime.shfrag"
-    },
-    {
-      "id": "tailscale-runtime-env-helper",
-      "phase": "firstboot",
-      "kind": "shared",
-      "path": "fragments/shared/portable/13-bootstrap-runtime-env.shfrag"
-    },
-    {
-      "id": "tailscale-firstboot-lib",
-      "phase": "firstboot",
-      "kind": "shared",
-      "path": "fragments/shared/portable/11-tailscale-firstboot-lib.shfrag"
-    },
-    {
-      "id": "tailscale-firstboot-flow",
-      "phase": "firstboot",
-      "kind": "shared",
-      "path": "fragments/shared/portable/12-tailscale-firstboot-flow.shfrag"
-    },
-    {
-      "id": "tailscale-firstboot-close",
+      "id": "first-boot-bundle-settings",
       "phase": "firstboot",
       "kind": "installer",
-      "path": "fragments/installers/kickstart/rocky10/72-tailscale-firstboot-close.ksfrag"
-    },
-    {
-      "id": "ansible-bundle-open",
-      "phase": "firstboot",
-      "kind": "installer",
-      "path": "fragments/installers/kickstart/rocky10/73-ansible-bundle-open.ksfrag"
-    },
-    {
-      "id": "ansible-dependency-bootstrap",
-      "phase": "firstboot",
-      "kind": "shared",
-      "path": "fragments/shared/portable/dependency-bootstrap.shfrag"
-    },
-    {
-      "id": "ansible-package-manager",
-      "phase": "firstboot",
-      "kind": "os-family",
-      "path": "fragments/os-family/rhel/package-manager.shfrag"
-    },
-    {
-      "id": "ansible-runtime-env-helper",
-      "phase": "firstboot",
-      "kind": "shared",
-      "path": "fragments/shared/portable/13-bootstrap-runtime-env.shfrag"
-    },
-    {
-      "id": "ansible-bundle-lib",
-      "phase": "firstboot",
-      "kind": "shared",
-      "path": "fragments/shared/portable/21-ansible-bundle-lib.shfrag"
-    },
-    {
-      "id": "ansible-bundle-installer-paths",
-      "phase": "firstboot",
-      "kind": "installer",
-      "path": "fragments/installers/kickstart/rocky10/74-ansible-bundle-installer-paths.ksfrag"
-    },
-    {
-      "id": "ansible-bundle-flow",
-      "phase": "firstboot",
-      "kind": "shared",
-      "path": "fragments/shared/portable/22-ansible-bundle-flow.shfrag"
-    },
-    {
-      "id": "ansible-bundle-env",
-      "phase": "firstboot",
-      "kind": "installer",
-      "path": "fragments/installers/kickstart/rocky10/74-ansible-bundle-env.ksfrag"
+      "path": "fragments/installers/kickstart/rocky10/74-bundle-settings.ksfrag"
     },
     {
       "id": "firstboot-install-handoff",

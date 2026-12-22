@@ -13,10 +13,11 @@ Ansible layout below.
   `ansible_connection=local`.
 - `ansible/ansible-host-config-sync.yaml`: Kubernetes manifest for running the container.
 - `adaetum/`: the agent software: `agent/` is the Go agent, `auth/` is its
-  account sign-in service (Better Auth on Bun), and `embed/` is its text
-  embedding service. See `adaetum/agent/docs/recovery-login.md` for auth.
+  account sign-in service (Better Auth on Bun), `embed/` is its text
+  embedding service, and `screen/` draws the agent's page on a machine's own monitor (Rust).
+  See `adaetum/agent/docs/recovery-login.md` for auth.
   Tests: `cd adaetum/agent && go test ./...`, `cd adaetum/auth && bun test`,
-  and `cd adaetum/embed && go test ./...`.
+  `cd adaetum/embed && go test ./...`, and `docker build --target test adaetum/screen`.
 - `ks-src/`: kickstart source templates, manifests, and fragments used to generate rendered kickstarts under `dist/ks-templates/`.
 - `.github/workflows/ks-worker.yml`: defines the Cloudflare KS/log Worker (worker.mjs is generated inline).
 - `installer/`: the setup program (Go; a Wails window plus a headless command). It owns the whole
@@ -132,7 +133,7 @@ New nodes join the cluster through a phase-based break-glass process:
   installer calls other programs only through `installer/sys` (fixed argument lists, never a
   shell string), passes secrets through standard input or the environment and never as
   arguments, and calls the Taskfile only from `installer/stages/artifacts` for
-  `bundle:publish:external` and `build-iso`. Stage ownership of the scripts it still calls
+  `bundle:publish:external`. Stage ownership of the scripts it still calls
   (`generate-env-files.sh`, the renderer and validators, `bootstrap-cloudflare.py`,
   `bootstrap-tailscale.py`) is named in the stage's package comment.
 - When adding new playbooks or roles, place them under `ansible/playbooks/` and `ansible/automation-roles/`

@@ -1,0 +1,353 @@
+{
+ "schemaVersion": 1,
+ "collectedAt": "2026-12-22T16:00:00Z",
+ "host": {
+  "hostname": "node-a",
+  "osId": "rocky",
+  "osVersion": "10",
+  "osName": "Rocky Linux 10",
+  "kernel": "6",
+  "arch": "amd64",
+  "failedUnits": [
+   "a.service",
+   "b.service"
+  ]
+ },
+ "metrics": {
+  "uptimeSeconds": 1,
+  "cpuCount": 8,
+  "load1": 1,
+  "load5": 2.1,
+  "load15": 1,
+  "memTotalBytes": 34359738368,
+  "memAvailableBytes": 15032385536,
+  "swapTotalBytes": 0,
+  "swapFreeBytes": 0,
+  "disks": [
+   {
+    "mount": "/",
+    "filesystem": "xfs",
+    "totalBytes": 107374182400,
+    "usedBytes": 44023414784,
+    "availableBytes": 63350767616
+   }
+  ]
+ },
+ "rke2": {
+  "services": {},
+  "vault": {
+   "reachable": true,
+   "sealed": true
+  },
+  "nodes": [
+   {
+    "name": "node-a",
+    "ready": true,
+    "hasUsage": true,
+    "usageCpuMillis": 2100,
+    "allocatableCpuMillis": 8000,
+    "usageMemoryBytes": 19327352832,
+    "allocatableMemoryBytes": 34359738368
+   },
+   {
+    "name": "node-b",
+    "ready": false,
+    "cordoned": true
+   },
+   {
+    "name": "node-c",
+    "ready": true,
+    "pressure": [
+     "DiskPressure"
+    ],
+    "hasUsage": true,
+    "usageCpuMillis": 6500,
+    "allocatableCpuMillis": 8000,
+    "usageMemoryBytes": 31353261260,
+    "allocatableMemoryBytes": 34359738368
+   }
+  ],
+  "workloads": [
+   {
+    "kind": "Deployment",
+    "namespace": "photos",
+    "name": "server",
+    "desired": 2,
+    "ready": 0
+   },
+   {
+    "kind": "Deployment",
+    "namespace": "photos",
+    "name": "db",
+    "desired": 1,
+    "ready": 1
+   },
+   {
+    "kind": "Deployment",
+    "namespace": "gitea",
+    "name": "gitea",
+    "desired": 1,
+    "ready": 1
+   },
+   {
+    "kind": "Deployment",
+    "namespace": "Notes",
+    "name": "notes",
+    "desired": 1,
+    "ready": 1
+   },
+   {
+    "kind": "Deployment",
+    "namespace": "argocd",
+    "name": "server",
+    "desired": 1,
+    "ready": 0
+   },
+   {
+    "kind": "Deployment",
+    "namespace": "kube-system",
+    "name": "dns",
+    "desired": 1,
+    "ready": 1
+   },
+   {
+    "kind": "Deployment",
+    "namespace": "a-namespace-with-a-name-that-is-far-too-long-to-show",
+    "name": "x",
+    "desired": 1,
+    "ready": 0
+   },
+   {
+    "kind": "Deployment",
+    "namespace": "wiki",
+    "name": "wiki",
+    "desired": 1,
+    "ready": 0
+   },
+   {
+    "kind": "Deployment",
+    "namespace": "media",
+    "name": "media-stack-octo",
+    "desired": 1,
+    "ready": 1
+   },
+   {
+    "kind": "Deployment",
+    "namespace": "media",
+    "name": "media-stack-octo-shim",
+    "desired": 1,
+    "ready": 0
+   },
+   {
+    "kind": "Deployment",
+    "namespace": "media",
+    "name": "media-stack-plex",
+    "desired": 1,
+    "ready": 1
+   },
+   {
+    "kind": "Deployment",
+    "namespace": "media",
+    "name": "media-stack-postgresql",
+    "desired": 1,
+    "ready": 1
+   }
+  ],
+  "pods": [
+   {
+    "namespace": "photos",
+    "name": "server-1",
+    "node": "node-a",
+    "phase": "Running",
+    "readyContainers": 0,
+    "totalContainers": 1,
+    "restarts": 0
+   },
+   {
+    "namespace": "photos",
+    "name": "db-1",
+    "node": "node-a",
+    "phase": "Running",
+    "readyContainers": 1,
+    "totalContainers": 1,
+    "restarts": 0
+   },
+   {
+    "namespace": "gitea",
+    "name": "gitea-1",
+    "node": "node-a",
+    "phase": "Running",
+    "readyContainers": 1,
+    "totalContainers": 1,
+    "restarts": 0
+   },
+   {
+    "namespace": "gitea",
+    "name": "backup-1",
+    "node": "node-a",
+    "phase": "Succeeded",
+    "readyContainers": 0,
+    "totalContainers": 1,
+    "restarts": 0
+   },
+   {
+    "namespace": "Notes",
+    "name": "n-1",
+    "node": "node-a",
+    "phase": "Running",
+    "readyContainers": 1,
+    "totalContainers": 1,
+    "restarts": 0
+   },
+   {
+    "namespace": "jobs",
+    "name": "only-a-pod",
+    "node": "node-a",
+    "phase": "Failed",
+    "readyContainers": 0,
+    "totalContainers": 1,
+    "restarts": 0
+   },
+   {
+    "namespace": "media",
+    "name": "media-stack-octo-1",
+    "node": "node-a",
+    "phase": "Running",
+    "readyContainers": 1,
+    "totalContainers": 1,
+    "restarts": 0
+   },
+   {
+    "namespace": "media",
+    "name": "media-stack-octo-shim-1",
+    "node": "node-a",
+    "phase": "Running",
+    "readyContainers": 1,
+    "totalContainers": 1,
+    "restarts": 0
+   },
+   {
+    "namespace": "media",
+    "name": "media-stack-plex-1",
+    "node": "node-a",
+    "phase": "Running",
+    "readyContainers": 0,
+    "totalContainers": 1,
+    "restarts": 0
+   },
+   {
+    "namespace": "media",
+    "name": "media-stack-postgresql-0",
+    "node": "node-a",
+    "phase": "Running",
+    "readyContainers": 0,
+    "totalContainers": 1,
+    "restarts": 0
+   }
+  ],
+  "argoApps": [
+   {
+    "namespace": "argocd",
+    "name": "media-stack",
+    "project": "p",
+    "sync": "OutOfSync",
+    "health": "Healthy",
+    "destNamespace": "media"
+   },
+   {
+    "namespace": "argocd",
+    "name": "gitea",
+    "project": "p",
+    "sync": "Synced",
+    "health": "Healthy",
+    "destNamespace": "gitea"
+   },
+   {
+    "namespace": "argocd",
+    "name": "photos",
+    "project": "p",
+    "sync": "Synced",
+    "health": "Degraded",
+    "destNamespace": "photos"
+   }
+  ],
+  "volumes": [
+   {
+    "namespace": "photos",
+    "name": "library",
+    "phase": "Bound",
+    "capacity": "200Gi",
+    "capacityBytes": 214748364800,
+    "usedBytes": 182536110080,
+    "robustness": "degraded"
+   },
+   {
+    "namespace": "gitea",
+    "name": "data",
+    "phase": "Bound",
+    "capacity": "20Gi",
+    "capacityBytes": 21474836480,
+    "usedBytes": 20401094656,
+    "robustness": "healthy"
+   },
+   {
+    "namespace": "media",
+    "name": "media-stack-plex-config",
+    "phase": "Bound",
+    "robustness": "unknown"
+   },
+   {
+    "namespace": "media",
+    "name": "films",
+    "phase": "Pending"
+   },
+   {
+    "namespace": "wiki",
+    "name": "old",
+    "phase": "Lost"
+   }
+  ],
+  "storageCapacity": {
+   "overProvisionPercent": 100,
+   "disks": [
+    {
+     "node": "node-a",
+     "path": "/data",
+     "maxBytes": 966367641600,
+     "reservedBytes": 0,
+     "scheduledBytes": 0,
+     "availableBytes": 96636764160,
+     "schedulable": true
+    },
+    {
+     "node": "node-c",
+     "path": "/data",
+     "maxBytes": 966367641600,
+     "reservedBytes": 0,
+     "scheduledBytes": 0,
+     "availableBytes": 161061273600,
+     "schedulable": true
+    }
+   ]
+  },
+  "certificates": [
+   {
+    "namespace": "x",
+    "name": "gone",
+    "ready": false
+   },
+   {
+    "namespace": "x",
+    "name": "soon",
+    "ready": true,
+    "notAfter": "2027-01-10T15:00:00Z"
+   },
+   {
+    "namespace": "x",
+    "name": "fine",
+    "ready": true,
+    "notAfter": "2027-03-10T15:00:00Z"
+   }
+  ]
+ }
+}

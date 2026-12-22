@@ -1,0 +1,95 @@
+# The machine's own screen: a small program (adaetum/screen) that draws the agent's read-only
+# page (adaetum/agent/internal/screen), from first boot on. There is no desktop, browser or
+# graphics driver. A machine without it works the same and keeps its login prompt, so nothing
+# here may stop the install.
+section_begin "screen-install"
+
+install_screen() {
+  if [ ! -x /usr/local/bin/adaetum-screen ]; then
+    echo "[BOOTSTRAP] This media has no screen program"
+    return 1
+  fi
+  # libinput reads the touchscreen, mouse and keyboard; kbd has chvt.
+  # shellcheck disable=SC2086
+  retry_cmd "dnf install screen" dnf -y ${dnf_base_repos} --setopt=install_weak_deps=False install libinput kbd || return 1
+
+  # It runs as a user that owns nothing and cannot log in.
+  id -u adaetum-screen >/dev/null 2>&1 ||
+    useradd --system --user-group --no-create-home --home-dir / --shell /sbin/nologin adaetum-screen || return 1
+
+  cat >/etc/systemd/system/adaetum-screen.service <<'UNIT' || return 1
+[Unit]
+Description=Adaetum page on this machine's screen
+After=adaetum-agent.service getty@tty1.service
+# Give up after a few failures in a row: each try takes the screen away from the login prompt.
+StartLimitIntervalSec=10min
+StartLimitBurst=5
+
+[Service]
+User=adaetum-screen
+# The display and the input devices, which these groups may open.
+SupplementaryGroups=video input
+# Its own console, so the login prompt stays on the first one (Ctrl+Alt+F1). The program
+# brings it to the front once the agent answers and there is a display it may use.
+TTYPath=/dev/tty7
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+# Optional. ADAETUM_SCREEN_DEVICE=card0, or a PCI address, names the one graphics card to use.
+# Without it a separate GPU is never touched, because it may belong to a workload.
+EnvironmentFile=-/etc/adaetum/screen.env
+ExecStart=/usr/local/bin/adaetum-screen http://127.0.0.1:28480/
+# Back to the login prompt, which says where the agent answers.
+ExecStopPost=+/usr/bin/chvt 1
+Restart=always
+RestartSec=5
+# If memory runs short this goes first, never the cluster.
+OOMScoreAdjust=900
+MemoryMax=128M
+CPUWeight=20
+# It reads the page from this machine, draws it, and needs nothing else.
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictAddressFamilies=AF_INET AF_NETLINK AF_UNIX
+DevicePolicy=closed
+DeviceAllow=char-drm rw
+DeviceAllow=char-input r
+DeviceAllow=/dev/tty7 rw
+# For chvt above, which these limits apply to as well.
+DeviceAllow=/dev/tty0 rw
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+  if command -v restorecon >/dev/null 2>&1; then
+    restorecon /etc/systemd/system/adaetum-screen.service 2>&1 || true
+  fi
+  systemctl enable adaetum-screen.service
+}
+
+if [ "${dnf_offline}" = true ]; then
+  echo "[BOOTSTRAP] Skipping the machine's screen (no repo access)"
+elif install_screen; then
+  echo "[BOOTSTRAP] The agent's page will show on this machine's screen"
+else
+  echo "[BOOTSTRAP] The machine's screen could not be set up; it keeps its login prompt"
+fi
+section_end

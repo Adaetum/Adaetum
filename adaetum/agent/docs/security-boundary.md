@@ -9,7 +9,7 @@ directly is an explicit, off-by-default override.
 | Level | What it can do to a server | Default |
 |---|---|---|
 | **Cluster agent** (the pod) | Nothing directly. It has **no host-level access**. It can only launch Ansible playbooks (`internal/ansiblerun`). | the only thing it does |
-| **Host agent** (on each server) | Acts only on **its own machine**, through a few narrow built-in actions (today: removing unused container images), each gated by root, a flag, and a token. It never reaches out to other servers. | read-only unless started with `-allow-changes` |
+| **Host agent** (on each server) | Acts only on **its own machine**, through a few narrow built-in actions (removing unused container images, and first boot), each gated by root and a flag, and by a token when a person asks for it. It never reaches out to other servers. | read-only unless started with `-allow-changes`, `-allow-runs` or `-first-boot` |
 | **Override: direct commands** (`internal/hostaccess`) | Runs one command at a time on a named server over SSH, **skipping the playbook**. | **off** |
 
 Playbooks are the default because they are reviewed, catalogued, rehearsable
@@ -119,6 +119,40 @@ procedure can change the machine it runs on:
 Procedures act only through the adapters they are built with. The run engine does not
 run commands itself, and it adds no way around the rule above: anything that must run a
 command on a server still goes through a playbook, or a reviewed host action.
+
+### First boot
+
+First boot is the one time the host agent prepares the machine it runs on, because it is
+what makes Ansible possible there. The reviewed host action is `internal/hostboot`:
+
+- **Typed operations, not commands.** Join Tailscale, make the optional debug account, start
+  one of the bundle's named steps, ask which step is running. The programs are a fixed list
+  and there is no shell.
+- **No secret is an argument.** Keys and passwords go through standard input or a root-only
+  file, because every user of a machine can read its command lines.
+- **The code it starts is checked.** The bundle is installed only when it matches the
+  SHA-256 in the runtime payload, which is fetched over HTTPS with the shared token.
+  Whoever can publish there runs code as root on a machine in first boot.
+- **It ends.** Once first boot has finished, every one of these steps does nothing, and the
+  credentials it used are gone.
+
+A host agent started with `-first-boot` starts the procedure by itself, without a login. It
+approves the one destructive step for that run in advance (exporting the recovery kit, then
+removing the bootstrap credentials), because installing a machine from media that says so is
+the operator asking for it. `-first-boot` comes from the installation media and cannot be
+turned on from the network.
+
+## The machine's own screen
+
+`-screen` serves a page for a monitor attached to the server, without a login, so anyone
+standing there can read it. It is limited to match (`internal/screen`): it listens only on
+loopback, refuses requests made under any other name, has no way to change anything, and
+leaves out free text from scripts and the cluster, where a secret could be. App, server and
+volume names and their health are visible.
+
+The agent does not start the program that draws it (`adaetum/screen`); systemd does, as a user
+that owns nothing and can reach only this machine. That program never opens a separate GPU by
+itself, because it may belong to a workload.
 
 ## How it is enforced, not just documented
 

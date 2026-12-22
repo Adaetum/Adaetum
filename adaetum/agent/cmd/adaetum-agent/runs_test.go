@@ -14,8 +14,8 @@ import (
 	"github.com/Adaetum/Adaetum/agent/internal/cluster"
 	"github.com/Adaetum/Adaetum/agent/internal/inspect"
 	"github.com/Adaetum/Adaetum/agent/internal/policy"
+	"github.com/Adaetum/Adaetum/agent/internal/procedures/firstboot"
 	"github.com/Adaetum/Adaetum/agent/internal/runs"
-	"github.com/Adaetum/Adaetum/agent/internal/runstore"
 	"github.com/Adaetum/Adaetum/agent/internal/store"
 )
 
@@ -224,19 +224,29 @@ func TestTheHostAgentOffersEachFirstBootChunkAndTheWholeInOrder(t *testing.T) {
 	for _, procedure := range out.Procedures {
 		for _, step := range procedure.Steps {
 			byName[procedure.Name] = append(byName[procedure.Name], step.Name)
-			if step.Kind == "destructive" {
-				t.Errorf("%s/%s is destructive: nothing in first boot so far may be", procedure.Name, step.Name)
+			// Exactly one step destroys anything, and the agent approves it by this name.
+			burns := step.Name == "burn" || step.Name == firstboot.BurnStep
+			if (step.Kind == "destructive") != burns {
+				t.Errorf("%s/%s is %s", procedure.Name, step.Name, step.Kind)
 			}
 		}
 	}
 	want := map[string]string{
-		"host-readiness": "network,clock,disk",
-		"intake":         "payload-format,payload-contract",
-		"local-secrets":  "directory,generated,literals",
-		"first-boot": "host-readiness/network,host-readiness/clock,host-readiness/disk," +
-			"intake/payload-format,intake/payload-contract," +
-			"local-secrets/directory,local-secrets/generated,local-secrets/literals",
+		"host-readiness":  "network,clock,disk",
+		"runtime-payload": "current",
+		"intake":          "payload-format,payload-contract",
+		"tailnet":         "debug-user,service,joined,mode,exit-node",
+		"bundle":          "installed",
+		"local-secrets":   "directory,generated,literals",
+		"phases":          "prepare-host,ansible,inventory,tools,profile-check,cluster,cluster-ready,openbao,control-pair,handoff,applications,reconcile,burn,finish",
 	}
+	var whole []string
+	for _, chunk := range []string{"host-readiness", "runtime-payload", "intake", "tailnet", "bundle", "local-secrets", "phases"} {
+		for _, step := range strings.Split(want[chunk], ",") {
+			whole = append(whole, chunk+"/"+step)
+		}
+	}
+	want["first-boot"] = strings.Join(whole, ",")
 	for name, steps := range want {
 		if got := strings.Join(byName[name], ","); got != steps {
 			t.Errorf("%s: steps %q, want %q (a procedure that fails to register is left out, so this also catches a malformed one)", name, got, steps)
@@ -244,58 +254,6 @@ func TestTheHostAgentOffersEachFirstBootChunkAndTheWholeInOrder(t *testing.T) {
 	}
 	if len(byName) != len(want) {
 		t.Errorf("unexpected procedures: %v", byName)
-	}
-}
-
-func listRuns(t *testing.T, mux *http.ServeMux) []runs.Snapshot {
-	t.Helper()
-	rec := runsCall(mux, "GET", "/api/v1/runs", "", "")
-	var out struct{ Runs []runs.Snapshot }
-	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
-		t.Fatal(err)
-	}
-	return out.Runs
-}
-
-func TestProceduresNamedAtStartAreStartedByTheAgentItself(t *testing.T) {
-	mux := http.NewServeMux()
-	_, stop := setupRuns(mux, openHostStore(t), &runsConfig{atStart: "tiny, ,tiny-missing"}, "", nil, []*runs.Procedure{tinyProcedure()}, noBoard)
-	defer stop()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		list := listRuns(t, mux)
-		if len(list) == 1 && list[0].State == runs.StateSucceeded {
-			if list[0].StartedBy != "boot" || list[0].Procedure != "tiny" {
-				t.Fatalf("got %+v", list[0])
-			}
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the procedure was not started at boot (and the unknown name must not stop it): %+v", list)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-}
-
-func TestARunResumedAtStartIsNotStartedASecondTime(t *testing.T) {
-	db := openHostStore(t)
-	// A run that was in progress when the agent last stopped.
-	if err := (runstore.Journal{Store: db}).Append(context.Background(), runs.Record{
-		RunID: "run_old", Procedure: "hangs", Kind: runs.KindRunStarted, At: time.Now(), StepNames: []string{"only"},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	hangs := &runs.Procedure{Name: "hangs", Steps: []runs.Step{{
-		Name:  "only",
-		Check: func(context.Context, runs.Env) (runs.Status, error) { return runs.Unsatisfied, nil },
-		Apply: func(ctx context.Context, _ runs.Env) error { <-ctx.Done(); return ctx.Err() },
-	}}}
-	mux := http.NewServeMux()
-	_, stop := setupRuns(mux, db, &runsConfig{atStart: "hangs"}, "", nil, []*runs.Procedure{hangs}, noBoard)
-	defer stop()
-	list := listRuns(t, mux)
-	if len(list) != 1 || list[0].RunID != "run_old" || list[0].State != runs.StateRunning {
-		t.Fatalf("the resumed run should be the only one: %+v", list)
 	}
 }
 

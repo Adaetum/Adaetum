@@ -1,13 +1,13 @@
 # Diagram source: first boot
 
 Source notes for an animated diagram of how a blank machine becomes a one-node
-cluster, **as it works today**. The first-boot design is being reworked (see
-`docs/firstboot-rework.md`), so this describes the current behavior, checked against
-the kickstart fragments in `ks-src/`, `ansible/ansible-scripts/`, and the logs of a
-real install. It is meant to be updated as phases are rebuilt.
+cluster, **as the code works today**: the kickstart fragments in `ks-src/`, the host
+agent's `first-boot` procedure and `ansible/ansible-scripts/`. The design and what is
+still open are in `docs/firstboot-rework.md`. This path has not been watched on a real
+machine yet.
 
 **One sentence:** the installer ISO puts a minimal system on disk; on first boot the
-machine joins the tailnet, downloads the bootstrap bundle from the Worker, and runs a
+host agent joins the tailnet, downloads the bootstrap bundle from the Worker, and runs a
 chain of phases that builds the cluster, moves its secrets into OpenBao, hands control
 to Git, and then destroys its temporary authority.
 
@@ -15,13 +15,12 @@ to Git, and then destroys its temporary authority.
 
 | Actor | What it is |
 |---|---|
-| **Installer ISO** | Rocky Linux installer plus the kickstart, the pinned host agent, the start/join detector and a console helper (Gum). |
-| **Kickstart** | The unattended install script that partitions, installs packages, and writes the first-boot services. |
-| **`tailscale-firstboot.service`** | A one-shot systemd service. Runs the host-readiness steps and then the bundle bootstrap. Skipped once `/var/lib/tailscale-firstboot.done` exists. |
+| **Installer ISO** | Rocky Linux installer plus the kickstart and the host agent. |
+| **Kickstart** | The unattended install script that partitions, installs packages, writes the first-boot settings and enables the agent. |
 | **Worker + R2** | Serves the runtime environment file and the bundle, gated by the shared token. Also receives uploaded logs. |
 | **Tailscale** | The tailnet the node joins and the source of the "start or join" decision. |
-| **Host agent** | `adaetum-agent serve`, enabled by the kickstart, running from the first boot. |
-| **Bootstrap phases** | The shell scripts and one Ansible playbook, run in order. |
+| **Host agent** | `adaetum-agent serve -first-boot`, enabled by the kickstart. Runs every step below, records each one, and answers on the network the whole time. |
+| **Bootstrap phases** | The shell scripts and one Ansible playbook in the bundle. The agent starts them one at a time. |
 | **The cluster** | RKE2, then the platform, then OpenBao, Argo CD and Gitea. |
 
 ## Order
@@ -30,56 +29,59 @@ to Git, and then destroys its temporary authority.
 
 1. The ISO boots and the kickstart runs. It prepares storage, partitions, and
    installs packages.
-2. In `%post` (installer context) it copies three things from the install media onto
-   the new system: the **host agent** binary to `/usr/local/bin/adaetum-agent`, the
-   **start/join detector**, and the **Gum** console helper. It fails the install
-   if any is missing.
-3. In `%post` it writes the first-boot configuration and services:
-   `/etc/tailscale-firstboot.env` (mode 0600; cluster names, the runtime env URL, the
-   shared token, Tailscale OAuth client id and tags), the
-   `tailscale-firstboot.service` and `ansible-bundle-bootstrap.service` units, the
-   log-upload timer, and the **host agent** unit.
+2. In `%post` (installer context) it copies the **host agent** binary from the install
+   media to `/usr/local/bin/adaetum-agent`, and fails the install if it is missing.
+   It copies the screen program the same way when the media has it. Development media also
+   carries the sign-in service.
+3. In `%post` it writes the first-boot settings: `/etc/tailscale-firstboot.env` and
+   `/etc/ansible-bundle-bootstrap.env` (mode 0600; cluster names, the runtime env URL, the
+   shared token, Tailscale OAuth client id and tags), the log-upload timer, and the
+   **host agent** unit.
 4. It creates the host agent's **access token** once
    (`/etc/adaetum/agent-token`, never rotated on a rerun) and enables the agent
    service. It writes a console banner showing where the agent answers.
-5. The install finishes and the machine reboots into the new system. The design
+5. It sets up the **machine's screen** (`72-screen.ksfrag`): a small program
+   ([`adaetum/screen`](../../adaetum/screen/README.md)) that draws a read-only page the agent
+   serves on `127.0.0.1:28480`. It shows first boot, then the cluster's state. If it can't be
+   installed or started, the console keeps its login prompt and first boot is not affected.
+6. The install finishes and the machine reboots into the new system. The design
    assumes the install media is ejected by then and never used again.
 
-### B. Host readiness (first boot, `tailscale-firstboot`)
+### B. Host readiness and delivery
 
-In this order, each reported as a step in the log:
+The agent's `first-boot` procedure, in this order. Each step is checked first and passed
+over when it is already done:
 
-1. **Fetch the runtime payload.** `bootstrap-runtime.env` is downloaded from the
-   Worker with the shared token and saved to `/etc/bootstrap-runtime.env`. It is
-   validated as plain `KEY=value` lines. This is where run-time secrets arrive.
-2. **static-network.** Applies static network settings when they were provided.
-3. **clock-readiness.** Waits for the clock to synchronize. TLS depends on it.
-4. **network-readiness.** Waits for a default route.
-5. **tailscaled-start.** Starts the Tailscale daemon.
-6. **debug-user.** Creates a debug account only if one is configured.
-7. **tailscale-up.** Requests an OAuth access token, creates a **one-time auth key**
-   (valid one hour) carrying the node's tags, and joins the tailnet.
-8. **Start or join.** The detector reads the tailnet's peers. If another peer
-   already has both `tag:cluster` and `tag:server`, this node will **join**; if not,
-   it will **start** the cluster. An offline peer still counts.
+1. **Host readiness.** Waits for a default route and a synchronized clock (TLS depends on
+   it), and checks free disk space.
+2. **Runtime payload.** Downloads `bootstrap-runtime.env` from the Worker with the shared
+   token and saves it to `/etc/bootstrap-runtime.env`. This is where run-time secrets
+   arrive.
+3. **Intake.** Checks that the settings and the payload are usable. Changes nothing.
+4. **Tailnet.** Creates a debug account only if one is configured, requests an OAuth
+   access token, creates a **one-time auth key** (valid one hour) carrying the node's
+   tags, and joins the tailnet.
+5. **Start or join.** Reads the tailnet's peers. If another peer already has both
+   `tag:cluster` and `tag:server`, this node will **join**; if not, it will **start** the
+   cluster. An offline peer still counts. The decision is written down once and kept.
+6. **Bundle.** `ansible-runner-bundle.tar.gz` comes from the Worker/R2, is checked against
+   its SHA-256, and is unpacked to `/opt/ansible-runner`. This is the bootstrap code; the
+   ISO does not contain it.
 
-### C. Bundle and tooling
+### C. Local secrets
 
-1. **Download the bundle.** `ansible-runner-bundle.tar.gz` comes from the Worker/R2
-   with the shared token and is extracted to `/opt/ansible-runner`. This is the
-   bootstrap code; the ISO does not contain it.
-2. `bundle-bootstrap` installs `ansible-core` if needed, builds the Ansible
-   inventory, and installs `task` and `kubectl` through Homebrew if needed.
+The agent creates the temporary secrets in `/var/lib/bootstrap-secrets` (mode 0700). This
+is Phase 20.
 
 ### D. The phases
 
-Each phase writes a "done" marker so a rerun can skip it. Logs go to
-`/var/log/bootstrap-phases/` and are uploaded to R2.
+The agent starts each phase through `bundle-bootstrap`, one step at a time, and records the
+result against the bundle it ran with. Logs go to `/var/log/bootstrap-phases/` and are
+uploaded to R2.
 
 | Phase | What it does |
 |---|---|
 | **10** | Read-only check of the profile and runtime payload. Creates no state. |
-| **20** | Creates the temporary local secrets in `/var/lib/bootstrap-secrets` (mode 0700). |
 | **30** | Runs `platform-bootstrap.yml`: RKE2, the network plugin, storage (Longhorn), certificates, Rancher, ingress, the public tunnel. |
 | **40** | Waits for storage, initializes OpenBao, sets its restart auto-unseal, and writes the surviving secrets into it. |
 | **50** | Installs the minimal Argo CD and Gitea. |
@@ -90,10 +92,9 @@ Each phase writes a "done" marker so a rerun can skip it. Logs go to
 
 ### E. Finish
 
-On success the first-boot service removes the runtime env file and the rendered
-first-boot scripts and installer kickstart copies (they can contain the shared
-token), then writes `/var/lib/tailscale-firstboot.done`. On failure it **keeps**
-those artifacts so a resume is possible, and uploads the logs.
+The last step releases the full set of applications, removes the runtime env file, the log
+uploader and the installer's kickstart copies (they can contain the shared token), and then
+writes `/var/lib/tailscale-firstboot.done`.
 
 ## Secret authority over time
 
@@ -108,8 +109,8 @@ those artifacts so a resume is possible, and uploads the logs.
 
 - **Install media to disk.** After `%post`, the media is not used again. Everything
   later comes over the network.
-- **Anaconda to systemd.** The kickstart does not run bootstrap. It writes units
-  that run on the first real boot.
+- **Anaconda to the agent.** The kickstart does not run bootstrap. It enables the
+  agent, which starts on the first real boot.
 - **ISO to Worker/R2.** The ISO carries only identifiers and the shared token; the
   runtime env and the bundle are fetched. A fix to the bundle ships without a new
   ISO.
@@ -130,29 +131,35 @@ those artifacts so a resume is possible, and uploads the logs.
 - **Short-lived node credential.** A node joins the tailnet with a one-time auth
   key that lasts one hour and carries only the node's tags, minted from a scoped
   OAuth client.
-- **Cleanup after success.** The env files, rendered scripts and kickstart copies
-  that could hold the shared token are deleted; they are kept only after a failure,
-  for resume.
+- **Cleanup after success.** The env files, the log uploader and the kickstart copies
+  that could hold the shared token are deleted. Until then they are kept, because an
+  unfinished first boot needs them to continue.
 - **Local secrets die.** Phase 99 removes `/var/lib/bootstrap-secrets` only after
   the encrypted recovery export succeeds.
 - **Host agent.** It listens beyond loopback only with its access token and a
-  self-signed HTTPS certificate. It does not run commands on servers; changes go
-  through Ansible (see `agent-host-interaction.md`).
+  self-signed HTTPS certificate. First boot is the one time it prepares its own machine;
+  after that, changes go through Ansible (see `agent-host-interaction.md`).
 - **Joining nodes** do not run Phase 99, because they never created the bootstrap
   authority.
 
-## Failure and retry today
+## Failure and retry
 
-Each phase can be skipped on a rerun if its done marker exists. In practice resuming
-has not worked reliably, so a failed install has meant rebuilding the node, which is
-one of the reasons for the rework. The failure reason is in the per-phase log and
-the uploaded copy (`task fetch-logs`).
+- **The machine stays on.** A failed step stops first boot, not the machine or the agent.
+  The machine's screen names the step and the kind of problem, the agent's Runs page has the
+  details, and the logs are
+  uploaded (`task fetch-logs`).
+- **An outage** (network, a slow registry) is tried again by itself, less and less often.
+- **A fix** is published with `task bundle:publish:external`. The agent compares the
+  published bundle every minute, fetches a changed one, and continues from the failed step.
+- **Try again** on the Runs page repeats the step with the bundle it has.
+- **After the burn** the credentials for fetching a bundle are gone, so only the finish step
+  is left to repeat.
 
 ## Animation notes
 
-Suggested frames: ISO boots, disk fills with five items; reboot; the node reaches
+Suggested frames: ISO boots, disk fills with the agent and its settings; reboot; the node reaches
 out to the Worker (token shown as a key that opens a door); the clock and network
 check; Tailscale join with a one-hour key; the start/join fork; bundle download;
 nine phases as a ladder where the secret-authority label moves from "files" to
-"OpenBao"; the last rung is removed. Keep "today" and "to be reworked" visibly
-separate, because the order is expected to change.
+"OpenBao"; the last rung is removed. One frame should show a phase failing, a new
+bundle arriving, and the ladder continuing from that rung.

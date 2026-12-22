@@ -10,8 +10,9 @@
 // Three rules keep it from being a nuisance at the keyboard:
 //   - It only ever redraws a prompt nobody is using. A person who is logged in, or typing
 //     a username, is never interrupted.
-//   - It leaves the console alone until first boot has finished, because first boot
-//     draws its own progress there.
+//   - It leaves the console alone until first boot has finished, unless the agent itself
+//     runs first boot (-first-boot), whose progress is a line in this banner. An agent
+//     that does not run it cannot tell what is on that screen.
 //   - It clears the screen once, at the moment first boot finishes, so the operator lands
 //     on the address and not on a page of install output.
 //
@@ -76,6 +77,9 @@ type Keeper struct {
 	Port string
 	// Every is how often Run checks. Default 30 seconds.
 	Every time.Duration
+	// Progress, if set, is first boot's status line, "" when there is nothing to say. It is
+	// set only when the agent runs first boot, so nothing else is drawing on the console.
+	Progress func() string
 	// Log, if set, is told about anything worth a line in the journal.
 	Log func(format string, args ...any)
 
@@ -96,6 +100,11 @@ func (k *Keeper) Check() {
 	}
 
 	want := Render(k.Port, m.LANAddress(), m.TailscaleAddress())
+	if k.Progress != nil && !done {
+		if line := k.Progress(); line != "" {
+			want += line + "\n\n"
+		}
+	}
 	have, _ := m.ReadBanner()
 	changed := want != have
 	if changed {
@@ -104,7 +113,7 @@ func (k *Keeper) Check() {
 			return
 		}
 	}
-	if !done || !(changed || finishedNow) {
+	if !done && k.Progress == nil || !(changed || finishedNow) {
 		return
 	}
 	if !m.ConsoleIdle() {

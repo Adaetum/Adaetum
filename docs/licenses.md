@@ -75,6 +75,7 @@ shipped with the exact version before relying on it.
 | ONNX Runtime (Go binding) | Runs the embedding model |
 | Wails, go-keyring, Turso Go driver | Installer window, credential store, agent database |
 | Task, rclone, GitHub CLI, Gum | Setup tooling |
+| Blitz (also Apache-2.0) and most of the Rust packages with it, libinput | Draw the page on a machine's own monitor |
 | React, Radix Themes, TanStack Table, assistant-ui and most other web UI packages | Agent web app (253 of the 268 packages used to build it are MIT) |
 
 ### BSD and other permissive
@@ -93,6 +94,7 @@ shipped with the exact version before relying on it.
 | Component | Role |
 | --- | --- |
 | OpenBao | Secrets authority |
+| Stylo and 13 other Rust packages from Servo and others | Read the styles of the page on a machine's own monitor (unmodified) |
 
 Changes to MPL-licensed files must be shared if you distribute them; the rest of
 your code is unaffected.
@@ -122,12 +124,12 @@ your code is unaffected.
 
 | Component | License | Role |
 | --- | --- | --- |
-| Inter and JetBrains Mono (bundled fonts) | OFL-1.1 | Agent web app |
+| Inter and JetBrains Mono (bundled fonts) | OFL-1.1 | Agent web app; Inter also on a machine's own monitor |
 | caniuse-lite | CC-BY-4.0 | Build-time browser data |
 
 ## By count
 
-Counting the entries above: 31 are Apache-2.0 and 14 are MIT (plus the many MIT
+Counting the entries above: 31 are Apache-2.0 and 15 are MIT (plus the many MIT
 web UI packages), with a handful each of BSD-style, MPL-2.0, GPL, AGPL and
 source-available licenses. The rows that need care are Grafana (AGPL), Redis 8
 (tri-licensed) and the GPL applications, all covered above.

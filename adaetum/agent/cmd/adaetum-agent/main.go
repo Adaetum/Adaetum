@@ -21,12 +21,12 @@
 //
 // SECURITY BOUNDARY: the agent does not run commands on servers. Servers are changed
 // by Ansible playbooks that the agent launches. A host agent acts only on its own
-// machine; the cluster agent has no host-level access. Running commands directly over
+// machine, and first boot (-first-boot) is the one time it prepares that machine itself; the cluster agent has no host-level access. Running commands directly over
 // SSH is an explicit, off-by-default override on the cluster agent (-allow-host-ssh).
 // See docs/security-boundary.md; .validator/validate-agent-boundary.py enforces it.
 //
 // Everything that reads is read-only. The only code that changes a server lives in
-// internal/cleanup, behind root, an explicit flag, and a token. The project is in
+// internal/cleanup and internal/hostboot (first boot), each behind root and an explicit flag. The project is in
 // development: it is run against production only through SSH in read-only mode
 // (-ssh), never installed on it.
 package main
@@ -131,6 +131,7 @@ func runServe(args []string) {
 	ansible := addAnsibleFlags(flags)
 	runsCfg := addRunsFlags(flags)
 	tokenFile := flags.String("token-file", "", "file holding the access token that changes require (make one with `token create`)")
+	screenAddress := flags.String("screen", "", "also serve the read-only page for this machine's attached screen on this loopback address (e.g. 127.0.0.1:28480), with no login; off when empty")
 	auth := addAuthFlags(flags)
 	_ = flags.Parse(args)
 
@@ -190,9 +191,10 @@ func runServe(args []string) {
 	// first), so a run is never writing to a closed file.
 	runsAvailable, stopRuns := setupRuns(mux, hostDB, runsCfg, *tokenFile, guard, hostProcedures(inspector), noBoard)
 	defer stopRuns()
+	defer startScreen(*screenAddress, *listen, inspector, runsCfg)()
 	if exposed {
 		// The login banner tells whoever is at this machine's keyboard where this agent is.
-		defer startConsoleBanner(*listen)()
+		defer startConsoleBanner(*listen, runsCfg.progress)()
 	}
 	cleanupCfg := cleanupConfig{allowChanges: *allowChanges, sshTarget: *sshTarget, tokenFile: *tokenFile}
 	stopCleanup := setupCleanup(mux, inspector, cleanupCfg)

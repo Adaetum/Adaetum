@@ -27,6 +27,7 @@ ALLOWED = {
     "adaetum/agent/internal/inspect": "read-only inspection: a fixed allowlist of commands, locally or over SSH in development",
     "adaetum/agent/internal/cleanup": "removes unused container images on the machine the agent itself runs on (root, flag, token)",
     "adaetum/agent/internal/ansiblerun": "launches ansible-playbook: the sanctioned way to change servers",
+    "adaetum/agent/internal/hostboot": "first boot on the agent's own machine: joins Tailscale and starts the bundle's steps; typed operations over a fixed list of programs, no shell",
     "adaetum/agent/internal/hostaccess": "the optional, off-by-default SSH override",
     "adaetum/agent/cmd/adaetum-agent": "only exec.LookPath, to check that a program exists",
 }

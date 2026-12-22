@@ -802,3 +802,32 @@ func TestAnErrorAStepReturnsBecauseTheRunWasCancelledIsACancellationNotAFailure(
 		}
 	}
 }
+
+func TestACancelledRunDoesNotBeginItsNextStep(t *testing.T) {
+	m, err := NewManager(Options{Journal: &MemoryJournal{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	started, release := make(chan struct{}), make(chan struct{})
+	reached := false
+	not := func(context.Context, Env) (Status, error) { return Unsatisfied, nil }
+	ready := func(context.Context, Env) (Progress, error) { return Progress{State: Ready}, nil }
+	if err := m.Register(&Procedure{Name: "p", Steps: []Step{
+		{Name: "deaf", Check: not, Verify: ready, Apply: func(context.Context, Env) error { close(started); <-release; return nil }},
+		{Name: "burn", Kind: Destructive, Needs: []string{"deaf"}, Check: not, Verify: ready, Apply: func(context.Context, Env) error { reached = true; return nil }},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	id, err := m.Start(context.Background(), StartRequest{Procedure: "p", Approved: []string{"burn"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	m.Cancel(id)
+	close(release)
+	_ = m.Wait(context.Background(), id)
+	if snap, _ := m.Get(id); snap.State != StateCancelled || reached {
+		t.Fatalf("got %s, destructive step ran: %v", snap.State, reached)
+	}
+}

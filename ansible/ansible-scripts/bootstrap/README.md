@@ -19,9 +19,7 @@ are generated locally on the first server and are disposable.
 ## Scripts
 
 - `Phase-10/run-phase10.sh`: Validate the copied profile and runtime payload.
-  The supported first-boot path expects Homebrew to have been provisioned at OS
-  install time. `bundle-bootstrap` ensures `task` and `kubectl` are available
-  via Homebrew before Phase 10 runs. Repository hooks, Kickstart compilation,
+  `bundle-bootstrap` installs `task` and `kubectl` with Homebrew before Phase 10 runs. Repository hooks, Kickstart compilation,
   and pods contract checks run in checkout and publication workflows instead.
 - `Phase-20/run-phase20.sh`: Generate local bootstrap secrets.
 - `Phase-30/run-phase30.sh`: Run Ansible to install the platform components.
@@ -53,14 +51,14 @@ are generated locally on the first server and are disposable.
   only be finalized once the applications are actually running. This includes
   Authentik and Grafana admin-password alignment.
 - `Phase-90/run-phase99.sh`: Export the recovery kit and remove bootstrap-local authority.
-- `bundle-bootstrap`: Default first-boot orchestrator for the full bootstrap chain.
-  It is the only supported operator entrypoint and expects the OS install layer
-  to have already provisioned Homebrew for first-boot tooling. After a
-  successful run it removes the three first-boot environment files. The outer
-  first-boot handoff also removes its rendered scripts and installed Anaconda
-  kickstart copies because they can contain the shared bootstrap delivery
-  token. Failed runs retain these artifacts for the explicit resume path. This
-  cleanup also runs on join nodes, which do not execute Phase 99.
+- `prepare-runner-host.sh`: Label the bundle for SELinux and make the key the runner pod uses
+  to manage its own node. Run by the host agent after every new bundle.
+- `finish-first-boot.sh`: Release the full set of applications, mark first boot finished and
+  remove its credentials. The host agent's last step.
+- `bundle-bootstrap`: Run one of these steps, named by `BOOTSTRAP_STEP`, with its log,
+  progress and result recorded. The host agent (`adaetum/agent`, procedure `first-boot`)
+  calls it once per step and owns the order, the retries and the record of what is done; see
+  `docs/firstboot-rework.md`. It expects the OS install to have provisioned Homebrew.
 
 Per-phase logs:
 - `bundle-bootstrap` writes a separate log per step under
@@ -85,46 +83,32 @@ Failure analytics:
 - Large failure captures live under the diagnostics evidence directory rather
   than as standalone component-specific debug logs.
 
-## Phase State (Optimized Re-Runs)
-
-`ansible/ansible-scripts/bundle-bootstrap` creates local
-"done" markers so a re-run after a partial failure can skip phases that already completed.
-
-- Default state dir: `/var/lib/bootstrap-phase-state`
-- Control env vars:
-  - `BOOTSTRAP_SKIP_DONE=1` (default): skip phases with a done marker
-  - `BOOTSTRAP_FORCE=1`: re-run even if a done marker exists
-  - `BOOTSTRAP_RESET_STATE=1`: delete the state dir before running
-
 ## Expected secret directory
 
 By default, secrets are written to `/var/lib/bootstrap-secrets` with `0700`
 permissions. Override with `BOOTSTRAP_SECRET_DIR`. Phase 99 removes this
-directory after the encrypted recovery export succeeds. The outer bundle
-orchestrator separately removes its first-boot environment files on every
-successful node so they cannot become a persistent credential source. The
-enclosing first-boot service then destroys the rendered scripts and installed
-kickstart copies before writing its completion marker.
+directory after the encrypted recovery export succeeds. The first-boot environment files, the
+log uploader and the installed kickstart copies can also hold credentials. The finish step
+removes them on every node, joining nodes included, before it marks first boot finished.
+Until then they stay, because an unfinished first boot needs them to continue.
 
 ## Usage (break-glass)
 
-1) Run the full bootstrap orchestrator:
+The agent runs first boot by itself on a new machine. To continue a stopped one, publish the
+fix (`task bundle:publish:external`) or press Try again on the agent's Runs page.
+
+To run a single step by hand while the agent is not running it:
 
 ```bash
-sudo BOOTSTRAP_OPENBAO_AUTO_UNSEAL=1 \
-  BOOTSTRAP_BACKUP_TO_R2=1 BOOTSTRAP_BACKUP_URL="https://bootstrap.../logs?token=REDACTED" \
-  BOOTSTRAP_BACKUP_PASSPHRASE="REDACTED" \
-  ansible/ansible-scripts/bundle-bootstrap
+sudo BOOTSTRAP_STEP=phase60 /opt/ansible-runner/ansible/ansible-scripts/bundle-bootstrap
 ```
+
+The agent does not count a step run by hand as done; it checks and runs it again.
 
 `BOOTSTRAP_OPENBAO_AUTO_UNSEAL=1` only submits locally held Shamir shares while
 Phase 40 is running. Restart-time auto-unseal requires the independent Transit
 seal inputs documented in `ansible/.env.template`; it is not provided by this
 bootstrap switch.
-
-Note: `bundle-bootstrap` now runs the full `10 -> 20 -> 30 -> 40 -> 50 -> 60 -> 70 -> 90 -> 99`
-chain. Bootstrap completion means intake validation, GitOps install, handoff, GitOps
-realization, late live-state reconciliation, and the final recovery export have run.
 
 The supported first-boot contract is:
 - OS install provisions Homebrew in the standard Linux path.
@@ -132,9 +116,6 @@ The supported first-boot contract is:
   Phase 10.
 - Phase 10 requires `task` for profile and runtime-payload intake validation;
   it does not require Git metadata or a repository hook runner.
-
-Phase scripts remain implementation references beside their docs, but the
-supported operator path is the bundle orchestrator above.
 
 ## Bootstrap endpoints
 

@@ -63,7 +63,7 @@ spec:
           hostPath:
             path: /opt/ansible-runner
             type: Directory
-        # Made on each node when it installs (ks-src ... 22-ansible-bundle-flow). Created empty
+        # Made on each node when it installs (ansible-scripts/bootstrap/prepare-runner-host.sh). Created empty
         # if missing so an older node still starts the pod; the inventory then skips the local
         # node instead of acting on the container.
         - name: runner-ssh

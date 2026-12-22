@@ -18,7 +18,7 @@ def main() -> None:
         env = {**os.environ, "ADAETUM_VERSION": "1.2.3", "ADAETUM_RELEASE_TAG": "adaetum-v1.2.3", "GITHUB_REPOSITORY": "Adaetum/Adaetum", "GITHUB_SHA": "a" * 40}
         for component in ("agent", "auth", "embed"):
             (directory / f"{component}.image").write_text(f"ghcr.io/adaetum/adaetum-{component}@sha256:" + "b" * 64 + "\n")
-        for component in ("agent", "auth"):
+        for component in ("agent", "auth", "screen"):
             for arch in ("amd64", "arm64"):
                 (directory / f"adaetum-{component}-linux-{arch}").write_bytes(f"{component}-{arch}".encode())
         subprocess.run([sys.executable, str(SCRIPT), str(directory)], env=env, check=True)

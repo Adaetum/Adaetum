@@ -7,12 +7,13 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"strings"
 
+	"github.com/Adaetum/Adaetum/agent/internal/hostboot"
 	"github.com/Adaetum/Adaetum/agent/internal/hostfacts"
 	"github.com/Adaetum/Adaetum/agent/internal/hostfiles"
 	"github.com/Adaetum/Adaetum/agent/internal/inspect"
 	"github.com/Adaetum/Adaetum/agent/internal/policy"
+	"github.com/Adaetum/Adaetum/agent/internal/procedures/delivery"
 	"github.com/Adaetum/Adaetum/agent/internal/procedures/firstboot"
 	"github.com/Adaetum/Adaetum/agent/internal/runs"
 	"github.com/Adaetum/Adaetum/agent/internal/runsapi"
@@ -25,9 +26,12 @@ type runsConfig struct {
 	// allow lets the API start and retry runs. Reading and cancelling do not need it.
 	// A host's switches are fixed when it starts, like -allow-ansible.
 	allow bool
-	// atStart names procedures the agent starts itself whenever it starts (for
-	// example host-readiness).
-	atStart string
+	// firstBoot makes the agent carry this machine through first boot (firstboot.go).
+	firstBoot bool
+	// progress is first boot's line for the console, set when firstBoot is on.
+	progress func() string
+	// firstBootRun is first boot's latest run, for the machine's screen; set with progress.
+	firstBootRun func() (runs.Snapshot, bool)
 	// clusterRead lets this host's cluster agent list its runs (read-only); nil when this
 	// host has no database to join with.
 	clusterRead func(http.Handler) http.Handler
@@ -36,20 +40,28 @@ type runsConfig struct {
 func addRunsFlags(flags *flag.FlagSet) *runsConfig {
 	cfg := &runsConfig{}
 	flags.BoolVar(&cfg.allow, "allow-runs", false, "let the web page and API start procedures (needs -data-dir and an access token)")
-	flags.StringVar(&cfg.atStart, "run-on-start", "", "comma-separated procedures the agent starts itself each time it starts, such as host-readiness (needs -data-dir). The agent never approves a destructive step on its own, so a procedure with one stops there and waits for a person")
+	flags.BoolVar(&cfg.firstBoot, "first-boot", false, "carry this machine through first boot: start the first-boot procedure, continue it after a restart, and continue a failed one when a new bundle is published. This includes its last, destructive step, which removes the bootstrap credentials. Does nothing once first boot has finished (needs -data-dir)")
 	return cfg
 }
 
+// deliverySource fetches what the operator published for this machine.
+func deliverySource() delivery.Source {
+	return delivery.Source{Files: hostfiles.FS{}, Steps: hostboot.New(), Client: delivery.NewClient()}
+}
+
 // hostProcedures are the procedures a host agent knows: each first-boot chunk on its own
-// (so it can be run and tested alone) and first-boot, which runs them in order. They are
-// added one at a time as each old phase is rebuilt on the engine (see
-// docs/firstboot-rework.md), and each reads or changes the machine only through an
-// adapter.
+// (so it can be run and tested alone) and first-boot, which runs them in order (see
+// docs/firstboot-rework.md). Each reads or changes the machine only through an adapter.
 func hostProcedures(inspector *inspect.Inspector) []*runs.Procedure {
-	host := hostfacts.Facts{Inspector: inspector}
-	files := hostfiles.FS{}
-	procedures := firstboot.Chunks(host, files, randomBytes)
-	if composite, err := firstboot.New(host, files, randomBytes); err != nil {
+	machine := firstboot.Machine{
+		Facts:  hostfacts.Facts{Inspector: inspector},
+		Boot:   hostboot.New(),
+		Files:  hostfiles.FS{},
+		Random: randomBytes,
+		Source: deliverySource(),
+	}
+	procedures := firstboot.Chunks(machine)
+	if composite, err := firstboot.New(machine); err != nil {
 		// A bug in this build: say so, and still offer the chunks.
 		fmt.Fprintln(os.Stderr, "the first-boot procedure could not be built:", err)
 	} else {
@@ -102,6 +114,9 @@ func setupRuns(mux *http.ServeMux, db *store.Store, cfg *runsConfig, tokenFile s
 		return func() (bool, string) { return false, reason }
 	}
 	if db == nil {
+		if cfg.firstBoot {
+			fmt.Fprintln(os.Stderr, "-first-boot needs -data-dir; first boot will not run")
+		}
 		reason := "Runs keep their history in the agent's local database. Start the agent with -data-dir."
 		(&runsapi.API{Reason: reason, RequireUser: guard}).Register(mux)
 		return unavailable(reason), noop
@@ -128,7 +143,16 @@ func setupRuns(mux *http.ServeMux, db *store.Store, cfg *runsConfig, tokenFile s
 	if err := manager.Resume(context.Background()); err != nil {
 		fmt.Fprintln(os.Stderr, "cannot resume unfinished runs:", err)
 	}
-	startAtBoot(manager, cfg.atStart)
+	stop = manager.Close
+	if cfg.firstBoot {
+		driver := newFirstBootDriver(manager)
+		stopDriver := driver.start()
+		cfg.progress, cfg.firstBootRun = driver.progress, driver.latest
+		stop = func() {
+			stopDriver() // first, so it cannot start a run on a closing engine
+			manager.Close()
+		}
+	}
 
 	// Whether runs CAN be started: the database is open and an access token is set up.
 	// Checked on every request, so fixing the token file takes effect at once.
@@ -163,28 +187,5 @@ func setupRuns(mux *http.ServeMux, db *store.Store, cfg *runsConfig, tokenFile s
 		},
 	}
 	api.Register(mux)
-	return availability, manager.Close
-}
-
-// startAtBoot starts the procedures named by -run-on-start. The agent starts them
-// itself, so they need no login, but it never approves a destructive step: a procedure
-// that has one stops there and waits for a person, so this cannot do anything
-// irreversible on its own. A procedure that is already running (resumed from before a
-// restart) is left alone rather than started twice.
-func startAtBoot(manager *runs.Manager, names string) {
-	running := map[string]bool{}
-	for _, snap := range manager.List() {
-		if snap.State == runs.StateRunning {
-			running[snap.Procedure] = true
-		}
-	}
-	for _, name := range strings.Split(names, ",") {
-		name = strings.TrimSpace(name)
-		if name == "" || running[name] {
-			continue
-		}
-		if _, err := manager.Start(context.Background(), runs.StartRequest{Procedure: name, StartedBy: "boot"}); err != nil {
-			fmt.Fprintf(os.Stderr, "cannot start %s at boot: %v\n", name, err)
-		}
-	}
+	return availability, stop
 }

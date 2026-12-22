@@ -424,79 +424,59 @@ tasks:
         # Ensure extracted files are writable before host-side in-place edits.
         # Container extraction can leave root-owned files on Linux runners.
         run_iso_tool chmod -R a+rwX "${work_dir}" >/dev/null 2>&1 || true
-        # First boot owns the physical console. Bake Gum into every generated
-        # ISO instead of depending on DNF, DNS, or a package repository after
-        # the machine has rebooted. The pinned RPM plus checksum keeps the ISO
-        # assembly input reproducible and makes the console dependency explicit.
         iso_base="$(basename "${iso_path}")"
-        gum_version="0.17.0"
         case "${iso_base}" in
-          *aarch64*)
-            host_agent_arch="arm64"
-            gum_rpm_arch="aarch64"
-            gum_rpm_sha256="48447f9d7b3f604cf0765cabc3ae3aaf72b1b2ab474deac33b5feb49c50ce765"
-            ;;
-          *x86_64*)
-            host_agent_arch="amd64"
-            gum_rpm_arch="x86_64"
-            gum_rpm_sha256="789d5b0252238608c807c640d053fa3d0461fd88d676eb8ae92b74635c57bc79"
-            ;;
+          *aarch64*) host_agent_arch="arm64" ;;
+          *x86_64*) host_agent_arch="amd64" ;;
           *)
-            echo "Unable to select a Gum RPM for ISO architecture: ${iso_base}" >&2
+            echo "Unable to select a host agent for ISO architecture: ${iso_base}" >&2
             exit 1
             ;;
         esac
-        gum_rpm="gum-${gum_version}-1.${gum_rpm_arch}.rpm"
-        gum_rpm_url="https://github.com/charmbracelet/gum/releases/download/v${gum_version}/${gum_rpm}"
         mkdir -p "${work_dir}/ks"
-        gum_rpm_path="${work_dir}/ks/gum.rpm"
-        gum_rpm_partial="${gum_rpm_path}.partial"
-        rm -f "${gum_rpm_partial}"
-        gum_rpm_source="${ISO_GUM_RPM_SOURCE:-}"
-        if [ -n "${gum_rpm_source}" ]; then
-          if [ ! -f "${gum_rpm_source}" ]; then
-            echo "Configured ISO_GUM_RPM_SOURCE is missing: ${gum_rpm_source}" >&2
+        # The agent on this media runs first boot; there is nothing else that could. Normally
+        # it is the pinned release. It is built from this checkout instead when that is asked
+        # for (task init:dev), or when the pinned release is older than first boot in the
+        # agent. adaetum-firstboot- is the name such an agent gives the units it starts
+        # (adaetum/agent/internal/hostboot), so a binary without it cannot run first boot.
+        # Reading the file works for either architecture; running it would not.
+        media_agent="${work_dir}/ks/adaetum-agent"
+        build_agent="${ADAETUM_DEV_AGENT:-}"
+        if [ "${build_agent}" != "1" ]; then
+          python3 tasks/scripts/fetch-host-agent.py --arch "${host_agent_arch}" --output "${media_agent}"
+          if ! grep -aFq 'adaetum-firstboot-' "${media_agent}"; then
+            echo "[iso] The pinned host agent release cannot run first boot; building the agent from this checkout"
+            build_agent=1
+          fi
+        fi
+        if [ "${build_agent}" = "1" ]; then
+          echo "[iso] Bundling a host agent built from this checkout, not a release"
+          bash tasks/scripts/build-dev-agent.sh "${host_agent_arch}" "${media_agent}"
+          if ! grep -aFq 'adaetum-firstboot-' "${media_agent}"; then
+            echo "The host agent built from this checkout cannot run first boot" >&2
             exit 1
           fi
-          echo "[iso] Using workflow-prepared first-boot console dependency: ${gum_rpm}"
-          cp -f "${gum_rpm_source}" "${gum_rpm_partial}"
-        else
-          echo "[iso] Downloading required first-boot console dependency: ${gum_rpm}"
-          curl --fail --location --retry 3 --retry-all-errors --silent --show-error \
-            --output "${gum_rpm_partial}" "${gum_rpm_url}"
         fi
-        gum_rpm_actual="$(python3 - "${gum_rpm_partial}" <<'PY'
-        import hashlib
-        import pathlib
-        import sys
-
-        print(hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())
-        PY
-        )"
-        if [ "${gum_rpm_actual}" != "${gum_rpm_sha256}" ]; then
-          rm -f "${gum_rpm_partial}"
-          echo "Gum RPM checksum mismatch for ${gum_rpm}" >&2
-          exit 1
+        # The program that shows the agent's page on the machine's own screen: the pinned
+        # release's, or one built here for development media or when that release has none.
+        media_screen="${work_dir}/ks/adaetum-screen"
+        build_screen="${ADAETUM_DEV_AGENT:-}"
+        if [ "${build_screen}" != "1" ]; then
+          fetched=0
+          python3 tasks/scripts/fetch-host-agent.py --component screen --arch "${host_agent_arch}" --output "${media_screen}" || fetched=$?
+          case "${fetched}" in
+            0) ;;
+            3) build_screen=1 ;;
+            *) exit "${fetched}" ;;
+          esac
         fi
-        mv -f "${gum_rpm_partial}" "${gum_rpm_path}"
-        # The kickstart installs this on each host, including when the
-        # kickstart itself is fetched rather than embedded on the media.
+        if [ "${build_screen}" = "1" ]; then
+          bash tasks/scripts/build-screen.sh "${host_agent_arch}" "${media_screen}"
+        fi
         if [ "${ADAETUM_DEV_AGENT:-}" = "1" ]; then
-          # Development media (task init:dev): carry an agent built from this checkout
-          # instead of the pinned release, so first-boot work can be tried on a real
-          # host without cutting a release. The host never replaces its own binary
-          # (the update policy defaults to manual and only opens pull requests), so
-          # nothing swaps this one out afterwards. The extra arguments start the run
-          # engine; a production ISO has no such file and its agent starts as before.
-          echo "[iso] DEVELOPMENT MEDIA: bundling an agent built from this checkout (not the pinned release)"
-          bash tasks/scripts/build-dev-agent.sh "${host_agent_arch}" "${work_dir}/ks/adaetum-agent"
-          printf 'ADAETUM_AGENT_ARGS=-allow-runs -run-on-start=host-readiness\n' >"${work_dir}/ks/adaetum-agent.env"
           # The sign-in service lets a host sign people in with the accounts copied from the
-          # cluster. The release does not carry it yet, so only development media does.
+          # cluster. Only development media carries it.
           bash tasks/scripts/build-dev-auth.sh "${host_agent_arch}" "${work_dir}/ks/adaetum-auth"
-        else
-          python3 tasks/scripts/fetch-host-agent.py --arch "${host_agent_arch}" \
-            --output "${work_dir}/ks/adaetum-agent"
         fi
         if [ "${embed_ks}" = "1" ]; then
           ks_rendered="{{.KS_OUT_DIR}}/${ks_name}"
@@ -508,15 +488,6 @@ tasks:
             exit 1
           fi
           cp -f "${ks_rendered}" "${work_dir}/ks/${ks_name}"
-          mode_detector="ansible/ansible-scripts/detect-cluster-bootstrap-mode.py"
-          if [ ! -f "${mode_detector}" ]; then
-            echo "Missing automatic bootstrap mode detector: ${mode_detector}"
-            exit 1
-          fi
-          # Tailscale decides start versus join before the remotely fetched
-          # Ansible bundle runs, so this small decision helper belongs on the
-          # installer media beside the kickstart that invokes it.
-          cp -f "${mode_detector}" "${work_dir}/ks/detect-cluster-bootstrap-mode.py"
           ks_url="cdrom:/ks/${ks_name}"
         fi
         ks_args="inst.ks=${ks_url}"

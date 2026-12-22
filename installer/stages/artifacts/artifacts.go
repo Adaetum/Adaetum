@@ -1,12 +1,11 @@
 // Package artifacts is the stage that publishes everything the first server needs
 // from outside this machine: the installer media and break-glass bundle in R2, the
 // secrets in the GitHub environment, and the three workflows that build and publish
-// the kickstart Worker and ISOs, alongside building the installer ISO locally.
+// the kickstart Worker and ISOs.
 //
 // It ports tasks/scripts/run-initial-setup.sh (as run by setup) and replaces
-// manage-github-secrets.py. Two steps still run through the Taskfile because they
-// are not setup logic and the workflows use them too: `bundle:publish:external` and
-// `build-iso`. They are called from one place (see tasks below).
+// manage-github-secrets.py. One step still runs through the Taskfile because it is not
+// setup logic and the workflows use it too: `bundle:publish:external` (see task below).
 //
 // What stops setup and what does not follows the old script: a failed ISO upload,
 // bundle publication or secret sync is reported and setup continues; bad repository
@@ -80,7 +79,7 @@ func (s *Step) Plan(context.Context, *engine.Env) ([]string, error) {
 		"Check that the repository credentials work, then build and publish the break-glass bundle.",
 		"Encrypt and sync the required secrets to your private repository's Prod GitHub environment.",
 		"Back up the setup secrets in the recovery folder of your R2 bucket and verify the copy.",
-		"Trigger the ks-worker, ks-publish and iso-build workflows, and build the installer ISO on this machine at the same time.",
+		"Trigger the ks-worker, ks-publish and iso-build workflows. GitHub Actions builds the installer ISO.",
 		"Wait for the workflows, then verify an authenticated log can be written, listed, and read through the live Worker/R2 binding.",
 	}, nil
 }
@@ -121,9 +120,9 @@ func (r *run) dotenv() []string {
 	return out
 }
 
-// tasks is the one place the installer calls the Taskfile. These steps are not
-// setup logic and the GitHub workflows run them too; when the Taskfile changes,
-// this is what changes with it.
+// task is the one place the installer calls the Taskfile. What it runs is not setup
+// logic and the GitHub workflows run it too; when the Taskfile changes, this is what
+// changes with it.
 func (r *run) task(ctx context.Context, extraEnv []string, name string, args ...string) error {
 	res, err := r.logged(ctx, append(r.dotenv(), extraEnv...), "task", append([]string{name}, args...)...)
 	if err != nil {
@@ -271,6 +270,9 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env, ui engine.UI) error {
 	isoInputs := map[string]string{"arches": strings.Join(arches, ",")}
 	if name := env.Value("ks_template_file_name"); name != "" {
 		isoInputs["ks_template_file_name"] = name
+	}
+	if os.Getenv("ADAETUM_DEV_AGENT") == "1" {
+		isoInputs["dev_agent"] = "true" // task init:dev; the media is built on GitHub, not here
 	}
 	isoRun := dispatched{file: "iso-build.yml"}
 	if id, err := s.dispatch(ctx, gh, repo, branch, "iso-build.yml", isoInputs, say); err != nil {
@@ -558,7 +560,7 @@ func (r *run) warnIfUncommitted(ctx context.Context, workflow string) {
 	paths := map[string][]string{
 		"ks-worker.yml":  {".github/workflows/ks-worker.yml", ".env.template"},
 		"ks-publish.yml": {".github/workflows/ks-publish.yml", "ks-src", "tasks/ks.yml", "tasks/scripts/compile-kickstarts.py", "Taskfile.yml", ".env.template"},
-		"iso-build.yml":  {".github/workflows/iso-build.yml", "ks-src", "tasks/ks.yml", "tasks/scripts/compile-kickstarts.py", "Taskfile.yml", ".env.template"},
+		"iso-build.yml":  {".github/workflows/iso-build.yml", "ks-src", "adaetum/agent", "adaetum/screen", "adaetum/host-agent-release.json", "tasks/iso.yml", "tasks/ks.yml", "tasks/scripts/compile-kickstarts.py", "Taskfile.yml", ".env.template"},
 	}[workflow]
 	for _, args := range [][]string{{"diff", "--quiet", "--"}, {"diff", "--cached", "--quiet", "--"}} {
 		res, err := r.s.Run.Run(ctx, r.s.Root, "git", append(args, paths...)...)

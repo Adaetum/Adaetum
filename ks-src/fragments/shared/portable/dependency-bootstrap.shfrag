@@ -71,15 +71,6 @@ bootstrap_service_status() {
   esac
 }
 
-bootstrap_poweroff() {
-  local family=""
-  family="$(bootstrap_require_os_family)" || return 1
-  case "${family}" in
-    rhel|debian) os_family_poweroff ;;
-    *) return 1 ;;
-  esac
-}
-
 bootstrap_tailscale_ensure_installed() {
   local family=""
   family="$(bootstrap_require_os_family)" || return 1

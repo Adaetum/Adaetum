@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Protect the first-boot console's runner-to-renderer status contract."""
+"""Protect what first boot's parts rely on from each other: the installer, the agent and the bundle's steps."""
 import re
 from pathlib import Path
 
@@ -10,13 +10,12 @@ PHASE90 = ROOT / "ansible" / "ansible-scripts" / "bootstrap" / "Phase-90" / "run
 PHASE99 = ROOT / "ansible" / "ansible-scripts" / "bootstrap" / "Phase-90" / "run-phase99.sh"
 PHASE10 = ROOT / "ansible" / "ansible-scripts" / "bootstrap" / "Phase-10" / "run-phase10.sh"
 CONTROL_PAIR_COMMON = ROOT / "ansible" / "ansible-scripts" / "bootstrap" / "control-pair-common.sh"
-CONSOLE = ROOT / "ks-src" / "fragments" / "shared" / "portable" / "11-tailscale-firstboot-lib.shfrag"
-FIRSTBOOT_FLOW = ROOT / "ks-src" / "fragments" / "shared" / "portable" / "12-tailscale-firstboot-flow.shfrag"
-RUNTIME_ENV = ROOT / "ks-src" / "fragments" / "shared" / "portable" / "13-bootstrap-runtime-env.shfrag"
-ISO_BUILD = ROOT / "tasks" / "iso.yml"
-INSTALLER_HANDOFF = ROOT / "ks-src" / "fragments" / "installers" / "kickstart" / "rocky10" / "60-embed-repo.ksfrag"
 INSTALLER_BOOTSTRAP = ROOT / "ks-src" / "fragments" / "installers" / "kickstart" / "rocky10" / "70-firstboot.ksfrag"
-ISO_WORKFLOW = ROOT / ".github" / "workflows" / "iso-build.yml"
+INSTALLER_HANDOFF = ROOT / "ks-src" / "fragments" / "installers" / "kickstart" / "rocky10" / "75-firstboot-install-handoff.ksfrag"
+INSTALLER_SCREEN = INSTALLER_HANDOFF.with_name("72-screen.ksfrag")
+INSTALLER_EMBED = INSTALLER_HANDOFF.with_name("60-embed-repo.ksfrag")
+ISO_BUILD = ROOT / "tasks" / "iso.yml"
+HOSTBOOT = ROOT / "adaetum" / "agent" / "internal" / "hostboot" / "hostboot.go"
 
 
 def main() -> int:
@@ -25,13 +24,30 @@ def main() -> int:
     phase90 = PHASE90.read_text(encoding="utf-8")
     phase99 = PHASE99.read_text(encoding="utf-8")
     control_pair_common = CONTROL_PAIR_COMMON.read_text(encoding="utf-8")
-    console = CONSOLE.read_text(encoding="utf-8")
-    firstboot_flow = FIRSTBOOT_FLOW.read_text(encoding="utf-8")
-    runtime_env = RUNTIME_ENV.read_text(encoding="utf-8")
-    iso_build = ISO_BUILD.read_text(encoding="utf-8")
     installer_handoff = INSTALLER_HANDOFF.read_text(encoding="utf-8")
+    iso_build = ISO_BUILD.read_text(encoding="utf-8")
+    hostboot = HOSTBOOT.read_text(encoding="utf-8")
     installer_bootstrap = INSTALLER_BOOTSTRAP.read_text(encoding="utf-8")
-    iso_workflow = ISO_WORKFLOW.read_text(encoding="utf-8")
+    # Nothing else on the media can run first boot, and nothing may switch the machine off:
+    # a failed step is repaired through the agent while the machine stays on.
+    if not re.search(r"^ExecStart=/usr/local/bin/adaetum-agent serve .*-first-boot\b", installer_handoff, re.MULTILINE):
+        raise SystemExit("first-boot contract failed: the installed agent is not started with -first-boot")
+    if "systemctl enable adaetum-agent.service" not in installer_handoff:
+        raise SystemExit("first-boot contract failed: the installer does not enable the agent")
+    # The machine's screen opens the address the agent serves it on.
+    screen = re.search(r"^ExecStart=.* -screen (\S+)", installer_handoff, re.MULTILINE)
+    if not screen or f"http://{screen.group(1)}/\n" not in INSTALLER_SCREEN.read_text(encoding="utf-8"):
+        raise SystemExit("first-boot contract failed: the machine's screen does not open the address the agent serves it on")
+    # tasks/iso.yml puts the program that draws it on the media under the name the installer copies.
+    if "ks/adaetum-screen" not in iso_build or "repo/ks/adaetum-screen" not in INSTALLER_EMBED.read_text(encoding="utf-8"):
+        raise SystemExit("first-boot contract failed: the media does not bring the program that shows the machine's screen")
+    for name, text in (("installer", installer_bootstrap + installer_handoff), ("bundle runner", runner), ("agent", hostboot)):
+        if re.search(r"\b(poweroff|shutdown|halt)\b", text):
+            raise SystemExit(f"first-boot contract failed: the {name} can switch the machine off")
+    # tasks/iso.yml tells an agent that can run first boot by this name in its binary.
+    marker = re.search(r'unitPrefix\s*=\s*"([^"]+)"', hostboot)
+    if not marker or f"grep -aFq '{marker.group(1)}'" not in iso_build:
+        raise SystemExit("first-boot contract failed: the ISO build does not check that its agent can run first boot")
     for required in (
         "install_homebrew()",
         'retry_cmd "install/update Homebrew" install_homebrew',
@@ -56,20 +72,9 @@ def main() -> int:
             raise SystemExit(
                 f"Phase 10 intake contract failed: repository validation remains ({forbidden})"
             )
-    fields = (
-        "BOOTSTRAP_PROGRESS_PHASE_DETAIL",
-        "BOOTSTRAP_PROGRESS_PHASE_LOG_PATH",
-        "BOOTSTRAP_PROGRESS_PHASE_STARTED_AT",
-        "BOOTSTRAP_PROGRESS_UPDATED_AT",
-        "BOOTSTRAP_PROGRESS_RUN_STARTED_AT",
-        "BOOTSTRAP_PROGRESS_PHASE_BASELINE_SECONDS",
-        "BOOTSTRAP_PROGRESS_TOTAL_REMAINING_BASELINE_SECONDS",
-    )
-    for field in fields:
-        if f"printf '{field}=%q\\n'" not in runner:
-            raise SystemExit(f"first-boot console contract failed: runner does not publish {field}")
-        if field not in console:
-            raise SystemExit(f"first-boot console contract failed: console does not consume {field}")
+    # The agent shows this field and judges by it whether a step is slow or stuck.
+    if "printf 'BOOTSTRAP_PROGRESS_PHASE_DETAIL=%q\\n'" not in runner:
+        raise SystemExit("first-boot progress contract failed: runner does not publish BOOTSTRAP_PROGRESS_PHASE_DETAIL")
     for required in (
         "phase_detail_for_status()",
         "bootstrap_phase_status_detail_from_log()",
@@ -78,39 +83,15 @@ def main() -> int:
         "OpenBao secret delivery:",
     ):
         if required not in runner:
-            raise SystemExit(f"first-boot console contract failed: runner does not publish detailed progress ({required})")
+            raise SystemExit(f"first-boot progress contract failed: runner does not publish detailed progress ({required})")
     for required in (
+        "bundle_context run_id=${BOOTSTRAP_RUN_ID:-unknown}",
         "event=step-start",
         "event=step-complete",
         "event=step-failed",
-        "elapsed_seconds=${elapsed}",
-        "run_id=${LOG_RUN_ID:-unknown}",
     ):
-        if required not in console:
-            raise SystemExit(f"first-boot logging contract failed: step timing/correlation is missing ({required})")
-    if "retry-operation exhausted" not in firstboot_flow:
-        raise SystemExit("first-boot logging contract failed: final retry failure is not explicit")
-    for required in (
-        'event=firstboot-error',
-        'event=firstboot-exit',
-        'event=firstboot-complete',
-        'run_id=${LOG_RUN_ID}',
-        'bundle_context run_id=${BOOTSTRAP_RUN_ID:-unknown}',
-        'event=step-start',
-        'event=step-complete',
-        'event=step-failed',
-    ):
-        source = firstboot_flow if required.startswith("event=firstboot") or required == 'run_id=${LOG_RUN_ID}' else runner
-        if required not in source:
+        if required not in runner:
             raise SystemExit(f"first-boot logging contract failed: missing {required}")
-    for required in (
-        "runtime payload source=existing-file",
-        "runtime payload validated elapsed_seconds=",
-        "runtime payload fetched and validated elapsed_seconds=",
-        "failed fetching runtime bootstrap env elapsed_seconds=",
-    ):
-        if required not in runtime_env:
-            raise SystemExit(f"runtime payload logging contract failed: missing {required}")
     for required in (
         'public_env_file="${bundle_repo_root}/pods/cluster-config/cluster-config.env"',
         'while IFS= read -r public_env_line',
@@ -143,7 +124,7 @@ def main() -> int:
             )
     failure_capture = re.compile(
         r'if run_step "\$\{key\}" "\$\{label\}" "\$@"; then.*?return 0\s*'
-        r'else\s*(?:#.*\n\s*)*rc=\$\?\s*fi.*?'
+        r'else\s*(?:#[^\n]*\n\s*)*rc=\$\?\s*fi.*?'
         r'bootstrap_phase_status_write "\$\{phase_id\}" "\$\{key\}" "FAILED".*?'
         r'return "\$\{rc\}"',
         re.DOTALL,
@@ -155,28 +136,6 @@ def main() -> int:
         )
     if 'export KUBECONFIG="${KUBECONFIG:-/etc/rancher/rke2/rke2.yaml}"' not in phase99:
         raise SystemExit("Phase 99 kubectl contract failed: RKE2 KUBECONFIG default is missing")
-    for required in (
-        "gum_status_latest_activity()",
-        "gum_status_log_freshness()",
-        "gum_status_render()",
-        "GUM_STATUS_LOG_DUMPS",
-        "[GUM-STATUS] snapshot",
-        "Estimate:",
-        '"${GUM_BIN}" style --border rounded',
-        'flock -x 9',
-        'TERM="${TERM:-linux}" tput cup 0 0 >"${GUM_STATUS_TTY}"',
-        'TERM="${TERM:-linux}" tput ed >"${GUM_STATUS_TTY}"',
-    ):
-        if required not in console:
-            raise SystemExit(f"first-boot console contract failed: missing {required}")
-    for forbidden in (
-        "ui_",
-        "\\033[",
-        "STATUS_TTY_PATH",
-        "STATUS_SCROLL_TOP",
-    ):
-        if forbidden in console:
-            raise SystemExit(f"first-boot console contract failed: legacy renderer remains ({forbidden})")
     for required in (
         "bootstrap_wait_for_deployment_rollout",
         "observability grafana grafana 'app.kubernetes.io/name=grafana'",
@@ -217,30 +176,6 @@ def main() -> int:
         if required not in (ROOT / "ansible" / "ansible-scripts" / "bootstrap" / "Phase-70" / "run-phase70.sh").read_text(encoding="utf-8"):
             raise SystemExit(f"OpenBao secret-delivery gate contract failed: missing {required}")
     for required in (
-        "gum_status_start_monitor 15",
-        "gum_status_stop_monitor",
-        "gum_status_result",
-    ):
-        if required not in firstboot_flow:
-            raise SystemExit(f"first-boot console contract failed: flow does not use {required}")
-    if "ui_" in firstboot_flow:
-        raise SystemExit("first-boot console contract failed: flow still calls the legacy renderer")
-    for required in (
-        'gum_version="0.17.0"',
-        'gum_rpm_path="${work_dir}/ks/gum.rpm"',
-        'Gum RPM checksum mismatch',
-        'ISO_GUM_RPM_SOURCE',
-    ):
-        if required not in iso_build:
-            raise SystemExit(f"first-boot console contract failed: ISO does not bake {required}")
-    for required in (
-        'gum_source="/run/install/repo/ks/gum.rpm"',
-        'rpm --root "${target_root}" -Uvh --replacepkgs "${gum_source}"',
-        'gum_target="${target_root}/usr/bin/gum"',
-    ):
-        if required not in installer_handoff:
-            raise SystemExit(f"first-boot console contract failed: installer does not require {required}")
-    for required in (
         'dnf -y ${dnf_base_repos:-} install "$@"',
         'mirrorlist_probe="$(mktemp)"',
         "grep -Eq '^[[:space:]]*https?://' \"${mirrorlist_probe}\"",
@@ -251,25 +186,7 @@ def main() -> int:
                 "first-boot repository fallback contract failed: "
                 f"installer is missing {required}"
             )
-    for required in (
-        'GUM_BIN="/usr/bin/gum"',
-        'Required Gum console binary is missing',
-        '"${GUM_BIN}" style --bold --foreground 39 -- "Adaetum first-boot status renderer ready"',
-    ):
-        if required not in console:
-            raise SystemExit(f"first-boot console contract failed: renderer does not require {required}")
-    if "export BOOTSTRAP_RUN_ID" not in console or "event=firstboot-start" not in console:
-        raise SystemExit(
-            "first-boot logging contract failed: bundle and diagnostic events do not share the first-boot run ID"
-        )
-    for required in (
-        'Prepare required Gum console dependency',
-        'ISO_GUM_RPM_SOURCE=${gum_path}',
-        'gum-${gum_version}-1.${gum_arch}.rpm',
-    ):
-        if required not in iso_workflow:
-            raise SystemExit(f"first-boot console contract failed: Actions does not prepare {required}")
-    print("first-boot console contract passed")
+    print("first-boot contract passed")
     return 0
 
 

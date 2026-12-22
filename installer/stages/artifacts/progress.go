@@ -23,8 +23,8 @@ var isoStepWeights = map[string]float64{
 	"Set up job": 1, "Checkout": 3, "Cache pip": 1, "Install dependencies": 8,
 	"Validate generated kickstarts": 1, "Resolve KS template + golden ISO key": 1,
 	"Install go-task": 2, "Restore golden ISO cache": 20, "Resolve golden ISO path": 1,
-	"Prepare required Gum console dependency": 1, "Download golden ISO (if missing)": 40,
-	"Build ISO variant": 60, "Upload ISO to R2": 15,
+	"Set up Go": 10, "Set up Node": 3, "Download golden ISO (if missing)": 40,
+	"Build ISO variant": 120, "Upload ISO to R2": 15,
 	"Post Restore golden ISO cache": 1, "Post Cache pip": 1, "Post Checkout": 1, "Complete job": 1,
 }
 

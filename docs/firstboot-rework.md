@@ -28,8 +28,8 @@ Two invariants hold for every design below:
 
 | Stage | Today | Concept |
 |---|---|---|
-| 0. Install | Kickstart `%post` | Put the minimum on disk: the pinned host agent, the start/join detector and the first-boot service. The bundle is fetched later. |
-| 1. Host readiness | `tailscale-firstboot` fragment | Make the machine able to reach the world and the tailnet: clock, network, Tailscale. Decide **start or join**. |
+| 0. Install | Kickstart `%post` | Put the minimum on disk: the host agent, which runs first boot, and the settings it starts from. The bundle is fetched later. |
+| 1. Host readiness | agent: `host-readiness`, `runtime-payload`, `tailnet`, `bundle` | Make the machine able to reach the world and the tailnet: clock, network, Tailscale. Decide **start or join**. |
 | 2. Intake (Phase 10) | `run-phase10.sh` | Read-only check that the profile and runtime payload are usable. Creates no state. |
 | 3. Local secrets (20) | `run-phase20.sh` | Create the temporary, node-local secret authority. |
 | 4. Cluster (30) | `platform-bootstrap.yml` | RKE2 and the platform substrate: storage, certificates, Rancher, ingress, tunnel. |
@@ -62,14 +62,14 @@ rendered manifests are outputs. `pods/` is the product stack. First boot reads
 these; it does not invent a second configuration.
 
 **What ships where.** The ISO carries only a small set of things: the kickstart,
-the start/join detector, the pinned host agent and a console helper. The scripts
+the host agent and the settings it starts from. The scripts
 and playbooks do not ride on the ISO. First boot downloads them as
 `ansible-runner-bundle.tar.gz` (and a runtime environment file) from the
 Worker/R2, using the shared token, and unpacks them to `/opt/ansible-runner`. So a
 first-boot fix ships by publishing the bundle, not by rebuilding the ISO. The host
-agent is a separately released, pinned binary. A first-boot runner that lives in
-the agent ties first-boot fixes to agent releases unless the logic it runs ships
-in the bundle.
+agent is a separately released, pinned binary. So the split is deliberate: the agent
+owns the order, the tracking and the retries, and the work of each phase ships in the
+bundle, where a fix does not need an agent release.
 
 ## What the rework must get right
 
@@ -169,50 +169,97 @@ To settle as each phase is rebuilt, before writing it:
 - **Join nodes.** Which phases run on a joining node, and what does a join need
   to prove?
 - **Runner.** Decided: it lives in the agent (`internal/runs`), as a durable engine
-  of procedures, steps and runs. Still open: how steps act on the host within the
-  agent boundary (a reviewed, typed host-operations adapter is the likely answer),
-  and how procedure fixes ship without an agent release (the bundle already ships
-  through the Worker/R2).
+  of procedures, steps and runs. Steps act on the host through one reviewed, typed
+  adapter (`internal/hostboot`), and fixes to a phase ship in the bundle.
 
 ## Built so far
 
-First boot lives in the agent as **chunks**: each is a procedure that runs and is tested
-alone, and `first-boot` runs them in order. A chunk replaces its old phase script when it
-has tests and runs through the engine; until then the shell script still runs that phase.
+The agent runs the whole of first boot, as **chunks**: each is a procedure that runs and is
+tested alone, and `first-boot` runs them in order.
 
-| Chunk | Replaces | State |
+| Chunk | What it does | Where the work is |
 |---|---|---|
-| `host-readiness` | the first-boot readiness steps (route, clock) | built: network, clock, disk |
-| `intake` | Phase 10 | built for the runtime payload. **Not yet:** the platform-profile check (the Python validator) |
-| `local-secrets` | Phase 20 | built: same names, sizes and encoding; existing secrets never touched |
-| `first-boot` | the chain | the three chunks above, in order |
-| cluster, OpenBao, control pair, handoff, proof, late reconcile, burn | Phases 30 to 99 | not started |
+| `host-readiness` | a route out, a synchronized clock, enough disk | agent |
+| `runtime-payload` | fetches the published settings and secrets | agent |
+| `intake` | rejects a payload that cannot work | agent |
+| `tailnet` | joins Tailscale, decides start or join | agent |
+| `bundle` | installs the published playbooks and scripts | agent |
+| `local-secrets` | makes the temporary secrets (Phase 20) | agent |
+| `phases` | host preparation, Phases 10 and 30 to 99, clean-up | started, followed and recorded by the agent; the work is still each phase's script or playbook in the bundle |
+
+`phases` runs `bundle-bootstrap` once per step (`BOOTSTRAP_STEP`), each as a systemd
+unit of its own, so replacing or restarting the agent does not interrupt a step: the new
+agent finds it by its unit and waits for it. A step leaves a result in
+`/var/lib/adaetum/first-boot/`, which is how a retry knows where to continue.
+
+That result is the script's own word that it succeeded, not a check of the system. Replacing
+it with a real check is what rebuilding a phase means from here on, one phase at a time.
+
+### Fixing a failed first boot without reinstalling
+
+The machine stays on. Its screen and console say which step stopped; the Runs page of its
+agent says why.
+
+- **A script, playbook or manifest was wrong.** Fix it and run
+  `task bundle:publish:external`. The machine looks for a new publication every minute
+  while first boot is stopped, installs it, and continues from the step that failed.
+- **The agent was wrong.** `task dev:push -- <host> agent` replaces it. It continues the
+  same run when it starts.
+- **Nothing was wrong with the code.** After an outage it tries again by itself, first after a
+  minute and then ever less often. For anything else (a sealed OpenBao, once it is unsealed),
+  press Try again on the Runs page.
+- **A step that had already succeeded was wrong.** Finished steps are not run again by
+  themselves. Start `first-boot` with the input `redo` naming it (for example
+  `redo=openbao`).
+
+Only host preparation, the inventory and the profile check run again for every new bundle,
+because they act on the bundle itself. Nothing is replaced while a step is running.
+Cancelling a run stops following the step in progress; it does not kill it.
+
+A new bundle or payload cannot reach a machine after the burn, because the burn removes the
+credentials it is fetched with. Only the `finish` step remains then.
+
+### Who runs it
+
+The agent, on every machine: the kickstart enables it with `-allow-runs -first-boot`, and
+the media carries nothing else that could. A failure never powers the machine off, because
+the running agent is how it is repaired.
+
+`-first-boot` approves the burn for the run the agent starts itself. A run a person starts
+stops there and asks.
+
+Which agent the media carries is decided in `tasks/iso.yml`:
+
+- `task init` uses the release pinned in `adaetum/host-agent-release.json`. When that
+  release is older than first boot in the agent, the build says so and builds the agent from
+  the repository instead. So a new pin takes over by itself, and there is nothing to switch.
+- `task init:dev` always builds the agent, and the sign-in service, from the repository.
+- The program for the machine's screen follows the same rule: the pinned release's, or built
+  from the repository (with Docker) when that release has none.
 
 Test one chunk by itself, on any host, with no daemon and no database:
 
 ```bash
 adaetum-agent run -list
 adaetum-agent run host-readiness
-adaetum-agent run -input path=/var intake
+adaetum-agent run -input path=/var host-readiness
 ```
 
 Flags go before the procedure name. It prints one `[RUN]` line per record on stderr and a
 summary on stdout, and exits 0 done, 1 failed, 3 needs a person, 4 stopped. It changes the
-machine exactly as the procedure says, as whoever runs it, so `local-secrets` needs root.
+machine exactly as the procedure says, as whoever runs it, so everything after
+`host-readiness` needs root. The agent service and this command do not know about each other:
+do not use it for a chunk while the service is running first boot.
 The same procedures run inside the agent service, through the Runs page and the API, with
 their records in the agent's journal.
 
 ### Trying it on an ISO without a release
 
-`task init:dev` is `task init` for development. The ISO it builds carries an agent built
-from this checkout (version `dev-<commit>`, plus `+local` when the agent has uncommitted
-changes) instead of the pinned release in `adaetum/host-agent-release.json`, and the
-agent is started with `-allow-runs -run-on-start=host-readiness`. Its `[RUN]` lines land
-in the journal the host already uploads, so `task fetch-logs` shows them. A production ISO
-is unchanged: the extra arguments come from `/etc/adaetum/agent.env`, which only
-development media writes. The host never replaces its own binary, so nothing swaps the
-bundled agent for a release. Only `host-readiness` starts at boot for now; the old shell
-phases still do the rest.
+`task init:dev` is `task init` for development. Setup asks GitHub Actions
+(`iso-build.yml`, input `dev_agent`) for media with an agent built from the published
+branch: version `dev-<commit>`, whatever release is pinned. Its `[RUN]` lines are uploaded
+as `first-boot.log`, so `task fetch-logs` shows them. The host never replaces its own
+binary, so nothing swaps the bundled agent for a release.
 
 ## Using this guide
 

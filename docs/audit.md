@@ -129,14 +129,14 @@ Remaining concerns are concrete rather than theoretical:
   the encrypted recovery export succeeds. That export recursively includes all
   `secret/apps/*` leaves and aborts the burn if any application value cannot be
   read.
-- The downloaded first-boot payload, kickstart EnvironmentFiles, rendered
-  first-boot scripts, and installed Anaconda kickstart copies are temporary
+- The downloaded first-boot payload, kickstart EnvironmentFiles, the log
+  uploader, and installed Anaconda kickstart copies are temporary
   delivery artifacts, not recovery stores. Phase 99 removes the environment
-  files on a successful break-glass finalization, and the outer handoff removes
+  files on a successful break-glass finalization, and first boot's finish step removes
   every credential-bearing artifact on all successful nodes. Join nodes
   therefore cannot retain the full provider/bootstrap credential set merely
-  because they skip Phase 99. Failed runs retain the artifacts only for the
-  explicit resume path.
+  because they skip Phase 99. An unfinished first boot retains them, because the
+  host agent needs them to continue it.
 - R2 upload credentials, GitHub App private keys, and CI dispatch credentials
   belong to the out-of-band recovery plane because they are needed to publish
   or retrieve installers and recovery artifacts while the cluster is absent.

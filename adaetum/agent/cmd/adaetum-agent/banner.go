@@ -14,8 +14,9 @@ import (
 // reached) current, and returns the function that stops it. It does nothing off Linux or
 // as a normal user, which cannot write the banner or touch the console anyway. The caller
 // only starts it for an agent that listens beyond this machine, because the banner would
-// otherwise advertise an address nothing answers on.
-func startConsoleBanner(listen string) func() {
+// otherwise advertise an address nothing answers on. progress is first boot's status line,
+// or nil when something else runs first boot.
+func startConsoleBanner(listen string, progress func() string) func() {
 	_, port, err := net.SplitHostPort(listen)
 	if runtime.GOOS != "linux" || os.Geteuid() != 0 || err != nil {
 		return func() {}
@@ -24,7 +25,9 @@ func startConsoleBanner(listen string) func() {
 	keeper := &consolebanner.Keeper{
 		Machine: consolebanner.NewHost(),
 		Port:    port,
-		Log:     func(format string, args ...any) { fmt.Fprintf(os.Stderr, format+"\n", args...) },
+		// nil unless this agent runs first boot itself.
+		Progress: progress,
+		Log:      func(format string, args ...any) { fmt.Fprintf(os.Stderr, format+"\n", args...) },
 	}
 	finished := make(chan struct{})
 	go func() {

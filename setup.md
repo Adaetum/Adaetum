@@ -747,6 +747,13 @@ boot fetches the runtime secret payload from the bootstrap Worker, so outbound
 network access to `KS_BASE_URL` is required before secret-dependent bootstrap
 steps can complete.
 
+The host agent runs first boot. A monitor on the machine shows its progress and address, and
+the cluster's state once it is done. That view only shows; Ctrl+Alt+F1 brings up the login
+prompt. If a step fails, the machine stays on: open the agent's Runs page to see why, then
+publish a fix with `task bundle:publish:external`. First boot continues from the failed
+step within about a minute; there is no need to reinstall. **Try again** repeats the step
+without a new bundle.
+
 The installer menu defaults to
 `Install Rocky Linux (Server - auto start/join, default)`. After the node
 enrolls in Tailscale, Adaetum checks every other peer for both the configured

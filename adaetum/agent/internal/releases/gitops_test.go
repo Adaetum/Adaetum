@@ -88,8 +88,9 @@ func TestGitOpsCreatesASeparateReviewBranchAndPullRequest(t *testing.T) {
 				var lock struct {
 					Version string            `json:"version"`
 					SHA256  map[string]string `json:"sha256"`
+					Screen  map[string]string `json:"screen_sha256"`
 				}
-				if err != nil || json.Unmarshal(data, &lock) != nil || lock.Version != "1.2.3" || lock.SHA256["amd64"] != strings.Repeat("c", 64) || lock.SHA256["arm64"] != strings.Repeat("c", 64) {
+				if err != nil || json.Unmarshal(data, &lock) != nil || lock.Version != "1.2.3" || lock.SHA256["amd64"] != strings.Repeat("c", 64) || lock.SHA256["arm64"] != strings.Repeat("c", 64) || lock.Screen["amd64"] != strings.Repeat("d", 64) || lock.Screen["arm64"] != strings.Repeat("e", 64) {
 					t.Errorf("invalid host release pin: %s", data)
 				}
 			}
@@ -121,7 +122,10 @@ func TestGitOpsCreatesASeparateReviewBranchAndPullRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := GitOps{BaseURL: server.URL, Owner: "owner", Repository: "repo", Branch: "main", TokenFile: token, HTTP: server.Client()}
-	proposal, err := g.CreateProposal(context.Background(), fixture("1.2.3"))
+	release := fixture("1.2.3")
+	release.Binaries["adaetum-screen-linux-amd64"] = Binary{URL: "https://github.com/Adaetum/Adaetum/releases/download/adaetum-v1.2.3/adaetum-screen-linux-amd64", SHA256: strings.Repeat("d", 64)}
+	release.Binaries["adaetum-screen-linux-arm64"] = Binary{URL: "https://github.com/Adaetum/Adaetum/releases/download/adaetum-v1.2.3/adaetum-screen-linux-arm64", SHA256: strings.Repeat("e", 64)}
+	proposal, err := g.CreateProposal(context.Background(), release)
 	if err != nil {
 		t.Fatal(err)
 	}

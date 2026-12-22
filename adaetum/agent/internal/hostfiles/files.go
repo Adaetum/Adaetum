@@ -10,6 +10,7 @@
 package hostfiles
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -64,4 +65,12 @@ func (FS) WriteAtomic(path string, data []byte, mode fs.FileMode) (err error) {
 		return fmt.Errorf("closing %s: %w", name, err)
 	}
 	return os.Rename(name, path)
+}
+
+// Remove deletes one file. A file that is already gone is not an error.
+func (FS) Remove(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }

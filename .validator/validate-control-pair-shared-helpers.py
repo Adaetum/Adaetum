@@ -1438,9 +1438,8 @@ def validate_secret_foundation_handoff() -> list[str]:
     phase_50 = PHASE_50.read_text(encoding="utf-8")
     phase_40 = PHASE_40.read_text(encoding="utf-8")
     shared_helpers = SHARED_HELPERS.read_text(encoding="utf-8")
-    firstboot_flow = (
-        REPOSITORY_ROOT
-        / "ks-src/fragments/shared/portable/12-tailscale-firstboot-flow.shfrag"
+    finish = (
+        REPOSITORY_ROOT / "ansible/ansible-scripts/bootstrap/finish-first-boot.sh"
     ).read_text(encoding="utf-8")
     failures: list[str] = []
     for required in (
@@ -1472,16 +1471,18 @@ def validate_secret_foundation_handoff() -> list[str]:
         failures.append("Phase 50 must apply only the named first-boot ApplicationSet")
     if 'apply -f "${rendered_dir}/app-of-apps-held.yaml"' not in phase_50:
         failures.append("Phase 50 must hold app-of-apps automation until first-boot completion")
-    marker = firstboot_flow.find('touch "${done_file}"')
-    release = firstboot_flow.find("if ! release_firstboot_applications", marker)
-    if marker < 0 or release < marker:
-        failures.append("first-boot completion must release the full ApplicationSet after its done marker")
+    # A marker written before the release would call a machine finished whose applications are
+    # still held back, and nothing would run this step again.
+    release = finish.find("1|true|yes|on) release_applications ;;")
+    marker = finish.find('touch "${done_file}"')
+    if release < 0 or marker < release:
+        failures.append("first-boot completion must release the full ApplicationSet before its done marker")
     for required in (
-        'apply -f "${bootstrap_dir}/app-of-apps.yaml"',
-        'apply -f "${bootstrap_dir}/applicationset.yaml"',
+        "for manifest in app-of-apps applicationset; do",
+        'apply -f "${bootstrap_dir}/${manifest}.yaml"',
         'rm -f -- "${done_file}"',
     ):
-        if required not in firstboot_flow:
+        if required not in finish:
             failures.append(f"first-boot full ApplicationSet release missing: {required}")
     firstboot_block = re.search(
         r"(?ms)    firstboot\)\n(.*?)^PATHS$", shared_helpers

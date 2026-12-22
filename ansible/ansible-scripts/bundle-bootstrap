@@ -1,4 +1,10 @@
 #!/bin/bash
+# Run one step of first boot. The host agent (adaetum/agent, procedure first-boot) decides
+# which step comes next, starts it in a unit of its own, and records what became of it, so a
+# failed step can be fixed in a newer bundle and run again by itself.
+#
+# To run a step by hand on a machine whose first boot is stopped:
+#   sudo BOOTSTRAP_STEP=phase60 /opt/ansible-runner/ansible/ansible-scripts/bundle-bootstrap
 set -Eeuo pipefail
 
 env_file="/etc/ansible-bundle-bootstrap.env"
@@ -49,14 +55,19 @@ hash -r 2>/dev/null || true
 
 BOOTSTRAP_PLAYBOOK="${BOOTSTRAP_PLAYBOOK:-/opt/ansible-runner/ansible/playbooks/bootstrap.yml}"
 BOOTSTRAP_BREAKGLASS="${BOOTSTRAP_BREAKGLASS:-1}"
-BOOTSTRAP_RUN_PHASE40="${BOOTSTRAP_RUN_PHASE40:-}"
-BOOTSTRAP_RUN_PHASE50="${BOOTSTRAP_RUN_PHASE50:-}"
-BOOTSTRAP_RUN_PHASE60="${BOOTSTRAP_RUN_PHASE60:-}"
-BOOTSTRAP_RUN_PHASE70="${BOOTSTRAP_RUN_PHASE70:-}"
-BOOTSTRAP_RUN_PHASE90="${BOOTSTRAP_RUN_PHASE90:-}"
-BOOTSTRAP_RUN_PHASE99="${BOOTSTRAP_RUN_PHASE99:-}"
 BOOTSTRAP_BREAKGLASS_STRICT="${BOOTSTRAP_BREAKGLASS_STRICT:-1}"
 export BOOTSTRAP_BREAKGLASS_STRICT
+
+# The agent knows the same names (adaetum/agent/internal/procedures/phases). An unknown one
+# must fail: a typo that ran nothing would be reported as success.
+BOOTSTRAP_STEP="${BOOTSTRAP_STEP:-}"
+case "${BOOTSTRAP_STEP}" in
+  prepare-host|bundle-ansible-core|bundle-inventory|bundle-phase10-tooling|phase10|bundle-playbook|phase40|phase50|phase60|phase70|phase90|phase99|finish) ;;
+  *)
+    echo "[BOOTSTRAP] BOOTSTRAP_STEP must name one of this script's steps, not '${BOOTSTRAP_STEP}'" >&2
+    exit 2
+    ;;
+esac
 
 bootstrap_mode_raw="$(printf '%s' "${BOOTSTRAP_BREAKGLASS}" | tr '[:upper:]' '[:lower:]')"
 bootstrap_mode_is_breakglass=0
@@ -64,37 +75,15 @@ if [ "${bootstrap_mode_raw}" = "1" ] || [ "${bootstrap_mode_raw}" = "true" ] || 
   bootstrap_mode_is_breakglass=1
 fi
 
-# Phase defaults depend on mode:
-# - break-glass bootstrap node: run full phase chain by default.
-# - join node: only run bootstrap playbook by default; skip phase40/50/60/70 unless explicitly enabled.
-if [ -z "${BOOTSTRAP_RUN_PHASE40}" ]; then
-  if [ "${bootstrap_mode_is_breakglass}" -eq 1 ]; then BOOTSTRAP_RUN_PHASE40=1; else BOOTSTRAP_RUN_PHASE40=0; fi
-fi
-if [ -z "${BOOTSTRAP_RUN_PHASE50}" ]; then
-  if [ "${bootstrap_mode_is_breakglass}" -eq 1 ]; then BOOTSTRAP_RUN_PHASE50=1; else BOOTSTRAP_RUN_PHASE50=0; fi
-fi
-if [ -z "${BOOTSTRAP_RUN_PHASE60}" ]; then
-  if [ "${bootstrap_mode_is_breakglass}" -eq 1 ]; then BOOTSTRAP_RUN_PHASE60=1; else BOOTSTRAP_RUN_PHASE60=0; fi
-fi
-if [ -z "${BOOTSTRAP_RUN_PHASE70}" ]; then
-  if [ "${bootstrap_mode_is_breakglass}" -eq 1 ]; then BOOTSTRAP_RUN_PHASE70=1; else BOOTSTRAP_RUN_PHASE70=0; fi
-fi
-if [ -z "${BOOTSTRAP_RUN_PHASE90}" ]; then
-  if [ "${bootstrap_mode_is_breakglass}" -eq 1 ]; then BOOTSTRAP_RUN_PHASE90=1; else BOOTSTRAP_RUN_PHASE90=0; fi
-fi
-if [ -z "${BOOTSTRAP_RUN_PHASE99}" ]; then
-  if [ "${bootstrap_mode_is_breakglass}" -eq 1 ]; then BOOTSTRAP_RUN_PHASE99=1; else BOOTSTRAP_RUN_PHASE99=0; fi
-fi
-
-# Join mode must not execute bootstrap-node phases. These phases are for the
-# cluster primary (OpenBao/Routing/Burn/health validation on primary), not joiners.
+# These steps build what a joining node finds already there: OpenBao, the control pair, the
+# handoff, and the burn. Running one on a node that joined would damage the live cluster.
 if [ "${bootstrap_mode_is_breakglass}" -eq 0 ]; then
-  BOOTSTRAP_RUN_PHASE40=0
-  BOOTSTRAP_RUN_PHASE50=0
-  BOOTSTRAP_RUN_PHASE60=0
-  BOOTSTRAP_RUN_PHASE70=0
-  BOOTSTRAP_RUN_PHASE90=0
-  BOOTSTRAP_RUN_PHASE99=0
+  case "${BOOTSTRAP_STEP}" in
+    phase40|phase50|phase60|phase70|phase90|phase99)
+      echo "[BOOTSTRAP] ${BOOTSTRAP_STEP} runs only on the node that creates the cluster" >&2
+      exit 2
+      ;;
+  esac
 fi
 
 log_file="${BUNDLE_BOOTSTRAP_LOG_FILE:-/var/log/ansible-bundle-bootstrap.log}"
@@ -104,10 +93,6 @@ mkdir -p "${phase_log_dir}"
 export BOOTSTRAP_PHASE_LOG_DIR="${phase_log_dir}"
 BOOTSTRAP_PHASE_STATUS_FILE="${BOOTSTRAP_PHASE_STATUS_FILE:-/run/bootstrap-phase-status.env}"
 export BOOTSTRAP_PHASE_STATUS_FILE
-BOOTSTRAP_PROGRESS_RUN_STARTED_AT="$(date +%s)"
-BOOTSTRAP_PHASE_TIMINGS=()
-BOOTSTRAP_PROGRESS_CURRENT_PHASE_KEY=""
-BOOTSTRAP_PROGRESS_CURRENT_PHASE_STARTED_AT=""
 BOOTSTRAP_STATUS_LOG_MONITOR_PID=""
 BOOTSTRAP_STATUS_LOG_MONITOR_DONE_FILE=""
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/bootstrap" && pwd -P)"
@@ -116,17 +101,6 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/bootstrap" && pwd -P)"
 bootstrap_diag_init
 echo "[BOOTSTRAP] diagnostics jsonl -> ${BOOTSTRAP_DIAGNOSTICS_JSONL:-disabled}"
 echo "[BOOTSTRAP] diagnostics artifacts -> ${BOOTSTRAP_DIAGNOSTICS_RUN_DIR:-disabled}"
-if [ "${BUNDLE_BOOTSTRAP_LOG_INIT:-1}" != "0" ]; then
-  mkdir -p "$(dirname "${log_file}")"
-  : > "${log_file}"
-  if command -v stdbuf >/dev/null 2>&1; then
-    # Keep the logging pipe open even if tee fails (e.g. disk full) to avoid SIGPIPE exits.
-    exec > >(stdbuf -oL tee "${log_file}" || cat >/dev/null) 2>&1
-  else
-    exec > >(tee "${log_file}" || cat >/dev/null) 2>&1
-  fi
-fi
-
 phase_log_path() {
   local key="${1:?key}"
   printf '%s/%s.log\n' "${phase_log_dir}" "${key}"
@@ -168,103 +142,45 @@ bootstrap_disk_record() {
   } >>"${disk_log}" 2>/dev/null || true
 }
 
-bootstrap_phase_summary() {
-  local item
-  printf '[BOOTSTRAP] Phase summary (phase seconds status)\n'
-  for item in "${BOOTSTRAP_PHASE_TIMINGS[@]}"; do printf '[BOOTSTRAP] %s\n' "${item}"; done
+# The agent may restart (or be replaced) while a step runs, so it learns the outcome from this
+# file and not from the process. It is renamed into place: a reader sees a whole result or none,
+# and none after the step has ended means it was killed.
+bootstrap_result_write() {
+  local rc="$1" tmp=""
+  [ -n "${BOOTSTRAP_RESULT_FILE:-}" ] || return 0
+  mkdir -p "$(dirname "${BOOTSTRAP_RESULT_FILE}")"
+  tmp="$(mktemp "${BOOTSTRAP_RESULT_FILE}.tmp.XXXXXX")"
+  {
+    printf 'run=%q\n' "${BOOTSTRAP_RUN_ID:-unknown}"
+    printf 'exit=%q\n' "${rc}"
+    printf 'bundle=%q\n' "${BOOTSTRAP_RESULT_BUNDLE:-}"
+    printf 'finished=%q\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+  } > "${tmp}"
+  mv -f "${tmp}" "${BOOTSTRAP_RESULT_FILE}"
 }
 
 bootstrap_run_finish() {
   local rc=$?
   bootstrap_phase_status_stop_log_monitor || true
-  echo "[BOOTSTRAP] event=bundle-exit run_id=${BOOTSTRAP_RUN_ID:-unknown} phase=${BOOTSTRAP_PROGRESS_CURRENT_PHASE_KEY:-setup} exit_status=${rc} elapsed_seconds=$SECONDS"
+  echo "[BOOTSTRAP] event=bundle-exit run_id=${BOOTSTRAP_RUN_ID:-unknown} phase=${BOOTSTRAP_STEP} exit_status=${rc} elapsed_seconds=$SECONDS"
   if (( rc != 0 )); then
     bootstrap_diag_record phase=bundle-bootstrap component=bundle-bootstrap operation=run-failed \
-      "step=${BOOTSTRAP_PROGRESS_CURRENT_PHASE_KEY:-setup}" severity=error "exit_code=${rc}" \
-      "duration_seconds=${SECONDS}" "log_path=${log_file}" "summary=Bootstrap stopped in ${BOOTSTRAP_PROGRESS_CURRENT_PHASE_KEY:-setup}"
+      "step=${BOOTSTRAP_STEP}" severity=error "exit_code=${rc}" \
+      "duration_seconds=${SECONDS}" "log_path=${log_file}" "summary=Bootstrap stopped in ${BOOTSTRAP_STEP}"
   fi
-  bootstrap_phase_summary
   bootstrap_disk_record "END"
+  # Last, so a result is never visible while this process still has work to do.
+  bootstrap_result_write "${rc}" || echo "[BOOTSTRAP] could not write ${BOOTSTRAP_RESULT_FILE}" >&2
   return "${rc}"
 }
 trap bootstrap_run_finish EXIT
-
-phase_position_for_id() {
-  case "${1:-}" in
-    10) printf '1' ;;
-    20) printf '2' ;;
-    30) printf '3' ;;
-    40) printf '4' ;;
-    50) printf '5' ;;
-    60) printf '6' ;;
-    70) printf '7' ;;
-    90) printf '8' ;;
-    99) printf '9' ;;
-    100) printf '10' ;;
-    *) printf '0' ;;
-  esac
-}
-
-# These are deliberately conservative first-run baselines, taken from a
-# completed single-node recovery run. They are estimates rather than deadlines:
-# slow hardware, image pulls, or provider APIs can legitimately exceed them.
-# The console subtracts live elapsed time, so its total ETA naturally improves
-# as earlier phases complete faster than this baseline.
-phase_baseline_seconds_for_id() {
-  case "${1:-}" in
-    10) printf '30' ;;   # local validation
-    20|30) printf '240' ;; # one Ansible playbook split into two visible gates
-    40) printf '570' ;;  # OpenBao initialization and synchronization
-    50) printf '360' ;;  # Argo CD and Gitea control pair
-    60) printf '480' ;;  # repository seed and GitOps handoff
-    70) printf '720' ;;  # application realization, image build, checks
-    90) printf '360' ;;  # late reconciliation
-    99) printf '120' ;;  # export and temporary-authority removal
-    *) printf '0' ;;
-  esac
-}
-
-phase_remaining_baseline_seconds_for_id() {
-  # Phase 20 and 30 are views of one playbook. Do not double-count them in the
-  # customer-facing total estimate.
-  case "${1:-}" in
-    10) printf '2880' ;;
-    20|30) printf '2850' ;;
-    40) printf '2610' ;;
-    50) printf '2040' ;;
-    60) printf '1680' ;;
-    70) printf '1200' ;;
-    90) printf '480' ;;
-    99) printf '120' ;;
-    *) printf '0' ;;
-  esac
-}
-
-phase_label_for_id() {
-  case "${1:-}" in
-    10) printf 'first-boot intake gate' ;;
-    20) printf 'bootstrap-local secret authority' ;;
-    30) printf 'platform bootstrap' ;;
-    40) printf 'OpenBao authority transition' ;;
-    50) printf 'minimal Argo CD + Gitea install' ;;
-    60) printf 'repo seed + GitOps handoff' ;;
-    70) printf 'GitOps realization gate' ;;
-    90) printf 'late live-state reconciliation' ;;
-    99) printf 'recovery export + destroy bootstrap authority' ;;
-    100) printf 'final result' ;;
-    *) printf 'pre-bootstrap' ;;
-  esac
-}
 
 phase_detail_for_status() {
   local phase_id="${1:-0}"
   local phase_state="${2:-STARTING}"
 
-  # The phase label is intentionally short because it is the stable "Now"
-  # line in the operator console. Keep this companion text action-oriented so
-  # the Detail line adds information instead of repeating the phase name.
+  # The agent shows this as what the step is doing until the log says something more exact.
   case "${phase_id}:${phase_state}" in
-    0:STARTING|0:RUNNING) printf 'Preparing the bootstrap runtime and phase workspace' ;;
     10:STARTING|10:RUNNING) printf 'Checking local prerequisites and required cluster tooling' ;;
     20:STARTING|20:RUNNING) printf 'Establishing node-local bootstrap secrets and control access' ;;
     30:STARTING|30:RUNNING) printf 'Applying operating-system and platform configuration through Ansible' ;;
@@ -274,73 +190,33 @@ phase_detail_for_status() {
     70:STARTING|70:RUNNING) printf 'Waiting for GitOps applications to reconcile into the cluster' ;;
     90:STARTING|90:RUNNING) printf 'Reconciling live cluster state and service readiness' ;;
     99:STARTING|99:RUNNING) printf 'Exporting recovery material and removing temporary bootstrap authority' ;;
-    100:SUCCESS) printf 'First-boot bootstrap completed; finalizing the node for normal operation' ;;
     *:SUCCESS) printf 'Phase completed successfully; preparing the next bootstrap stage' ;;
     *:FAILED|*:ERROR) printf 'Phase stopped; inspect the phase log and recovery guidance below' ;;
     *) printf 'Waiting for the next bootstrap status update' ;;
   esac
 }
 
+# What the running step is doing, for the agent to show and to tell slow from stuck. The
+# agent reads only the detail; the rest is for the log monitor below.
 bootstrap_phase_status_write() {
-  local phase_id="${1:-0}"
-  local phase_key="${2:-pre-bootstrap}"
-  local phase_state="${3:-STARTING}"
-  local phase_label="${4:-}"
-  local phase_detail="${5:-}"
-  local phase_log_path="${6:-}"
-  local phase_total="10"
-  local phase_position=""
-  local phase_baseline_seconds=""
-  local total_remaining_baseline_seconds=""
-  local status_dir=""
+  local phase_id="${1:?phase id}"
+  local phase_key="${2:?phase key}"
+  local phase_state="${3:?phase state}"
+  local phase_detail="${4:-}"
   local tmp_file=""
-  local now=""
 
-  now="$(date +%s)"
-  if [ "${BOOTSTRAP_PROGRESS_CURRENT_PHASE_KEY}" != "${phase_key}" ]; then
-    BOOTSTRAP_PROGRESS_CURRENT_PHASE_KEY="${phase_key}"
-    BOOTSTRAP_PROGRESS_CURRENT_PHASE_STARTED_AT="${now}"
-  fi
-
-  phase_position="$(phase_position_for_id "${phase_id}")"
-  phase_baseline_seconds="$(phase_baseline_seconds_for_id "${phase_id}")"
-  total_remaining_baseline_seconds="$(phase_remaining_baseline_seconds_for_id "${phase_id}")"
-  if [ -z "${phase_label}" ]; then
-    phase_label="$(phase_label_for_id "${phase_id}")"
-  fi
   if [ -z "${phase_detail}" ]; then
     phase_detail="$(phase_detail_for_status "${phase_id}" "${phase_state}")"
   fi
-  if [ -z "${phase_log_path}" ]; then
-    case "${phase_key}" in
-      phase20|phase30) phase_log_path="$(phase_log_path "bundle-playbook")" ;;
-      pre-bootstrap|phase100) phase_log_path="${log_file}" ;;
-      *) phase_log_path="$(phase_log_path "${phase_key}")" ;;
-    esac
-  fi
-  status_dir="$(dirname "${BOOTSTRAP_PHASE_STATUS_FILE}")"
-  mkdir -p "${status_dir}"
+  mkdir -p "$(dirname "${BOOTSTRAP_PHASE_STATUS_FILE}")"
   tmp_file="$(mktemp "${BOOTSTRAP_PHASE_STATUS_FILE}.tmp.XXXXXX")"
   {
     printf 'BOOTSTRAP_PROGRESS_PHASE_ID=%q\n' "${phase_id}"
     printf 'BOOTSTRAP_PROGRESS_PHASE_KEY=%q\n' "${phase_key}"
-    printf 'BOOTSTRAP_PROGRESS_PHASE_POSITION=%q\n' "${phase_position}"
-    printf 'BOOTSTRAP_PROGRESS_PHASE_TOTAL=%q\n' "${phase_total}"
-    printf 'BOOTSTRAP_PROGRESS_PHASE_BASELINE_SECONDS=%q\n' "${phase_baseline_seconds}"
-    printf 'BOOTSTRAP_PROGRESS_TOTAL_REMAINING_BASELINE_SECONDS=%q\n' "${total_remaining_baseline_seconds}"
     printf 'BOOTSTRAP_PROGRESS_PHASE_STATE=%q\n' "${phase_state}"
-    printf 'BOOTSTRAP_PROGRESS_PHASE_LABEL=%q\n' "${phase_label}"
     printf 'BOOTSTRAP_PROGRESS_PHASE_DETAIL=%q\n' "${phase_detail}"
-    printf 'BOOTSTRAP_PROGRESS_PHASE_LOG_PATH=%q\n' "${phase_log_path}"
-    printf 'BOOTSTRAP_PROGRESS_PHASE_STARTED_AT=%q\n' "${BOOTSTRAP_PROGRESS_CURRENT_PHASE_STARTED_AT}"
-    printf 'BOOTSTRAP_PROGRESS_UPDATED_AT=%q\n' "${now}"
-    printf 'BOOTSTRAP_PROGRESS_RUN_STARTED_AT=%q\n' "${BOOTSTRAP_PROGRESS_RUN_STARTED_AT}"
   } > "${tmp_file}"
   mv -f "${tmp_file}" "${BOOTSTRAP_PHASE_STATUS_FILE}"
-}
-
-bootstrap_phase_status_reset() {
-  bootstrap_phase_status_write "0" "pre-bootstrap" "STARTING" "pre-bootstrap"
 }
 
 bootstrap_phase_status_detail_from_log() {
@@ -415,21 +291,12 @@ bootstrap_phase_status_refresh_from_log() {
     bootstrap_phase_status_phase30_reached "${log_path}"; then
     BOOTSTRAP_PROGRESS_PHASE_ID="30"
     BOOTSTRAP_PROGRESS_PHASE_KEY="phase30"
-    BOOTSTRAP_PROGRESS_PHASE_LABEL="$(phase_label_for_id "30")"
     detail="Base packages are ready; applying the platform bootstrap playbook"
   else
     detail="$(bootstrap_phase_status_detail_from_log "${log_path}")"
   fi
   [ -n "${detail}" ] || return 0
-  BOOTSTRAP_PROGRESS_CURRENT_PHASE_KEY="${BOOTSTRAP_PROGRESS_PHASE_KEY}"
-  BOOTSTRAP_PROGRESS_CURRENT_PHASE_STARTED_AT="${BOOTSTRAP_PROGRESS_PHASE_STARTED_AT}"
-  bootstrap_phase_status_write \
-    "${BOOTSTRAP_PROGRESS_PHASE_ID}" \
-    "${BOOTSTRAP_PROGRESS_PHASE_KEY}" \
-    "RUNNING" \
-    "${BOOTSTRAP_PROGRESS_PHASE_LABEL}" \
-    "${detail}" \
-    "${log_path}"
+  bootstrap_phase_status_write "${BOOTSTRAP_PROGRESS_PHASE_ID}" "${BOOTSTRAP_PROGRESS_PHASE_KEY}" "RUNNING" "${detail}"
 }
 
 bootstrap_phase_status_stop_log_monitor() {
@@ -469,7 +336,7 @@ bootstrap_phase_status_start_log_monitor() {
         last_bytes="${bytes}"
         last_tick=$SECONDS
         echo "[BOOTSTRAP] event=heartbeat at=$(date -u +%FT%TZ) run_id=${BOOTSTRAP_RUN_ID:-unknown} log=${log_path##*/} elapsed_seconds=$((SECONDS-started)) bytes=${bytes} unchanged_seconds=$((SECONDS-changed))"
-        bootstrap_diag_record "phase=${BOOTSTRAP_PROGRESS_PHASE_KEY:-${log_path##*/}}" \
+        bootstrap_diag_record "phase=${BOOTSTRAP_STEP}" \
           component=bundle-bootstrap operation=heartbeat severity=info "log_path=${log_path}" \
           "duration_seconds=$((SECONDS-started))" "log_bytes=${bytes}" "unchanged_seconds=$((SECONDS-changed))"
       fi
@@ -487,43 +354,11 @@ is_true() {
   esac
 }
 
-# shellcheck disable=SC1091
-. "${script_dir}/phase-state.sh"
-
-BOOTSTRAP_SKIP_DONE="${BOOTSTRAP_SKIP_DONE:-1}"
-BOOTSTRAP_FORCE="${BOOTSTRAP_FORCE:-0}"
-BOOTSTRAP_RESET_STATE="${BOOTSTRAP_RESET_STATE:-0}"
-if is_true "${BOOTSTRAP_BREAKGLASS_STRICT}"; then
-  # Break-glass first boot should always run phases instead of trusting stale done markers.
-  BOOTSTRAP_SKIP_DONE=0
-fi
-
-should_skip() {
-  local key="${1:?key}"
-  if is_true "${BOOTSTRAP_FORCE}"; then
-    return 1
-  fi
-  if ! is_true "${BOOTSTRAP_SKIP_DONE}"; then
-    return 1
-  fi
-  bootstrap_state_has "${key}"
-}
-
-mark_done() {
-  local key="${1:?key}"
-  bootstrap_state_mark "${key}"
-}
-
 run_step() {
   local key="${1:?key}"
   shift
   local label="${1:?label}"
   shift
-
-  if should_skip "${key}"; then
-    echo "[BOOTSTRAP] event=step-skipped at=$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo unknown-time) run_id=${BOOTSTRAP_RUN_ID:-unknown} step=${key} reason=done-marker"
-    return 0
-  fi
 
   echo "[BOOTSTRAP] event=step-start at=$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo unknown-time) run_id=${BOOTSTRAP_RUN_ID:-unknown} step=${key} label=\"${label}\""
   local step_log
@@ -549,7 +384,6 @@ run_step() {
   local dur
   dur="$((end_ts - start_ts))"
   if [ "${rc}" -eq 0 ]; then
-    mark_done "${key}"
     echo "[BOOTSTRAP] event=step-complete at=$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo unknown-time) run_id=${BOOTSTRAP_RUN_ID:-unknown} step=${key} exit_status=0 elapsed_seconds=${dur}"
     bootstrap_diag_record \
       "phase=${key}" \
@@ -592,14 +426,13 @@ run_bootstrap_phase() {
   shift
   local start_ts end_ts dur rc=0
   start_ts="$(date +%s)"
-  bootstrap_phase_status_write "${phase_id}" "${key}" "RUNNING" "$(phase_label_for_id "${phase_id}")"
+  bootstrap_phase_status_write "${phase_id}" "${key}" "RUNNING"
   bootstrap_phase_status_start_log_monitor "$(phase_log_path "${key}")"
   if run_step "${key}" "${label}" "$@"; then
     end_ts="$(date +%s)"; dur="$((end_ts-start_ts))"
     bootstrap_phase_event END "${key}" 0 "${dur}"
-    BOOTSTRAP_PHASE_TIMINGS+=("${key} ${dur} success")
     bootstrap_phase_status_stop_log_monitor
-    bootstrap_phase_status_write "${phase_id}" "${key}" "SUCCESS" "$(phase_label_for_id "${phase_id}")"
+    bootstrap_phase_status_write "${phase_id}" "${key}" "SUCCESS"
     return 0
   else
     # Capture the failed command while still inside the conditional. After a
@@ -609,9 +442,8 @@ run_bootstrap_phase() {
   fi
   end_ts="$(date +%s)"; dur="$((end_ts-start_ts))"
   bootstrap_phase_event END "${key}" "${rc}" "${dur}"
-  BOOTSTRAP_PHASE_TIMINGS+=("${key} ${dur} failed(rc=${rc})")
   bootstrap_phase_status_stop_log_monitor
-  bootstrap_phase_status_write "${phase_id}" "${key}" "FAILED" "$(phase_label_for_id "${phase_id}")"
+  bootstrap_phase_status_write "${phase_id}" "${key}" "FAILED"
   return "${rc}"
 }
 
@@ -625,19 +457,13 @@ run_bootstrap_playbook_phases() {
   local rc=0
   local phase30_seen=0
 
-  if should_skip "${key}"; then
-    echo "[BOOTSTRAP] ${label}: skip (done marker present)"
-    bootstrap_phase_status_write "30" "phase30" "SUCCESS" "$(phase_label_for_id "30")"
-    return 0
-  fi
-
   echo "[BOOTSTRAP] ${label}: start"
   step_log="$(phase_log_path "${key}")"
   : > "${step_log}"
   echo "[BOOTSTRAP] ${label}: phase log -> ${step_log}"
   start_ts="$(date +%s)"
   bootstrap_phase_event START bundle-playbook 0 0
-  bootstrap_phase_status_write "20" "phase20" "RUNNING" "$(phase_label_for_id "20")" \
+  bootstrap_phase_status_write "20" "phase20" "RUNNING" \
     "Preparing the node-local secret authority before platform configuration"
   bootstrap_phase_status_start_log_monitor "${step_log}"
   bootstrap_diag_record \
@@ -677,16 +503,9 @@ run_bootstrap_playbook_phases() {
   split_bundle_playbook_phase_logs
   dur=$(( $(date +%s) - start_ts ))
   bootstrap_phase_event END bundle-playbook "${rc}" "${dur}"
-  BOOTSTRAP_PHASE_TIMINGS+=("phase20+30 ${dur} rc=${rc}")
 
   if [ "${rc}" -eq 0 ]; then
-    mark_done "${key}"
-    if (( phase30_seen )); then
-      bootstrap_phase_status_write "30" "phase30" "SUCCESS" "$(phase_label_for_id "30")"
-    else
-      bootstrap_phase_status_write "20" "phase20" "SUCCESS" "$(phase_label_for_id "20")"
-      bootstrap_phase_status_write "30" "phase30" "SUCCESS" "$(phase_label_for_id "30")"
-    fi
+    bootstrap_phase_status_write "30" "phase30" "SUCCESS"
     end_ts="$(date +%s)"
     dur="$((end_ts - start_ts))"
     echo "[BOOTSTRAP] ${label}: ok (${dur}s)"
@@ -712,9 +531,9 @@ run_bootstrap_playbook_phases() {
     printf '%s\n' "${tail_excerpt}"
   fi
   if (( phase30_seen )); then
-    bootstrap_phase_status_write "30" "phase30" "FAILED" "$(phase_label_for_id "30")"
+    bootstrap_phase_status_write "30" "phase30" "FAILED"
   else
-    bootstrap_phase_status_write "20" "phase20" "FAILED" "$(phase_label_for_id "20")"
+    bootstrap_phase_status_write "20" "phase20" "FAILED"
   fi
   echo "[BOOTSTRAP] ${label}: failed rc=${rc} (${dur}s)" >&2
   bootstrap_diag_record \
@@ -809,112 +628,16 @@ phase30_path.write_text("\n".join(phase30_lines) + "\n", encoding="utf-8")
 PY
 }
 
-if is_true "${BOOTSTRAP_RESET_STATE}"; then
-  echo "[BOOTSTRAP] reset state dir: $(bootstrap_state_dir)"
-  bootstrap_state_reset
-fi
-
-patch_phase40_script() {
-  local phase40="/opt/ansible-runner/ansible/ansible-scripts/bootstrap/Phase-40/run-phase40.sh"
-  if [ ! -f "${phase40}" ]; then
-    return 0
-  fi
-  if grep -q "set +o pipefail" "${phase40}"; then
-    return 0
-  fi
-  echo "[BOOTSTRAP] Patching run-phase40.sh to avoid SIGPIPE during Longhorn checks"
-  python3 - <<'PY' "${phase40}"
-import sys, re
-
-path = sys.argv[1]
-text = open(path, "r", encoding="utf-8", errors="replace").read()
-
-def replace_block(text, fn_name, new_body):
-    pattern = rf"{fn_name}\\(\\) \\{{.*?^\\}}"
-    m = re.search(pattern, text, flags=re.S | re.M)
-    if not m:
-        raise SystemExit(f"{fn_name} not found")
-    return re.sub(pattern, new_body, text, count=1, flags=re.S | re.M)
-
-new_find = r"""find_longhorn_unschedulable_disk() {
-  local node_name="$1"
-  local out=""
-  set +o pipefail
-  out="$("${kubectl_bin}" -n "${LONGHORN_NAMESPACE}" get nodes.longhorn.io "${node_name}" -o json 2>/dev/null | python3 - <<'PYLH'
-import json,sys
-try:
-  data=json.load(sys.stdin)
-except Exception:
-  print("")
-  raise SystemExit(0)
-
-disk_status = data.get("status", {}).get("diskStatus", {}) or {}
-for name, disk in disk_status.items():
-  for condition in disk.get("conditions", []):
-    if condition.get("type") == "Schedulable" and condition.get("status") == "False":
-      print(name)
-      raise SystemExit(0)
-print("")
-PYLH
-)" || true
-  set -o pipefail
-  printf '%s\\n' "${out}"
-}"""
-
-new_state = r"""get_longhorn_disk_state() {
-  local node_name="$1"
-  local out=""
-  set +o pipefail
-  out="$("${kubectl_bin}" -n "${LONGHORN_NAMESPACE}" get nodes.longhorn.io "${node_name}" -o json 2>/dev/null | python3 - <<'PYLH'
-import json,sys
-try:
-  data=json.load(sys.stdin)
-except Exception:
-  print("unknown")
-  raise SystemExit(0)
-
-spec_disks = data.get("spec", {}).get("disks", {}) or {}
-status_disks = data.get("status", {}).get("diskStatus", {}) or {}
-if not spec_disks:
-  print("unknown")
-  raise SystemExit(0)
-if not status_disks:
-  print("mismatch")
-  raise SystemExit(0)
-if set(spec_disks.keys()) != set(status_disks.keys()):
-  print("mismatch")
-  raise SystemExit(0)
-
-for name, disk in status_disks.items():
-  for condition in disk.get("conditions", []):
-    if condition.get("type") == "Schedulable" and condition.get("status") == "False":
-      print(f"unschedulable:{name}")
-      raise SystemExit(0)
-
-print("ready")
-PYLH
-)" || true
-  set -o pipefail
-  printf '%s\\n' "${out}"
-}"""
-
-text = replace_block(text, "find_longhorn_unschedulable_disk", new_find)
-text = replace_block(text, "get_longhorn_disk_state", new_state)
-open(path, "w", encoding="utf-8").write(text)
-PY
-}
-
-echo "[BOOTSTRAP] bundle_context run_id=${BOOTSTRAP_RUN_ID:-unknown} host=$(hostname -s 2>/dev/null || echo unknown) boot_id=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown) kernel=$(uname -r 2>/dev/null || echo unknown) mode=${bootstrap_mode_raw} phase_logs=${phase_log_dir}"
+echo "[BOOTSTRAP] bundle_context run_id=${BOOTSTRAP_RUN_ID:-unknown} host=$(hostname -s 2>/dev/null || echo unknown) boot_id=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown) kernel=$(uname -r 2>/dev/null || echo unknown) mode=${bootstrap_mode_raw} step=${BOOTSTRAP_STEP} phase_logs=${phase_log_dir}"
 echo "[BOOTSTRAP] event=bundle-start at=$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo unknown-time) run_id=${BOOTSTRAP_RUN_ID:-unknown}"
 bootstrap_disk_record "START"
-bootstrap_phase_status_reset
 bootstrap_diag_record \
   "phase=bundle-bootstrap" \
   "step=bundle-bootstrap" \
   "component=bundle-bootstrap" \
   "operation=run-start" \
   "severity=info" \
-  "summary=bundle-bootstrap starting" \
+  "summary=bundle-bootstrap starting ${BOOTSTRAP_STEP}" \
   "log_path=${log_file}"
 
 detect_dnf_releasever_major() {
@@ -955,252 +678,172 @@ ensure_dnf_releasever_major
 DNF_RELEASEVER_MAJOR="$(detect_dnf_releasever_major || true)"
 export DNF_RELEASEVER_MAJOR
 
-run_step "bundle-ansible-core" "install ansible-core (if needed)" bash -lc '
-  if command -v ansible-playbook >/dev/null 2>&1; then
-    exit 0
-  fi
-  echo "[BOOTSTRAP] ansible-playbook missing; installing ansible-core"
-  # Use a one-shot releasever override too, so the install works even if dnf is
-  # not honoring /etc/dnf/vars/releasever yet.
-  if [ -n "${DNF_RELEASEVER_MAJOR:-}" ]; then
-    dnf -y --releasever="${DNF_RELEASEVER_MAJOR}" install ansible-core
-  else
-    dnf -y install ansible-core
-  fi
-'
-
-inventory_path="/opt/ansible-runner/ansible/node-inventory.yml"
-build_inventory_cmd=(/opt/ansible-runner/ansible/ansible-scripts/build-inventory /opt/ansible-runner/ansible)
-# If the inventory step is marked done but the file is missing/empty/obviously invalid,
-# re-run it. This prevents break-glass from failing later with "No inventory was parsed".
-if should_skip "bundle-inventory"; then
-  if [ ! -s "${inventory_path}" ] || ! head -n 5 "${inventory_path}" | grep -q '^all:'; then
-    echo "[BOOTSTRAP] build inventory: done marker present but inventory file missing/invalid; re-running"
-    rm -f "$(bootstrap_state_path "bundle-inventory")" 2>/dev/null || true
-  fi
-fi
-if [ "${bootstrap_mode_is_breakglass}" -eq 0 ]; then
-  export TAILSCALE_REQUIRE_REMOTE_SERVER="${TAILSCALE_REQUIRE_REMOTE_SERVER:-1}"
-  export TAILSCALE_DISCOVERY_TIMEOUT_SECONDS="${TAILSCALE_DISCOVERY_TIMEOUT_SECONDS:-180}"
-  export TAILSCALE_DISCOVERY_RETRY_INTERVAL_SECONDS="${TAILSCALE_DISCOVERY_RETRY_INTERVAL_SECONDS:-5}"
-  echo "[BOOTSTRAP] join inventory wait: require_remote_server=${TAILSCALE_REQUIRE_REMOTE_SERVER}, timeout=${TAILSCALE_DISCOVERY_TIMEOUT_SECONDS}s, interval=${TAILSCALE_DISCOVERY_RETRY_INTERVAL_SECONDS}s"
-fi
-run_step "bundle-inventory" "build inventory" \
-  "${build_inventory_cmd[@]}"
-
-run_step "bundle-phase10-tooling" "install Phase 10 tooling (task + kubectl) via Homebrew if needed" bash -lc '
-  homebrew_shellenv="/etc/profile.d/homebrew.sh"
-  if [ -f "${homebrew_shellenv}" ]; then
-    # shellcheck disable=SC1090
-    . "${homebrew_shellenv}"
-  fi
-  hash -r 2>/dev/null || true
-
-  if ! command -v brew >/dev/null 2>&1; then
-    echo "[BOOTSTRAP] Homebrew is required before Phase 10 but brew is not on PATH." >&2
-    exit 1
-  fi
-
-  brew_user="${BOOTSTRAP_HOMEBREW_USER:-linuxbrew}"
-  if ! id -u "${brew_user}" >/dev/null 2>&1; then
-    echo "[BOOTSTRAP] Homebrew owner user is missing: ${brew_user}" >&2
-    exit 1
-  fi
-
-  install_formula() {
-    local binary_name="$1"
-    local formula_name="$2"
-    local brew_attempt=1
-    local brew_attempt_log=""
-    if command -v "${binary_name}" >/dev/null 2>&1; then
-      return 0
+install_ansible_core() {
+  run_step "bundle-ansible-core" "install ansible-core (if needed)" bash -lc '
+    if command -v ansible-playbook >/dev/null 2>&1; then
+      exit 0
     fi
-    echo "[BOOTSTRAP] ${binary_name} missing; installing ${formula_name} via Homebrew"
-    brew_attempt_log="$(mktemp)"
-    chown "${brew_user}" "${brew_attempt_log}"
-    while [ "${brew_attempt}" -le 3 ]; do
-      : > "${brew_attempt_log}"
-      if su - "${brew_user}" -c ". \"${homebrew_shellenv}\" >/dev/null 2>&1 || true; HOMEBREW_NO_AUTO_UPDATE=1 brew install ${formula_name} >\"${brew_attempt_log}\" 2>&1"; then
-        cat "${brew_attempt_log}"
-        rm -f "${brew_attempt_log}"
-        break
-      fi
-      cat "${brew_attempt_log}" >&2
-      if [ "${brew_attempt}" -ge 3 ]; then
-        rm -f "${brew_attempt_log}"
-        echo "[BOOTSTRAP] Failed to install ${formula_name} via Homebrew after ${brew_attempt} attempts" >&2
-        exit 1
-      fi
-      echo "[BOOTSTRAP] Homebrew install failed for ${formula_name}; retrying (attempt $((brew_attempt + 1))/3)" >&2
-      sleep "$((brew_attempt * 2))"
-      brew_attempt=$((brew_attempt + 1))
-    done
+    echo "[BOOTSTRAP] ansible-playbook missing; installing ansible-core"
+    # Use a one-shot releasever override too, so the install works even if dnf is
+    # not honoring /etc/dnf/vars/releasever yet.
+    if [ -n "${DNF_RELEASEVER_MAJOR:-}" ]; then
+      dnf -y --releasever="${DNF_RELEASEVER_MAJOR}" install ansible-core
+    else
+      dnf -y install ansible-core
+    fi
+  '
+}
+
+build_inventory() {
+  if [ "${bootstrap_mode_is_breakglass}" -eq 0 ]; then
+    export TAILSCALE_REQUIRE_REMOTE_SERVER="${TAILSCALE_REQUIRE_REMOTE_SERVER:-1}"
+    export TAILSCALE_DISCOVERY_TIMEOUT_SECONDS="${TAILSCALE_DISCOVERY_TIMEOUT_SECONDS:-180}"
+    export TAILSCALE_DISCOVERY_RETRY_INTERVAL_SECONDS="${TAILSCALE_DISCOVERY_RETRY_INTERVAL_SECONDS:-5}"
+    echo "[BOOTSTRAP] join inventory wait: require_remote_server=${TAILSCALE_REQUIRE_REMOTE_SERVER}, timeout=${TAILSCALE_DISCOVERY_TIMEOUT_SECONDS}s, interval=${TAILSCALE_DISCOVERY_RETRY_INTERVAL_SECONDS}s"
+  fi
+  run_step "bundle-inventory" "build inventory" \
+    /opt/ansible-runner/ansible/ansible-scripts/build-inventory /opt/ansible-runner/ansible
+}
+
+install_phase10_tooling() {
+  run_step "bundle-phase10-tooling" "install Phase 10 tooling (task + kubectl) via Homebrew if needed" bash -lc '
+    homebrew_shellenv="/etc/profile.d/homebrew.sh"
     if [ -f "${homebrew_shellenv}" ]; then
       # shellcheck disable=SC1090
       . "${homebrew_shellenv}"
     fi
     hash -r 2>/dev/null || true
-    if ! command -v "${binary_name}" >/dev/null 2>&1; then
-      echo "[BOOTSTRAP] ${binary_name} is still unavailable after Homebrew install" >&2
+
+    if ! command -v brew >/dev/null 2>&1; then
+      echo "[BOOTSTRAP] Homebrew is required before Phase 10 but brew is not on PATH." >&2
       exit 1
     fi
-  }
 
-  # Use the homebrew-core formula, not the go-task tap cask: that cask runs
-  # /usr/bin/xattr after install (macOS only), which fails on Rocky and
-  # leaves first boot stuck before Phase 10.
-  install_formula task go-task
-  install_formula kubectl kubernetes-cli
-'
+    brew_user="${BOOTSTRAP_HOMEBREW_USER:-linuxbrew}"
+    if ! id -u "${brew_user}" >/dev/null 2>&1; then
+      echo "[BOOTSTRAP] Homebrew owner user is missing: ${brew_user}" >&2
+      exit 1
+    fi
 
-run_bootstrap_phase "10" "phase10" "run Phase 10 (first-boot intake gate)" \
-  /opt/ansible-runner/ansible/ansible-scripts/bootstrap/Phase-10/run-phase10.sh
-
-run_bootstrap_playbook_phases || exit $?
-
-patch_phase40_script
-
-if is_true "${BOOTSTRAP_RUN_PHASE40}"; then
-  phase40_started=$SECONDS
-  bootstrap_phase_event START phase40 0 0
-  bootstrap_phase_status_write "40" "phase40" "RUNNING" "$(phase_label_for_id "40")" \
-    "Preparing the OpenBao authority transition and its recovery material"
-  echo "[BOOTSTRAP] Running Phase 40 (OpenBao)"
-  echo "[BOOTSTRAP] Phase 40 log -> $(phase_log_path "phase40")"
-  bootstrap_phase_status_start_log_monitor "$(phase_log_path "phase40")"
-  phase40_secret_dir="${BOOTSTRAP_SECRET_DIR:-/var/lib/bootstrap-secrets}"
-  phase40_init_file="${phase40_secret_dir}/openbao-init.json"
-  set +e
-  if should_skip "phase40"; then
-    if [ -s "${phase40_init_file}" ]; then
-      echo "[BOOTSTRAP] Phase 40: skip (done marker present)"
-      bootstrap_phase_status_write "40" "phase40" "RUNNING" "$(phase_label_for_id "40")" \
-        "Existing OpenBao initialization found; verifying the authority transition"
-      phase40_rc=0
-    else
-      echo "[BOOTSTRAP] Phase 40: done marker present but ${phase40_init_file} is missing; re-running"
-      rm -f "$(bootstrap_state_path "phase40")" 2>/dev/null || true
-      bootstrap_phase_status_write "40" "phase40" "RUNNING" "$(phase_label_for_id "40")" \
-        "Rebuilding the missing OpenBao initialization and secret synchronization state"
-      PHASE40_LOG_FILE="${PHASE40_LOG_FILE:-$(phase_log_path "phase40")}" \
-        BOOTSTRAP_PHASE40_MODE="${BOOTSTRAP_PHASE40_MODE:-all}" \
-        BOOTSTRAP_INTRODUCE_OPENBAO="${BOOTSTRAP_INTRODUCE_OPENBAO:-1}" \
-        BOOTSTRAP_OPENBAO_CREATE_TOKEN_SECRET="${BOOTSTRAP_OPENBAO_CREATE_TOKEN_SECRET:-1}" \
-        BOOTSTRAP_DISABLE_PRE_OPENBAO="${BOOTSTRAP_DISABLE_PRE_OPENBAO:-1}" \
-        BOOTSTRAP_OPENBAO_AUTO_UNSEAL="${BOOTSTRAP_OPENBAO_AUTO_UNSEAL:-1}" \
-        /opt/ansible-runner/ansible/ansible-scripts/bootstrap/Phase-40/run-phase40.sh
-      phase40_rc=$?
-      if [ "${phase40_rc}" -eq 0 ]; then
-        mark_done "phase40"
+    install_formula() {
+      local binary_name="$1"
+      local formula_name="$2"
+      local brew_attempt=1
+      local brew_attempt_log=""
+      if command -v "${binary_name}" >/dev/null 2>&1; then
+        return 0
       fi
-    fi
-  else
-    bootstrap_phase_status_write "40" "phase40" "RUNNING" "$(phase_label_for_id "40")" \
-      "Configuring OpenBao policies, tokens, and secret synchronization"
-    PHASE40_LOG_FILE="${PHASE40_LOG_FILE:-$(phase_log_path "phase40")}" \
-      BOOTSTRAP_PHASE40_MODE="${BOOTSTRAP_PHASE40_MODE:-all}" \
-      BOOTSTRAP_INTRODUCE_OPENBAO="${BOOTSTRAP_INTRODUCE_OPENBAO:-1}" \
-      BOOTSTRAP_OPENBAO_CREATE_TOKEN_SECRET="${BOOTSTRAP_OPENBAO_CREATE_TOKEN_SECRET:-1}" \
-      BOOTSTRAP_DISABLE_PRE_OPENBAO="${BOOTSTRAP_DISABLE_PRE_OPENBAO:-1}" \
-      BOOTSTRAP_OPENBAO_AUTO_UNSEAL="${BOOTSTRAP_OPENBAO_AUTO_UNSEAL:-1}" \
-      /opt/ansible-runner/ansible/ansible-scripts/bootstrap/Phase-40/run-phase40.sh
-    phase40_rc=$?
-    if [ "${phase40_rc}" -eq 0 ]; then
-      mark_done "phase40"
-    fi
-  fi
-  set -e
-  bootstrap_phase_status_stop_log_monitor
-  bootstrap_phase_event END phase40 "${phase40_rc}" "$((SECONDS-phase40_started))"
-  BOOTSTRAP_PHASE_TIMINGS+=("phase40 $((SECONDS-phase40_started)) rc=${phase40_rc}")
+      echo "[BOOTSTRAP] ${binary_name} missing; installing ${formula_name} via Homebrew"
+      brew_attempt_log="$(mktemp)"
+      chown "${brew_user}" "${brew_attempt_log}"
+      while [ "${brew_attempt}" -le 3 ]; do
+        : > "${brew_attempt_log}"
+        if su - "${brew_user}" -c ". \"${homebrew_shellenv}\" >/dev/null 2>&1 || true; HOMEBREW_NO_AUTO_UPDATE=1 brew install ${formula_name} >\"${brew_attempt_log}\" 2>&1"; then
+          cat "${brew_attempt_log}"
+          rm -f "${brew_attempt_log}"
+          break
+        fi
+        cat "${brew_attempt_log}" >&2
+        if [ "${brew_attempt}" -ge 3 ]; then
+          rm -f "${brew_attempt_log}"
+          echo "[BOOTSTRAP] Failed to install ${formula_name} via Homebrew after ${brew_attempt} attempts" >&2
+          exit 1
+        fi
+        echo "[BOOTSTRAP] Homebrew install failed for ${formula_name}; retrying (attempt $((brew_attempt + 1))/3)" >&2
+        sleep "$((brew_attempt * 2))"
+        brew_attempt=$((brew_attempt + 1))
+      done
+      if [ -f "${homebrew_shellenv}" ]; then
+        # shellcheck disable=SC1090
+        . "${homebrew_shellenv}"
+      fi
+      hash -r 2>/dev/null || true
+      if ! command -v "${binary_name}" >/dev/null 2>&1; then
+        echo "[BOOTSTRAP] ${binary_name} is still unavailable after Homebrew install" >&2
+        exit 1
+      fi
+    }
 
-  if [ "${phase40_rc}" -eq 3 ]; then
-    bootstrap_phase_status_write "40" "phase40" "FAILED" "$(phase_label_for_id "40")"
-    echo "[BOOTSTRAP] Phase 40 stopped: OpenBao sealed; unseal and rerun Phase 40."
-    exit 3
-  fi
-  if [ "${phase40_rc}" -ne 0 ]; then
-    bootstrap_phase_status_write "40" "phase40" "FAILED" "$(phase_label_for_id "40")"
-    phase40_log_path="${PHASE40_LOG_FILE:-$(phase_log_path "phase40")}"
-    if [ -f "${phase40_log_path}" ]; then
-      echo "[BOOTSTRAP] Phase 40 log tail (last 120 lines):"
-      tail -n 120 "${phase40_log_path}" || true
-    else
-      echo "[BOOTSTRAP] Phase 40 log file not found at ${phase40_log_path}"
-    fi
-    echo "[BOOTSTRAP] Phase 40 failed with exit code ${phase40_rc}"
-    exit "${phase40_rc}"
-  fi
-  if is_true "${BOOTSTRAP_BREAKGLASS_STRICT}" && [ ! -s "${phase40_init_file}" ]; then
-    bootstrap_phase_status_write "40" "phase40" "FAILED" "$(phase_label_for_id "40")"
-    echo "[BOOTSTRAP] Phase 40 completed but did not produce ${phase40_init_file}; refusing to continue in strict mode."
-    exit 1
-  fi
-  bootstrap_phase_status_write "40" "phase40" "SUCCESS" "$(phase_label_for_id "40")"
-fi
-
-if is_true "${BOOTSTRAP_RUN_PHASE50}"; then
-  run_bootstrap_phase "50" "phase50" "run Phase 50 (install minimal Argo CD + Gitea control pair)" \
-    /opt/ansible-runner/ansible/ansible-scripts/bootstrap/Phase-50/run-phase50.sh || exit $?
-fi
-
-if is_true "${BOOTSTRAP_RUN_PHASE60}"; then
-  run_bootstrap_phase "60" "phase60" "run Phase 60 (repo seed + GitOps handoff)" \
-    /opt/ansible-runner/ansible/ansible-scripts/bootstrap/Phase-60/run-phase60.sh || exit $?
-fi
-
-if is_true "${BOOTSTRAP_RUN_PHASE70}"; then
-  run_bootstrap_phase "70" "phase70" "run Phase 70 (GitOps realization gate)" \
-    /opt/ansible-runner/ansible/ansible-scripts/bootstrap/Phase-70/run-phase70.sh || exit $?
-fi
-
-if is_true "${BOOTSTRAP_RUN_PHASE90}"; then
-  run_bootstrap_phase "90" "phase90" "run Phase 90 (late live-state reconciliation)" \
-    /opt/ansible-runner/ansible/ansible-scripts/bootstrap/Phase-90/run-phase90.sh || exit $?
-fi
-
-if is_true "${BOOTSTRAP_RUN_PHASE99}"; then
-  run_bootstrap_phase "99" "phase99" "run Phase 99 (destroy bootstrap authority + export recovery kit)" \
-    /opt/ansible-runner/ansible/ansible-scripts/bootstrap/Phase-90/run-phase99.sh || exit $?
-fi
-
-# Both break-glass and join nodes fetch the same secret-bearing first-boot
-# payload. Phase 99 removes the break-glass copies, but join nodes deliberately
-# skip that phase. Remove the files at the successful outer boundary as well so
-# a completed node cannot retain stale provider, source-repository, or
-# enrollment credentials. Failed runs keep them so the explicit resume path can
-# diagnose and retry the incomplete installation.
-remove_first_boot_env_files() {
-  local path=""
-  for path in \
-    "${BOOTSTRAP_RUNTIME_ENV_FILE:-/etc/bootstrap-runtime.env}" \
-    /etc/ansible-bundle-bootstrap.env \
-    /etc/tailscale-firstboot.env; do
-    if [ ! -e "${path}" ]; then
-      continue
-    fi
-    if command -v shred >/dev/null 2>&1; then
-      shred -u -- "${path}" 2>/dev/null || rm -f -- "${path}"
-    else
-      rm -f -- "${path}"
-    fi
-    if [ -e "${path}" ]; then
-      echo "[BOOTSTRAP] failed to remove first-boot credential file: ${path}" >&2
-      return 1
-    fi
-    echo "[BOOTSTRAP] removed first-boot credential file: ${path}"
-  done
+    # Use the homebrew-core formula, not the go-task tap cask: that cask runs
+    # /usr/bin/xattr after install (macOS only), which fails on Rocky and
+    # leaves first boot stuck before Phase 10.
+    install_formula task go-task
+    install_formula kubectl kubernetes-cli
+  '
 }
 
-remove_first_boot_env_files
-bootstrap_phase_status_write "100" "phase100" "SUCCESS" "$(phase_label_for_id "100")"
-echo "[BOOTSTRAP] bundle-bootstrap complete (validation, bootstrap, GitOps install, handoff, realization, reconciliation, and finalization complete)"
-bootstrap_diag_record \
-  "phase=bundle-bootstrap" \
-  "step=bundle-bootstrap" \
-  "component=bundle-bootstrap" \
-  "operation=run-complete" \
-  "severity=info" \
-  "exit_code=0" \
-  "summary=bundle-bootstrap complete (validation, bootstrap, GitOps install, handoff, realization, reconciliation, and finalization complete)" \
-  "log_path=${log_file}"
+# Phase 40 writes its own log and has its own meaning for exit 3 (OpenBao is sealed), which
+# the agent turns into a request to unseal it. So it does not go through run_step.
+run_phase40() {
+  local started=$SECONDS rc=0
+  local step_log="" secret_dir="${BOOTSTRAP_SECRET_DIR:-/var/lib/bootstrap-secrets}"
+  step_log="${PHASE40_LOG_FILE:-$(phase_log_path "phase40")}"
+  bootstrap_phase_event START phase40 0 0
+  echo "[BOOTSTRAP] Running Phase 40 (OpenBao); log -> ${step_log}"
+  bootstrap_phase_status_write "40" "phase40" "RUNNING"
+  bootstrap_phase_status_start_log_monitor "${step_log}"
+  PHASE40_LOG_FILE="${step_log}" \
+    BOOTSTRAP_PHASE40_MODE="${BOOTSTRAP_PHASE40_MODE:-all}" \
+    BOOTSTRAP_INTRODUCE_OPENBAO="${BOOTSTRAP_INTRODUCE_OPENBAO:-1}" \
+    BOOTSTRAP_OPENBAO_CREATE_TOKEN_SECRET="${BOOTSTRAP_OPENBAO_CREATE_TOKEN_SECRET:-1}" \
+    BOOTSTRAP_DISABLE_PRE_OPENBAO="${BOOTSTRAP_DISABLE_PRE_OPENBAO:-1}" \
+    BOOTSTRAP_OPENBAO_AUTO_UNSEAL="${BOOTSTRAP_OPENBAO_AUTO_UNSEAL:-1}" \
+    "${script_dir}/Phase-40/run-phase40.sh" || rc=$?
+  bootstrap_phase_status_stop_log_monitor
+  bootstrap_phase_event END phase40 "${rc}" "$((SECONDS - started))"
+
+  if [ "${rc}" -eq 0 ] && is_true "${BOOTSTRAP_BREAKGLASS_STRICT}" && [ ! -s "${secret_dir}/openbao-init.json" ]; then
+    echo "[BOOTSTRAP] Phase 40 completed but did not produce ${secret_dir}/openbao-init.json; refusing to continue in strict mode." >&2
+    rc=1
+  fi
+  case "${rc}" in
+    0) bootstrap_phase_status_write "40" "phase40" "SUCCESS"; return 0 ;;
+    3) echo "[BOOTSTRAP] Phase 40 stopped: OpenBao is sealed; unseal it and run this step again." ;;
+    *)
+      echo "[BOOTSTRAP] Phase 40 failed with exit code ${rc}; log tail (last 120 lines):"
+      tail -n 120 "${step_log}" 2>/dev/null || echo "[BOOTSTRAP] no log at ${step_log}"
+      ;;
+  esac
+  bootstrap_phase_status_write "40" "phase40" "FAILED"
+  return "${rc}"
+}
+
+case "${BOOTSTRAP_STEP}" in
+  prepare-host)
+    run_step "prepare-host" "prepare this host for the runner" bash "${script_dir}/prepare-runner-host.sh"
+    ;;
+  bundle-ansible-core) install_ansible_core ;;
+  bundle-inventory) build_inventory ;;
+  bundle-phase10-tooling) install_phase10_tooling ;;
+  phase10)
+    run_bootstrap_phase "10" "phase10" "run Phase 10 (first-boot intake gate)" \
+      "${script_dir}/Phase-10/run-phase10.sh"
+    ;;
+  bundle-playbook) run_bootstrap_playbook_phases ;;
+  phase40) run_phase40 ;;
+  phase50)
+    run_bootstrap_phase "50" "phase50" "run Phase 50 (install minimal Argo CD + Gitea control pair)" \
+      "${script_dir}/Phase-50/run-phase50.sh"
+    ;;
+  phase60)
+    run_bootstrap_phase "60" "phase60" "run Phase 60 (repo seed + GitOps handoff)" \
+      "${script_dir}/Phase-60/run-phase60.sh"
+    ;;
+  phase70)
+    run_bootstrap_phase "70" "phase70" "run Phase 70 (GitOps realization gate)" \
+      "${script_dir}/Phase-70/run-phase70.sh"
+    ;;
+  phase90)
+    run_bootstrap_phase "90" "phase90" "run Phase 90 (late live-state reconciliation)" \
+      "${script_dir}/Phase-90/run-phase90.sh"
+    ;;
+  phase99)
+    run_bootstrap_phase "99" "phase99" "run Phase 99 (destroy bootstrap authority + export recovery kit)" \
+      "${script_dir}/Phase-90/run-phase99.sh"
+    ;;
+  finish)
+    export BOOTSTRAP_BREAKGLASS
+    run_step "finish" "release the applications and remove the first-boot credentials" \
+      bash "${script_dir}/finish-first-boot.sh"
+    ;;
+esac

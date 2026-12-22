@@ -1,0 +1,30 @@
+[package]
+name = "adaetum-screen"
+version = "0.0.0" # the release names the version; this program shows none
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+# Blitz lays out and draws HTML and CSS without a browser. It is a beta: these five are pinned
+# to one release and move together, after looking at the page again (README.md).
+blitz-dom = { version = "=0.3.0-beta.8", default-features = false, features = ["svg", "woff"] }
+blitz-html = { version = "=0.3.0-beta.8", default-features = false }
+blitz-paint = { version = "=0.3.0-beta.8", default-features = false, features = ["svg"] }
+blitz-shell = { version = "=0.3.0-beta.8", default-features = false } # pointer state only, no windows
+blitz-traits = { version = "=0.3.0-beta.8", default-features = false }
+# Its renderer that uses only the processor. The GPU ones are left out on purpose.
+anyrender = "0.16"
+anyrender_vello_cpu = "0.20"
+peniko = "0.6"
+keyboard-types = "0.8"
+url = "2"
+# The kernel's display and input interfaces.
+drm = "0.14"
+input = { version = "0.9", features = ["libinput_1_21"] }
+udev = "0.9"
+libc = "0.2"
+
+[profile.release]
+strip = true
+panic = "abort" # systemd starts it again

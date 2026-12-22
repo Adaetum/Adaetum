@@ -1,0 +1,172 @@
+/* The page on the machine's own screen. It fills the display and only its middle scrolls, so
+   the name, the time and the address are always in view. Colors and sizes are those of the
+   full interface (Radix Themes: dark, slate, indigo), written out because nothing else of it
+   is needed here. Always dark: a wall or rack display is on day and night. */
+
+@font-face {
+  font-family: Inter;
+  src: url(/inter.woff2) format("woff2");
+  font-weight: 100 900;
+}
+
+:root {
+  --text: #edeef0;
+  --quiet: #b0b4ba;
+  --line: #2e3135;
+  --indigo: #3e63dd; --indigo-text: #9eb1ff; --indigo-focus: #435db1;
+  --green: #30a46c;  --green-text: #3dd68c;  --green-back: #132d21;  --green-bright: #b1f1cb;
+  --amber: #e2ab39;  --amber-text: #ffca16;  --amber-back: #302008;  --amber-bright: #ffe7b3;
+  --red: #e5484d;    --red-text: #ff9592;    --red-back: #3b1219;    --red-bright: #ffd1d9;
+  --gray-back: #212225;
+}
+
+/* It is read from a few steps away, so everything is larger than in the interface, and larger
+   again on a bigger display. All sizes are in rem, so these three lines set them. */
+html { font-size: 18.4px; }
+@media (min-width: 1600px) and (min-height: 900px) { html { font-size: 25.6px; } }
+@media (max-width: 900px) { html { font-size: 16px; } }
+
+* { box-sizing: border-box; }
+body, h1, h2, p, ol, ul { margin: 0; padding: 0; }
+ol, ul { list-style: none; }
+body {
+  background: #111113;
+  color: var(--text);
+  font-family: Inter;
+  font-feature-settings: "cv11", "ss01";
+}
+
+.t3 { font-size: 1rem; line-height: 1.5rem; }
+.t4 { font-size: 1.125rem; line-height: 1.625rem; letter-spacing: -.0025em; }
+.t5 { font-size: 1.25rem; line-height: 1.75rem; letter-spacing: -.005em; }
+.t7 { font-size: 1.75rem; line-height: 2.25rem; letter-spacing: -.0075em; }
+.t9 { font-size: 3.75rem; line-height: 3.75rem; letter-spacing: -.025em; }
+h2.t5 { line-height: 1.625rem; }
+h1, h2, strong { font-weight: 700; }
+.medium { font-weight: 500; }
+.quiet { color: var(--quiet); }
+
+#root {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 1.5rem;
+  height: 100vh;
+  padding: 1.5rem 2rem;
+}
+main { overflow-y: auto; }
+header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.clock { text-align: right; }
+footer strong { color: var(--text); }
+
+/* The display program sets data-stale when the agent stops answering. */
+.lost { display: none; margin-bottom: 1rem; color: var(--amber-text); }
+#root[data-stale] .lost { display: block; }
+
+/* What matters most, then what supports it. */
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: start;
+  gap: 3rem;
+}
+@media (max-width: 900px) { .split { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; } }
+.stack { display: flex; flex-direction: column; gap: 1.5rem; }
+.lead { display: flex; flex-direction: column; gap: .5rem; }
+.progress, section { display: flex; flex-direction: column; gap: .75rem; }
+.row { display: flex; justify-content: space-between; align-items: center; gap: .75rem; }
+
+.icon { flex: none; display: block; width: 1.5rem; height: 1.5rem; }
+/* The display program draws this a few times a second, which is all that ever moves here. */
+.working { animation: turn 1s linear infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }
+
+.bar { position: relative; height: .375rem; overflow: hidden; border-radius: 1rem; background: var(--gray-back); }
+.bar.thick { height: .5rem; }
+.bar i { display: block; height: 100%; }
+.bar.indigo i { background: var(--indigo); }
+.bar.green i { background: var(--green); }
+.bar.amber i { background: var(--amber); }
+.bar.red i { background: var(--red); }
+
+/* First boot. */
+.stages li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .75rem;
+  padding: .5rem .75rem;
+  border-radius: .375rem;
+  color: var(--quiet);
+}
+.stages .here { background: var(--gray-back); color: var(--text); }
+.stages .here .t4 { font-weight: 700; }
+.stages .done { color: var(--green-text); }
+.stages .working { color: var(--indigo-text); }
+.stages .alert { color: var(--amber-text); }
+.stages .next { color: #777b84; }
+.notice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 1rem;
+  padding: 1.5rem;
+  border-radius: .75rem;
+  background: var(--amber-back);
+  color: var(--amber-bright);
+}
+
+/* Afterwards. Tabs are sized for fingers, not a mouse. */
+nav { display: flex; margin-bottom: 1.5rem; border-bottom: 1px solid var(--line); }
+nav a {
+  display: flex;
+  align-items: center;
+  min-height: 56px;
+  padding: 0 2rem;
+  border-top: 2px solid transparent;
+  border-bottom: 2px solid transparent;
+  color: var(--quiet);
+  font-size: 1.125rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+nav .active { border-bottom-color: var(--indigo); color: var(--text); }
+/* Only for someone at a keyboard: a tapped tab needs no ring. The program sets data-keys
+   because it does not know :focus-visible. */
+#root[data-keys] a:focus { outline: 3px solid var(--indigo-focus); outline-offset: -3px; }
+
+.verdict { display: flex; align-items: center; gap: 1rem; }
+.verdict h2 { color: var(--text); }
+.verdict .icon { width: 3rem; height: 3rem; }
+.verdict.green { color: var(--green-text); }
+.verdict.amber, .items .amber { color: var(--amber-text); }
+.verdict.red, .items .red { color: var(--red-text); }
+.verdict.gray { color: var(--quiet); }
+
+.items li { display: flex; gap: .75rem; padding: .75rem 0; border-top: 1px solid var(--line); }
+.items .medium { color: var(--text); }
+.items div { display: flex; flex-direction: column; gap: .25rem; min-width: 0; }
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  gap: .75rem;
+}
+.card { padding: 1rem; border: 1px solid var(--line); border-radius: .5rem; background: #18191b; }
+.server { display: flex; flex-direction: column; gap: .75rem; padding: 1.5rem; border-radius: .75rem; }
+.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meter { display: flex; flex-direction: column; gap: .25rem; }
+.meter .row { align-items: baseline; font-size: 1rem; line-height: 1.25rem; white-space: nowrap; }
+.meter .medium { overflow: hidden; text-overflow: ellipsis; }
+.badge {
+  flex: none;
+  padding: .125rem .375rem;
+  border-radius: 1rem;
+  font-size: .75rem;
+  font-weight: 500;
+  line-height: 1rem;
+  letter-spacing: .0025em;
+  white-space: nowrap;
+}
+.badge.green { background: var(--green-back); color: var(--green-bright); }
+.badge.amber { background: var(--amber-back); color: var(--amber-bright); }
+.badge.red { background: var(--red-back); color: var(--red-bright); }
+.badge.gray { background: var(--gray-back); color: var(--text); }

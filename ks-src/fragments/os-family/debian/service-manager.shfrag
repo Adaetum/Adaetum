@@ -13,7 +13,3 @@ os_family_service_disable() {
 os_family_service_status() {
   systemctl status "$@" --no-pager
 }
-
-os_family_poweroff() {
-  systemctl poweroff -f || poweroff -f
-}

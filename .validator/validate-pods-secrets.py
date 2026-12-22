@@ -222,7 +222,7 @@ ROTATION_CONTRACTS = {
     ),
     "ansible/ansible-scripts/bootstrap/Phase-90/run-phase99.sh": (
         "Phase 99 requires BOOTSTRAP_BACKUP_TO_R2=1",
-        "Disable BOOTSTRAP_RUN_PHASE99 to postpone both recovery export and burn-the-ladder.",
+        "Nothing was exported or destroyed.",
         "discover_openbao_leaf_paths secret/apps",
         "Refusing to burn local secrets without a complete workload-secret export.",
         '"${discovered_app_paths[@]}"',
@@ -256,23 +256,18 @@ ROTATION_CONTRACTS = {
     "ansible/ansible-scripts/bundle-bootstrap": (
         'runtime_env_file="${BOOTSTRAP_RUNTIME_ENV_FILE:-/etc/bootstrap-runtime.env}"',
         '. "${runtime_env_file}"',
-        "remove_first_boot_env_files()",
-        '"${BOOTSTRAP_RUNTIME_ENV_FILE:-/etc/bootstrap-runtime.env}"',
+    ),
+    # The burn does not run on a node that joined, so the last step removes the credentials
+    # again, on every node, and only then marks first boot finished.
+    "ansible/ansible-scripts/bootstrap/finish-first-boot.sh": (
+        "/etc/bootstrap-runtime.env",
         "/etc/ansible-bundle-bootstrap.env",
         "/etc/tailscale-firstboot.env",
-        "failed to remove first-boot credential file:",
-        "remove_first_boot_env_files\nbootstrap_phase_status_write",
-    ),
-    "ks-src/fragments/shared/portable/12-tailscale-firstboot-flow.shfrag": (
-        "remove_installed_bootstrap_artifacts()",
-        "/etc/tailscale-firstboot.env",
-        "/usr/local/sbin/ansible-bundle-bootstrap.sh",
-        "/usr/local/sbin/tailscale-firstboot.sh",
+        "/usr/local/sbin/adaetum-bootstrap-log-upload.sh",
         "/root/*-ks.cfg",
-        'touch "${done_file}"',
-        "if ! release_firstboot_applications",
-        "rm -f -- \"${done_file}\"",
-        "remove_installed_bootstrap_artifacts",
+        "could not remove first-boot credentials:",
+        'rm -f -- "${done_file}"',
+        'remove_credentials\ninstall -d -m 0755 "$(dirname "${done_file}")"\ntouch "${done_file}"',
     ),
     "ansible/ansible-scripts/bootstrap/Phase-40/run-phase40.sh": (
         "seed_openbao_app_fields()",

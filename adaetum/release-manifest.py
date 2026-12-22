@@ -29,7 +29,7 @@ def main() -> None:
             raise ValueError(f"invalid pinned {component} image")
         images[component] = image
     binaries = {}
-    for component in ("agent", "auth"):
+    for component in ("agent", "auth", "screen"):
         for arch in ("amd64", "arm64"):
             name = f"adaetum-{component}-linux-{arch}"
             if (directory / name).stat().st_size == 0:

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Build the host agent from this checkout for development installer media.
+# Build the host agent from this checkout, for installer media and task dev:push.
 #
 # Usage: build-dev-agent.sh <amd64|arm64> <output-file>
 #
 # This is the same build the release workflow does (web page first, because it is
 # embedded in the binary), minus signing and publishing. The version is "dev-<commit>"
-# so a dev agent is never mistaken for a release. It is only used by `task init:dev`.
+# so it is never mistaken for a release. tasks/iso.yml says when media carries it.
 set -euo pipefail
 
 arch="${1:?architecture (amd64 or arm64) is required}"

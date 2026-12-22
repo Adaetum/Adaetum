@@ -16,58 +16,28 @@ post_stage_exit() {
 trap post_stage_exit EXIT
 
 target_root="/mnt/sysroot"
-detector_source="/run/install/repo/ks/detect-cluster-bootstrap-mode.py"
-detector_target="${target_root}/usr/local/libexec/adaetum/detect-cluster-bootstrap-mode.py"
-gum_source="/run/install/repo/ks/gum.rpm"
-gum_target="${target_root}/usr/bin/gum"
 
-# Automatic start/join selection runs before the remotely fetched Ansible
-# bundle. Install only its focused decision helper from the trusted media;
-# the repository and operational payload still come from Worker/R2.
-if [ ! -f "${detector_source}" ]; then
-  echo "[BOOTSTRAP] Missing bootstrap mode detector on installer media" \
-    >>"${target_root}/root/bootstrap-post.log"
-  exit 1
-fi
-install -D -m 0755 "${detector_source}" "${detector_target}"
-
-# The ISO builder verifies the release checksum before writing this binary to
-# media. Every installed server gets its own token and service on first boot.
+# The agent runs first boot, so it is the one thing the media must bring. Everything else
+# first boot needs is fetched from the Worker/R2 path. tasks/iso.yml chooses the binary:
+# a checksum-verified release, or a build of the checkout the media was made from.
 agent_source="/run/install/repo/ks/adaetum-agent"
 if [ ! -f "${agent_source}" ]; then
   echo "[BOOTSTRAP] Missing host agent on installer media" >>"${target_root}/root/bootstrap-post.log"
   exit 1
 fi
 install -D -m 0755 "${agent_source}" "${target_root}/usr/local/bin/adaetum-agent"
-# Only development media (task init:dev) carries this file. It adds arguments to the
-# agent's command line, so it must never exist on a production ISO, whose pinned agent
-# may not know them.
-if [ -f /run/install/repo/ks/adaetum-agent.env ]; then
-  install -D -m 0644 /run/install/repo/ks/adaetum-agent.env "${target_root}/etc/adaetum/agent.env"
-fi
 # The account sign-in service (adaetum/auth) is optional: media that does not carry it
 # leaves a host accepting only its access token. First boot installs its unit only when
 # the binary is here (75-firstboot-install-handoff.ksfrag).
 if [ -f /run/install/repo/ks/adaetum-auth ]; then
   install -D -m 0755 /run/install/repo/ks/adaetum-auth "${target_root}/usr/local/bin/adaetum-auth"
 fi
-
-if [ ! -f "${gum_source}" ]; then
-  echo "[BOOTSTRAP] Missing required Gum RPM on installer media" \
-    >>"${target_root}/root/bootstrap-post.log"
-  exit 1
-fi
-if ! rpm --root "${target_root}" -Uvh --replacepkgs "${gum_source}" >>"${target_root}/root/bootstrap-post.log" 2>&1; then
-  echo "[BOOTSTRAP] Failed to install required Gum RPM from installer media" \
-    >>"${target_root}/root/bootstrap-post.log"
-  exit 1
-fi
-if [ ! -x "${gum_target}" ]; then
-  echo "[BOOTSTRAP] Gum RPM completed without /usr/bin/gum" \
-    >>"${target_root}/root/bootstrap-post.log"
-  exit 1
+# The program that shows the agent's page on this machine's screen (72-screen.ksfrag). Optional
+# as well: without it the machine keeps its login prompt.
+if [ -f /run/install/repo/ks/adaetum-screen ]; then
+  install -D -m 0755 /run/install/repo/ks/adaetum-screen "${target_root}/usr/local/bin/adaetum-screen"
 fi
 
-printf "%s\n" "[BOOTSTRAP] Installed required Gum console dependency from installer media; first boot must fetch bootstrap artifacts from the Worker/R2 path" \
+echo "[BOOTSTRAP] Installed the host agent from installer media; it fetches the bootstrap artifacts on first boot" \
   >>"${target_root}/root/bootstrap-post.log"
 %end

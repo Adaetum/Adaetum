@@ -53,11 +53,6 @@ tasks:
         # Cluster DNS suffix used for service UIs (e.g., gitea.<cluster_domain>).
         CLUSTER_DOMAIN="${CLUSTER_DOMAIN:-}"
 
-        task_firstboot_no_poweroff="{{.FIRSTBOOT_NO_POWEROFF}}"
-        if [ -n "${task_firstboot_no_poweroff}" ]; then
-          FIRSTBOOT_NO_POWEROFF="${task_firstboot_no_poweroff}"
-        fi
-
         # Optional convenience: if MONOREPO_GITHUB_* is set, use it as the default
         # for both Argo CD bootstrap repo settings and kickstart repo fetch settings.
         MONOREPO_GITHUB_REPO_URL="${MONOREPO_GITHUB_REPO_URL:-}"
@@ -65,9 +60,6 @@ tasks:
         MONOREPO_GITHUB_USERNAME="${MONOREPO_GITHUB_USERNAME:-}"
         MONOREPO_GITHUB_TOKEN="${MONOREPO_GITHUB_TOKEN:-}"
         GITHUB_SYNC_TOKEN="${GITHUB_SYNC_TOKEN:-}"
-        MONOREPO_GITHUB_HOST="${MONOREPO_GITHUB_HOST:-}"
-        GITHUB_APP_ID="${GITHUB_APP_ID:-${MONOREPO_GITHUB_APP_ID:-}}"
-        GITHUB_APP_INSTALLATION_ID="${GITHUB_APP_INSTALLATION_ID:-${MONOREPO_GITHUB_APP_INSTALLATION_ID:-}}"
         GITHUB_APP_PRIVATE_KEY_B64="${GITHUB_APP_PRIVATE_KEY_B64:-${MONOREPO_GITHUB_APP_PRIVATE_KEY_B64:-}}"
         repo_auth_fallback_token=""
         case "${GITHUB_SYNC_TOKEN:-}" in
@@ -90,10 +82,6 @@ tasks:
         if [ -n "${ARGOCD_GITHUB_TOKEN}" ] && [ -z "${ARGOCD_GITHUB_USERNAME}" ]; then
           ARGOCD_GITHUB_USERNAME="oauth2"
         fi
-
-        ANSIBLE_RUNNER_REPO="${ANSIBLE_RUNNER_REPO:-${MONOREPO_GITHUB_REPO_URL}}"
-        ANSIBLE_RUNNER_GIT_HOST="${ANSIBLE_RUNNER_GIT_HOST:-${MONOREPO_GITHUB_HOST}}"
-        ANSIBLE_RUNNER_HTTP_TOKEN="${ANSIBLE_RUNNER_HTTP_TOKEN:-${GITHUB_SYNC_TOKEN:-${MONOREPO_GITHUB_TOKEN:-}}}"
 
         force_local_logs="${KS_FORCE_LOCAL_LOGS:-}"
         if [ "${force_local_logs}" = "1" ] || [ "${force_local_logs}" = "true" ]; then
@@ -168,20 +156,6 @@ tasks:
         bootstrap_bundle_url_rendered="${BOOTSTRAP_BUNDLE_URL:-}"
         bootstrap_bundle_url_rendered="$(printf '%s' "${bootstrap_bundle_url_rendered}" | tr -d '\r\n')"
         bootstrap_runtime_env_url_rendered="$(printf '%s' "${bootstrap_runtime_env_url_rendered}" | tr -d '\r\n')"
-        escape_sed_replacement() {
-          printf '%s' "${1:-}" | sed -e 's/[&\\#]/\\&/g'
-        }
-        gitea_seed_source_repo_url_esc="$(escape_sed_replacement "${GITEA_SEED_SOURCE_REPO_URL:-${ARGOCD_GITHUB_REPO_URL:-}}")"
-        gitea_seed_source_repo_branch_esc="$(escape_sed_replacement "${GITEA_SEED_SOURCE_REPO_BRANCH:-${ARGOCD_GITHUB_REPO_BRANCH:-main}}")"
-        canonical_seed_source_token="${GITEA_SEED_SOURCE_TOKEN:-}"
-        if [ -n "${repo_auth_fallback_token}" ]; then
-          canonical_seed_source_token="${repo_auth_fallback_token}"
-        elif [ -z "${canonical_seed_source_token}" ]; then
-          canonical_seed_source_token="${ARGOCD_GITHUB_TOKEN:-}"
-        fi
-        gitea_seed_source_token_esc="$(escape_sed_replacement "${canonical_seed_source_token}")"
-        gitea_seed_target_owner_esc="$(escape_sed_replacement "${GITEA_SEED_TARGET_OWNER:-gitea-admin}")"
-        gitea_seed_target_repo_esc="$(escape_sed_replacement "${GITEA_SEED_TARGET_REPO:-cluster}")"
         mkdir -p "{{.KS_OUT_DIR}}"
         ks_file="{{.KS_SRC_DIR}}/{{.KS_TEMPLATE_FILE_NAME}}"
         if [ ! -f "${ks_file}" ]; then
@@ -223,13 +197,6 @@ tasks:
             "__TAILSCALE_EXIT_NODE__": clean("TAILSCALE_EXIT_NODE"),
             "__TAILSCALE_EXIT_NODE_ALLOW_LAN_ACCESS__": clean("TAILSCALE_EXIT_NODE_ALLOW_LAN_ACCESS"),
             "__KS_BREAKGLASS__": clean("KS_BREAKGLASS"),
-            "__KS_EMBED_REPO__": clean("KS_EMBED_REPO"),
-            "__PLATFORM_DISTRIBUTION__": clean("PLATFORM_DISTRIBUTION"),
-            "__ANSIBLE_RUNNER_IMAGE__": clean("ANSIBLE_RUNNER_IMAGE"),
-            "__ANSIBLE_RUNNER_REPO__": clean("ANSIBLE_RUNNER_REPO"),
-            "__ANSIBLE_RUNNER_GIT_HOST__": clean("ANSIBLE_RUNNER_GIT_HOST"),
-            "__ANSIBLE_RUNNER_GIT_HTTP_VERSION__": clean("ANSIBLE_RUNNER_GIT_HTTP_VERSION"),
-            "__ANSIBLE_RUNNER_UPDATE_FROM_REPO__": clean("ANSIBLE_RUNNER_UPDATE_FROM_REPO"),
             "__ARGOCD_GITHUB_REPO_URL__": clean("ARGOCD_GITHUB_REPO_URL"),
             "__ARGOCD_GITHUB_USERNAME__": clean("ARGOCD_GITHUB_USERNAME"),
             "__ARGOCD_GITHUB_REPO_BRANCH__": clean("ARGOCD_GITHUB_REPO_BRANCH"),
@@ -237,30 +204,18 @@ tasks:
             "__GITEA_SEED_SOURCE_REPO_BRANCH__": clean("GITEA_SEED_SOURCE_REPO_BRANCH_RENDERED"),
             "__GITEA_SEED_TARGET_OWNER__": clean("GITEA_SEED_TARGET_OWNER_RENDERED"),
             "__GITEA_SEED_TARGET_REPO__": clean("GITEA_SEED_TARGET_REPO_RENDERED"),
-            "__GITHUB_APP_ID__": clean("GITHUB_APP_ID"),
-            "__GITHUB_APP_INSTALLATION_ID__": clean("GITHUB_APP_INSTALLATION_ID"),
             "__RANCHER_PUBLIC_DOMAIN__": clean("RANCHER_PUBLIC_DOMAIN"),
             "__CLUSTER_DOMAIN__": clean("CLUSTER_DOMAIN"),
             "__CLUSTER_LOCAL_DOMAIN__": clean("CLUSTER_LOCAL_DOMAIN"),
-            "__RANCHER_ADMIN_PASSWORD_FILE__": clean("RANCHER_ADMIN_PASSWORD_FILE"),
             "__KS_LOG_UPLOAD_EVENTUAL__": clean("KS_LOG_UPLOAD_EVENTUAL", "1"),
             "__KS_LOG_UPLOAD_DEBUG__": clean("KS_LOG_UPLOAD_DEBUG", "0"),
-            "__FIRSTBOOT_NO_POWEROFF__": clean("FIRSTBOOT_NO_POWEROFF", "0"),
             "__KS_STATIC_HOSTNAME__": clean("KS_STATIC_HOSTNAME"),
-            "__KS_STATIC_IPV4__": clean("KS_STATIC_IPV4"),
-            "__KS_STATIC_GW__": clean("KS_STATIC_GW"),
-            "__KS_STATIC_DNS__": clean("KS_STATIC_DNS"),
             "__BOOTSTRAP_DEBUG_USER__": clean("BOOTSTRAP_DEBUG_USER"),
             "__BOOTSTRAP_DEBUG_SUDO__": clean("BOOTSTRAP_DEBUG_SUDO", "0"),
             "__BOOTSTRAP_DIAGNOSTICS_TAILSCALE__": clean("BOOTSTRAP_DIAGNOSTICS_TAILSCALE", "0"),
             "__BOOTSTRAP_BUNDLE_URL__": clean("BOOTSTRAP_BUNDLE_URL_RENDERED"),
             "__BOOTSTRAP_BUNDLE_SHA256__": clean("BOOTSTRAP_BUNDLE_SHA256"),
-            "__BOOTSTRAP_BUNDLE_FORCE__": clean("BOOTSTRAP_BUNDLE_FORCE"),
-            "__BOOTSTRAP_PLAYBOOK__": clean("BOOTSTRAP_PLAYBOOK"),
-            "__BOOTSTRAP_RUN_PHASE40__": clean("BOOTSTRAP_RUN_PHASE40"),
             "__BOOTSTRAP_PHASE40_MODE__": clean("BOOTSTRAP_PHASE40_MODE"),
-            "__BOOTSTRAP_RUN_PHASE50__": clean("BOOTSTRAP_RUN_PHASE50"),
-            "__BOOTSTRAP_RUN_PHASE60__": clean("BOOTSTRAP_RUN_PHASE60"),
             "__BOOTSTRAP_INTRODUCE_OPENBAO__": clean("BOOTSTRAP_INTRODUCE_OPENBAO"),
             "__BOOTSTRAP_OPENBAO_CREATE_TOKEN_SECRET__": clean("BOOTSTRAP_OPENBAO_CREATE_TOKEN_SECRET"),
             "__BOOTSTRAP_DISABLE_PRE_OPENBAO__": clean("BOOTSTRAP_DISABLE_PRE_OPENBAO"),

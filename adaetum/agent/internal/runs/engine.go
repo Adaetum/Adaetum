@@ -371,6 +371,12 @@ func (m *Manager) launch(lr *liveRun) {
 func (m *Manager) execute(ctx context.Context, lr *liveRun) {
 	began := m.clock.Now()
 	for _, i := range lr.proc.order {
+		// A step may finish its work without noticing that the run was cancelled. The next
+		// one must still not begin, least of all a destructive one.
+		if ctx.Err() != nil {
+			m.finish(ctx, lr, asFailure(context.Canceled), began)
+			return
+		}
 		if failure := m.runStep(ctx, lr, &lr.proc.Steps[i]); failure != nil {
 			m.finish(ctx, lr, failure, began)
 			return

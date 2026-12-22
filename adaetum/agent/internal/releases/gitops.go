@@ -231,6 +231,13 @@ func (g GitOps) CreateProposal(ctx context.Context, m Manifest) (Proposal, error
 		"amd64": m.Binaries["adaetum-agent-linux-amd64"].SHA256,
 		"arm64": m.Binaries["adaetum-agent-linux-arm64"].SHA256,
 	}}
+	// Releases before the display program was part of one have none; media then builds it.
+	if screen, ok := m.Binaries["adaetum-screen-linux-amd64"]; ok {
+		hostLock["screen_sha256"] = map[string]string{
+			"amd64": screen.SHA256,
+			"arm64": m.Binaries["adaetum-screen-linux-arm64"].SHA256,
+		}
+	}
 	hostData, err := json.MarshalIndent(hostLock, "", "  ")
 	if err != nil {
 		return Proposal{}, err

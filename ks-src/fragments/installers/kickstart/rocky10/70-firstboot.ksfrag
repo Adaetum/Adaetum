@@ -4,45 +4,16 @@
 set -Eeuo pipefail
 
 LOG_UPLOAD_URL="__KS_LOG_URL__"
-BOOTSTRAP_RUNTIME_ENV_URL="__BOOTSTRAP_RUNTIME_ENV_URL__"
 BOOTSTRAP_SHARED_TOKEN="__BOOTSTRAP_SHARED_TOKEN__"
 LOG_UPLOAD_EVENTUAL="__KS_LOG_UPLOAD_EVENTUAL__"
 LOG_UPLOAD_DEBUG="__KS_LOG_UPLOAD_DEBUG__"
-FIRSTBOOT_NO_POWEROFF="__FIRSTBOOT_NO_POWEROFF__"
 BOOTSTRAP_DEBUG_USER="__BOOTSTRAP_DEBUG_USER__"
 BOOTSTRAP_DEBUG_PASSWORD=""
 BOOTSTRAP_DEBUG_PASSWORD_HASH=""
 BOOTSTRAP_DEBUG_SSH_KEY=""
 BOOTSTRAP_DEBUG_SUDO="__BOOTSTRAP_DEBUG_SUDO__"
 KS_STATIC_HOSTNAME="__KS_STATIC_HOSTNAME__"
-KS_STATIC_IPV4="__KS_STATIC_IPV4__"
-KS_STATIC_GW="__KS_STATIC_GW__"
-KS_STATIC_DNS="__KS_STATIC_DNS__"
 BOOTSTRAP_DIAGNOSTICS_TAILSCALE="__BOOTSTRAP_DIAGNOSTICS_TAILSCALE__"
-BOOTSTRAP_BUNDLE_URL="__BOOTSTRAP_BUNDLE_URL__"
-BOOTSTRAP_BUNDLE_SHA256="__BOOTSTRAP_BUNDLE_SHA256__"
-BOOTSTRAP_BUNDLE_FORCE="__BOOTSTRAP_BUNDLE_FORCE__"
-BOOTSTRAP_PLAYBOOK="__BOOTSTRAP_PLAYBOOK__"
-ANSIBLE_RUNNER_IMAGE="__ANSIBLE_RUNNER_IMAGE__"
-ARGOCD_GITHUB_REPO_URL="__ARGOCD_GITHUB_REPO_URL__"
-ARGOCD_GITHUB_USERNAME="__ARGOCD_GITHUB_USERNAME__"
-ARGOCD_GITHUB_REPO_BRANCH="__ARGOCD_GITHUB_REPO_BRANCH__"
-GITEA_SEED_SOURCE_REPO_URL="__GITEA_SEED_SOURCE_REPO_URL__"
-GITEA_SEED_SOURCE_REPO_BRANCH="__GITEA_SEED_SOURCE_REPO_BRANCH__"
-GITEA_SEED_TARGET_OWNER="__GITEA_SEED_TARGET_OWNER__"
-GITEA_SEED_TARGET_REPO="__GITEA_SEED_TARGET_REPO__"
-GITHUB_APP_ID="__GITHUB_APP_ID__"
-GITHUB_APP_INSTALLATION_ID="__GITHUB_APP_INSTALLATION_ID__"
-export ANSIBLE_RUNNER_IMAGE
-export ARGOCD_GITHUB_REPO_URL
-export ARGOCD_GITHUB_USERNAME
-export ARGOCD_GITHUB_REPO_BRANCH
-export GITEA_SEED_SOURCE_REPO_URL
-export GITEA_SEED_SOURCE_REPO_BRANCH
-export GITEA_SEED_TARGET_OWNER
-export GITEA_SEED_TARGET_REPO
-export GITHUB_APP_ID
-export GITHUB_APP_INSTALLATION_ID
 LOG_HOST="$(hostname -s 2>/dev/null || echo node-bootstrap)"
 LOG_RUN_ID="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo boot)-$(date -u +%Y%m%dT%H%M%SZ)-$$"
 log_file="/root/bootstrap-post.log"
@@ -174,59 +145,6 @@ start_log_stream() {
   LOG_STREAM_PID=$!
 }
 
-base64url() {
-  openssl base64 -A | tr '+/' '-_' | tr -d '='
-}
-
-github_app_token() {
-  if [ -z "${GITHUB_APP_ID:-}" ] || [ -z "${GITHUB_APP_INSTALLATION_ID:-}" ] || [ -z "${GITHUB_APP_PRIVATE_KEY_B64:-}" ]; then
-    return 1
-  fi
-  key_file="$(mktemp)"
-  if ! printf "%s" "${GITHUB_APP_PRIVATE_KEY_B64}" | base64 -d > "${key_file}" 2>/dev/null; then
-    rm -f "${key_file}"
-    return 1
-  fi
-  now="$(date +%s)"
-  iat=$((now - 60))
-  exp=$((now + 540))
-  header='{"alg":"RS256","typ":"JWT"}'
-  payload="{\"iat\":${iat},\"exp\":${exp},\"iss\":\"${GITHUB_APP_ID}\"}"
-  unsigned="$(printf '%s' "${header}" | base64url).$(printf '%s' "${payload}" | base64url)"
-  signature="$(printf '%s' "${unsigned}" | openssl dgst -sha256 -sign "${key_file}" | base64url)"
-  rm -f "${key_file}"
-  jwt="${unsigned}.${signature}"
-  token_json="$(
-    curl -fsSL -X POST "https://api.github.com/app/installations/${GITHUB_APP_INSTALLATION_ID}/access_tokens" \
-      -H "Authorization: Bearer ${jwt}" \
-      -H "Accept: application/vnd.github+json"
-  )" || return 1
-  token="$(printf '%s' "${token_json}" | python3 - <<'PY'
-import json,sys
-try:
-    data=json.load(sys.stdin)
-    print(data.get("token",""))
-except Exception:
-    print("")
-PY
-)"
-  if [ -z "${token}" ]; then
-    return 1
-  fi
-  printf '%s' "${token}"
-}
-
-if [ -z "${ARGOCD_GITHUB_TOKEN:-}" ]; then
-  app_token="$(github_app_token 2>/dev/null || true)"
-  if [ -n "${app_token}" ]; then
-    ARGOCD_GITHUB_TOKEN="${app_token}"
-    if [ -z "${ARGOCD_GITHUB_USERNAME:-}" ]; then
-      ARGOCD_GITHUB_USERNAME="oauth2"
-    fi
-    echo "[BOOTSTRAP] Argo CD token minted via GitHub App (expires in ~1h)"
-  fi
-fi
-
 stop_log_stream() {
   if [ -n "${LOG_STREAM_PID:-}" ]; then
     kill "${LOG_STREAM_PID}" >/dev/null 2>&1 || true
@@ -292,7 +210,7 @@ fail_bootstrap() {
 # install time, so instead of leaving a machine that boots to a bare login prompt
 # (what a failed %post used to produce), record why and install a full-screen
 # notice that takes over the console on every boot until the disk is wiped. The
-# first-boot service and agent are deliberately never installed on this path.
+# agent, which would run first boot, is deliberately never enabled on this path.
 # Debug-user access, set up earlier in this script, still works for diagnosis.
 fail_no_internet() {
   local reason="${1:-no internet connection}"
@@ -315,10 +233,8 @@ reason="$(cat /var/lib/adaetum/install-failed 2>/dev/null || echo "no internet c
 host="$(hostname -s 2>/dev/null || echo unknown)"
 while true; do
   clear
-  /usr/bin/gum style --align center --bold --border double --border-foreground 9 \
-    --foreground 9 --padding "1 4" --margin "2 2" \
-    "Adaetum installation failed" \
-    "" \
+  printf '\n\n  ADAETUM INSTALLATION FAILED\n\n'
+  printf '  %s\n' \
     "There was no internet connection during installation." \
     "" \
     "Adaetum needs the internet to install: it reports progress," \
@@ -329,8 +245,7 @@ while true; do
     "then wipe its disk and reinstall from the Adaetum ISO." \
     "" \
     "Detail: ${reason}" \
-    "Host: ${host}" 2>/dev/null \
-    || printf '\nADAETUM INSTALLATION FAILED\n\nNo internet connection during installation.\nConnect to the internet, wipe this disk and reinstall.\n\nDetail: %s\n' "${reason}"
+    "Host: ${host}"
   sleep 60
 done
 SCRIPT
@@ -415,15 +330,6 @@ install_pkg() {
 HOSTNAME_PREFIX="node"
 if [[ "${KS_STATIC_HOSTNAME}" == __*__ ]]; then
   KS_STATIC_HOSTNAME=""
-fi
-if [[ "${KS_STATIC_IPV4}" == __*__ ]]; then
-  KS_STATIC_IPV4=""
-fi
-if [[ "${KS_STATIC_GW}" == __*__ ]]; then
-  KS_STATIC_GW=""
-fi
-if [[ "${KS_STATIC_DNS}" == __*__ ]]; then
-  KS_STATIC_DNS=""
 fi
 if [ -n "${KS_STATIC_HOSTNAME}" ]; then
   HOSTNAME="${KS_STATIC_HOSTNAME}"

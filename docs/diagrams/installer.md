@@ -47,7 +47,7 @@ is already true ("earlier completed steps are kept").
 7. **Artifacts.** Publishes what the first server needs from outside this
    machine: the installer payload and break-glass bundle in R2, secrets in the
    GitHub environment. Triggers three workflows (`ks-worker`, `ks-publish`,
-   `iso-build`), builds the installer ISO locally, then checks that log delivery
+   `iso-build`, which builds the installer ISO into R2), then checks that log delivery
    through the Worker to R2 really works. Saves a recovery copy of the setup
    secrets to R2 and verifies it.
 8. **Finalize.** Confirms the ISO exists and is newer than everything it was built
@@ -56,17 +56,17 @@ is already true ("earlier completed steps are kept").
 ## What the first server will fetch later
 
 This is the handoff that matters for the next diagram. The installer leaves three
-things in the cloud and one on disk:
+things in the cloud:
 
 | Output | Where | Used by |
 |---|---|---|
-| Installer ISO | operator's disk | the operator, to install a machine |
+| Installer ISO | R2, and the operator's disk if they ask for a copy | the operator, to install a machine |
 | `ansible-runner-bundle.tar.gz` | R2, key `firstboot-payload/` | first boot, downloaded through the Worker |
 | `bootstrap-runtime.env` | R2, key `firstboot-payload/` | first boot, downloaded through the Worker |
 | Private recovery repository | GitHub | the cluster's GitOps source, and recovery |
 
-The ISO itself holds only a small set of things (kickstart, the pinned host agent,
-the start/join detector and a console helper). The scripts and secrets travel in the
+The ISO itself holds only a small set of things (kickstart, the host agent and the
+settings it starts from). The scripts and secrets travel in the
 R2 payload.
 
 ## Handoff barriers

@@ -1,0 +1,136 @@
+{
+ "attention": [
+  {
+   "Critical": true,
+   "Title": "The private information store is locked",
+   "Detail": "Apps that need stored passwords or keys may not work."
+  },
+  {
+   "Critical": true,
+   "Title": "2 server services stopped unexpectedly",
+   "Detail": "Server features that rely on those services may not work."
+  },
+  {
+   "Critical": true,
+   "Title": "Server node-b isn't ready",
+   "Detail": "Apps running on this server may be affected."
+  },
+  {
+   "Critical": true,
+   "Title": "Server node-c is running low on resources",
+   "Detail": "Apps on this server may slow down or stop."
+  },
+  {
+   "Critical": true,
+   "Title": "6 apps isn't working as expected",
+   "Detail": "The affected apps are photos, argocd, a-namespace-with-a-name-that-is-far-… and 3 more."
+  },
+  {
+   "Critical": true,
+   "Title": "3 stored data areas has a problem",
+   "Detail": "Apps using those data areas may not be able to access their data."
+  },
+  {
+   "Critical": true,
+   "Title": "Cluster storage disk /data on node-a is 90% full",
+   "Detail": "Apps may stop saving data if the disk fills."
+  },
+  {
+   "Critical": true,
+   "Title": "App volume gitea/data is 95% full",
+   "Detail": "The app using gitea/data may not be able to save more data if the volume fills."
+  },
+  {
+   "Critical": true,
+   "Title": "A security certificate for gone is missing",
+   "Detail": "The related app or connection may not work securely."
+  },
+  {
+   "Critical": false,
+   "Title": "Server node-b isn't taking on new work",
+   "Detail": "Existing apps may keep running; new work will go elsewhere."
+  },
+  {
+   "Critical": false,
+   "Title": "2 apps needs an update or has a problem",
+   "Detail": "The apps to review are media-stack, photos."
+  },
+  {
+   "Critical": false,
+   "Title": "Cluster storage disk /data on node-c is 83% full",
+   "Detail": "Apps may stop saving data if the disk fills."
+  },
+  {
+   "Critical": false,
+   "Title": "App volume photos/library is 85% full",
+   "Detail": "The app using photos/library may not be able to save more data if the volume fills."
+  },
+  {
+   "Critical": false,
+   "Title": "A security certificate for soon expires in 18 days",
+   "Detail": "The related app or connection may stop working securely."
+  }
+ ],
+ "apps": [
+  {
+   "Name": "a-namespace-with-a-name-that-is-far-too-long-to-show",
+   "Text": "1 component below the wanted number of copies",
+   "Healthy": false
+  },
+  {
+   "Name": "jobs",
+   "Text": "1 instance not healthy",
+   "Healthy": false
+  },
+  {
+   "Name": "octo-shim",
+   "Text": "Fewer copies running than wanted",
+   "Healthy": false
+  },
+  {
+   "Name": "photos",
+   "Text": "1 component below the wanted number of copies, 1 instance not healthy",
+   "Healthy": false
+  },
+  {
+   "Name": "plex",
+   "Text": "1 instance not healthy",
+   "Healthy": false
+  },
+  {
+   "Name": "wiki",
+   "Text": "1 component below the wanted number of copies",
+   "Healthy": false
+  },
+  {
+   "Name": "argocd",
+   "Text": "1 component below the wanted number of copies",
+   "Healthy": false
+  },
+  {
+   "Name": "gitea",
+   "Text": "2 instances running",
+   "Healthy": true
+  },
+  {
+   "Name": "media (shared)",
+   "Text": "0 instances running",
+   "Healthy": true
+  },
+  {
+   "Name": "Notes",
+   "Text": "1 instance running",
+   "Healthy": true
+  },
+  {
+   "Name": "octo",
+   "Text": "1 instance running",
+   "Healthy": true
+  },
+  {
+   "Name": "kube-system",
+   "Text": "0 instances running",
+   "Healthy": true
+  }
+ ]
+}

@@ -12,7 +12,9 @@ vars:
   ISO_OUT: '{{default "" .ISO_OUT | default .LOCAL_ISO_OUT}}'
   KS_FILE_URL: '{{default "" .KS_FILE_URL}}'
   BUNDLE_OUT: dist/ansible-runner-bundle.tar.gz
-  BUNDLE_INCLUDE: 'Taskfile.yml setup.md platform.yaml docs ansible/Dockerfile ansible/ansible.cfg ansible/ansible-scripts ansible/playbooks ansible/automation-roles ansible/templates ansible/ansible-host-config-sync.yaml pods ks-src tasks .validator'
+  # What first boot runs from. Only what a machine reads: Phase 10 needs Taskfile.yml, tasks
+  # and platform.yaml, and Phase 50 builds the runner image from ansible/.
+  BUNDLE_INCLUDE: 'Taskfile.yml platform.yaml ansible/Dockerfile ansible/ansible.cfg ansible/ansible-scripts ansible/playbooks ansible/automation-roles ansible/templates ansible/ansible-host-config-sync.yaml pods tasks'
   BUNDLE_URL: '{{default "" .BUNDLE_URL}}'
 
 includes:
@@ -108,8 +110,9 @@ tasks:
   init:dev:
     desc: Like task init, but the ISO carries an agent built from this checkout (no release needed)
     env:
-      # Read by tasks/iso.yml. It swaps the pinned release agent for dist/agent/ and
-      # starts that agent with the run engine on. Nothing here changes a production ISO.
+      # Setup passes this to the workflow that builds the ISO (its dev_agent input), and
+      # tasks/iso.yml reads it. It builds the agent and the sign-in service from the
+      # published branch instead of using the pinned release.
       ADAETUM_DEV_AGENT: "1"
     cmds:
       - task: env:install:setup-bootstrap

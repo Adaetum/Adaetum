@@ -40,6 +40,7 @@ type githubServer struct {
 	next        int64
 	fileOf      map[int64]string
 	dispatches  []string
+	isoInputs   map[string]string
 	completed   map[string]bool
 	logs        map[string][]byte
 	corruptRead bool
@@ -121,6 +122,11 @@ func newGitHub(t *testing.T) (*githubServer, githubapi.Client) {
 			g.runs[file] = append([]int64{g.next}, g.runs[file]...)
 			g.fileOf[g.next] = file
 			g.dispatches = append(g.dispatches, file)
+			if file == "iso-build.yml" {
+				var body struct{ Inputs map[string]string }
+				json.NewDecoder(r.Body).Decode(&body)
+				g.isoInputs = body.Inputs
+			}
 			w.WriteHeader(http.StatusNoContent)
 		case strings.HasSuffix(p, "/runs"):
 			file := strings.Split(p, "/")[len(strings.Split(p, "/"))-2]
@@ -226,6 +232,20 @@ func TestTheWholeStagePublishesAndAllWorkflowsSucceed(t *testing.T) {
 	}
 	if body := g.logs["logs/setup-probe/delivery-probe.log"]; !strings.HasPrefix(string(body), "adaetum log-delivery probe ") {
 		t.Fatalf("Worker/R2 delivery probe was not written: %q", body)
+	}
+}
+
+// The media is built on GitHub, so task init:dev has to reach it as a workflow input.
+func TestOnlyDevelopmentSetupAsksForMediaWithACheckoutBuiltAgent(t *testing.T) {
+	for setting, want := range map[string]string{"": "", "1": "true"} {
+		t.Setenv("ADAETUM_DEV_AGENT", setting)
+		s, env, _, g := fixture(t)
+		if err := s.Apply(context.Background(), env, engine.Headless{}); err != nil {
+			t.Fatal(err)
+		}
+		if got := g.isoInputs["dev_agent"]; got != want || g.isoInputs["arches"] == "" {
+			t.Errorf("ADAETUM_DEV_AGENT=%q dispatched iso-build with %v", setting, g.isoInputs)
+		}
 	}
 }
 

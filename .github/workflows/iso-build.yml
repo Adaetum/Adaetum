@@ -11,6 +11,10 @@ on:
         description: "Comma-separated architectures to build: x86_64, aarch64"
         type: string
         default: "x86_64,aarch64"
+      dev_agent:
+        description: "Development media (task init:dev): build the host agent and sign-in service from this branch instead of using the pinned release"
+        type: boolean
+        default: false
   pull_request:
     types: [closed]
     branches: [main]
@@ -226,32 +230,23 @@ jobs:
           echo "ISO_PATH=${iso_path}" >> "$GITHUB_OUTPUT"
           echo "ISO_NAME=${iso_name}" >> "$GITHUB_OUTPUT"
 
-      - name: Prepare required Gum console dependency
-        run: |
-          set -euo pipefail
-          gum_version="0.17.0"
-          case "${{ matrix.arch.arch }}" in
-            aarch64)
-              gum_arch="aarch64"
-              gum_sha256="48447f9d7b3f604cf0765cabc3ae3aaf72b1b2ab474deac33b5feb49c50ce765"
-              ;;
-            x86_64)
-              gum_arch="x86_64"
-              gum_sha256="789d5b0252238608c807c640d053fa3d0461fd88d676eb8ae92b74635c57bc79"
-              ;;
-            *)
-              echo "Unsupported Gum RPM architecture: ${{ matrix.arch.arch }}" >&2
-              exit 1
-              ;;
-          esac
-          gum_rpm="gum-${gum_version}-1.${gum_arch}.rpm"
-          gum_url="https://github.com/charmbracelet/gum/releases/download/v${gum_version}/${gum_rpm}"
-          mkdir -p .cache/gum
-          gum_path="$PWD/.cache/gum/${gum_rpm}"
-          curl --fail --location --retry 3 --retry-all-errors --silent --show-error \
-            --output "${gum_path}" "${gum_url}"
-          printf '%s  %s\n' "${gum_sha256}" "${gum_path}" | sha256sum --check --status
-          echo "ISO_GUM_RPM_SOURCE=${gum_path}" >> "$GITHUB_ENV"
+      # tasks/iso.yml builds the host agent from this checkout for development media, and
+      # whenever the pinned release is too old to run first boot. The versions are the ones
+      # adaetum-release.yml uses.
+      - name: Set up Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.26.3'
+          cache-dependency-path: adaetum/agent/go.sum
+      - name: Set up Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.11.1'
+      - name: Set up Bun
+        if: inputs.dev_agent
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: '1.4.2'
 
       - name: Download golden ISO (if missing)
         run: |
@@ -312,6 +307,8 @@ jobs:
           fi
 
       - name: Build ISO variant
+        env:
+          ADAETUM_DEV_AGENT: ${{ inputs.dev_agent && '1' || '' }}
         run: |
           set -u
           mkdir -p dist/iso-out dist/ks-out .cache/ks-env

@@ -49,9 +49,8 @@ const (
 	defaultPath       = "/var"
 	gib               = 1 << 30
 
-	// How long each wait may go without changing before it fails as stalled. They match
-	// what the first-boot script allowed (about two minutes for the network, longer for
-	// the clock, which needs the network first).
+	// How long each wait may go without changing before it fails as stalled. The clock gets
+	// longer because it needs the network first.
 	networkStall = 3 * time.Minute
 	clockStall   = 5 * time.Minute
 )

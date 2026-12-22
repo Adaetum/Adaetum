@@ -120,6 +120,9 @@ jobs:
           (cd adaetum/auth && bun install --frozen-lockfile)
           (cd adaetum/auth && bun build --compile --target=bun-linux-x64 src/server.ts --outfile "${GITHUB_WORKSPACE}/release/adaetum-auth-linux-amd64")
           (cd adaetum/auth && bun build --compile --target=bun-linux-arm64 src/server.ts --outfile "${GITHUB_WORKSPACE}/release/adaetum-auth-linux-arm64")
+          for arch in amd64 arm64; do
+            bash tasks/scripts/build-screen.sh "$arch" "${GITHUB_WORKSPACE}/release/adaetum-screen-linux-${arch}"
+          done
           (cd release && sha256sum adaetum-* > SHA256SUMS)
       - name: Build and publish pinned images
         shell: bash

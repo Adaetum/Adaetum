@@ -106,15 +106,15 @@ if [[ "${is_join_node}" -eq 1 ]] && [[ "${skip_burn_on_join}" == "1" || "${skip_
   exit 0
 fi
 
-# Phase 99 is an export-then-destroy transaction. Operators can postpone the
-# transaction by disabling Phase 99, but a Phase 99 run may never report
+# Phase 99 is an export-then-destroy transaction. Nothing is destroyed until this
+# step is run, but a Phase 99 run may never report
 # success after skipping its only off-node recovery copy.
 backup_to_r2_normalized="$(printf '%s' "${BOOTSTRAP_BACKUP_TO_R2}" | tr '[:upper:]' '[:lower:]')"
 case "${backup_to_r2_normalized}" in
   1|true|yes|on) ;;
   *)
     echo "Phase 99 requires BOOTSTRAP_BACKUP_TO_R2=1 before bootstrap authority can be destroyed." >&2
-    echo "Disable BOOTSTRAP_RUN_PHASE99 to postpone both recovery export and burn-the-ladder." >&2
+    echo "Nothing was exported or destroyed. Publish a runtime payload with the backup enabled, then run this step again." >&2
     exit 22
     ;;
 esac

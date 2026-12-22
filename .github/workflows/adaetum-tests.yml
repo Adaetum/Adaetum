@@ -33,6 +33,15 @@ jobs:
           npm ci
           npm run build
 
+  screen:
+    name: Screen program (format, lints and tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # In the image it is built with, so the compiler and libraries are the shipped ones.
+      - name: Format, lints and tests
+        run: docker build --target test adaetum/screen
+
   auth:
     name: Auth service (Bun tests)
     runs-on: ubuntu-latest
