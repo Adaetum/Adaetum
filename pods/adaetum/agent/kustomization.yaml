@@ -9,6 +9,8 @@ resources:
   - volume.yaml
   - deployment.yaml
   - service.yaml
+  # Here and not in pods/ingress: that app runs during first boot, before this namespace exists.
+  - ingress.yaml
   - embed.yaml
 # Pinned to the published beta release; updates are reviewed through GitOps.
 images:

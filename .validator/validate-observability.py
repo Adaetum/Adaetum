@@ -280,6 +280,8 @@ def main() -> int:
     argocd_values = (ROOT / "ansible/automation-roles/argocd-install/templates/argocd-values.yaml.j2").read_text(
         encoding="utf-8"
     )
+    if "  initImage:\n    resources:\n" not in argocd_values.partition("\ndex:\n")[2]:
+        failures.append("Argo CD's dex init container must set its own memory; dex's limit is too small for its copy")
     for component in ("controller", "server", "repoServer", "applicationSet", "notifications"):
         parts = argocd_values.split(f"{component}:\n", 1)
         if len(parts) != 2:

@@ -1518,6 +1518,26 @@ def validate_secret_foundation_handoff() -> list[str]:
             failures.append(
                 "first-boot and deferred Application sets must partition all 45 definitions"
             )
+        # A namespace only a held-back app creates does not exist yet, and Argo CD stops retrying.
+        def app_namespaces(paths: set[str]) -> set[str]:
+            return {
+                namespace
+                for path in paths & all_paths
+                for namespace in re.findall(
+                    r"(?m)^destination_namespace: *(\S+)", (REPOSITORY_ROOT / path).read_text(encoding="utf-8")
+                )
+            }
+
+        # The setup scripts create these two themselves, before any app.
+        made_by_setup = {"argocd", "cattle-system"}
+        late = app_namespaces(all_paths - firstboot_paths) - app_namespaces(firstboot_paths) - made_by_setup
+        for path in sorted((REPOSITORY_ROOT / "pods/ingress").rglob("*.yaml")):
+            for namespace in re.findall(r"(?m)^  namespace: *(\S+)", path.read_text(encoding="utf-8")):
+                if namespace in late:
+                    failures.append(
+                        f"{path.relative_to(REPOSITORY_ROOT)} is installed during first boot but its "
+                        f"namespace {namespace} is not; keep the route with its own app"
+                    )
     image_check = PHASE_70.read_text(encoding="utf-8").partition("ansible_runner_image_exists_phase70() {")[2].partition("\n}\n")[0]
     if "get svc gitea-bootstrap-access" not in image_check:
         failures.append(
