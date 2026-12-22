@@ -53,8 +53,9 @@ if [ -f "${homebrew_shellenv}" ]; then
 fi
 hash -r 2>/dev/null || true
 
-BOOTSTRAP_PLAYBOOK="${BOOTSTRAP_PLAYBOOK:-/opt/ansible-runner/ansible/playbooks/bootstrap.yml}"
-BOOTSTRAP_BREAKGLASS="${BOOTSTRAP_BREAKGLASS:-1}"
+# Exported: the playbook step runs in a shell of its own, which sees only exported values.
+export BOOTSTRAP_PLAYBOOK="${BOOTSTRAP_PLAYBOOK:-/opt/ansible-runner/ansible/playbooks/bootstrap.yml}"
+export BOOTSTRAP_BREAKGLASS="${BOOTSTRAP_BREAKGLASS:-1}"
 BOOTSTRAP_BREAKGLASS_STRICT="${BOOTSTRAP_BREAKGLASS_STRICT:-1}"
 export BOOTSTRAP_BREAKGLASS_STRICT
 

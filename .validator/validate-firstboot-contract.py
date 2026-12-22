@@ -110,6 +110,12 @@ def main() -> int:
             raise SystemExit(
                 f"first-boot public-profile contract failed: bundle runner is missing {required}"
             )
+    # A step's inner shell sees only exported values, and an unexported one arrives there empty.
+    inner = "\n".join(re.findall(r"bash -lc '(.*?)\n\s*'", runner, re.DOTALL))
+    exported = set(re.findall(r"^export ([A-Z][A-Z0-9_]*)", runner, re.MULTILINE))
+    for name in sorted(set(re.findall(r"^([A-Z][A-Z0-9_]*)=", runner, re.MULTILINE)) - exported):
+        if re.search(rf"\$\{{?{name}\b", inner):
+            raise SystemExit(f"first-boot contract failed: the bundle runner does not export {name} to the shell that uses it")
     static_source = runner.find('. "${env_file}"')
     public_source = runner.find('while IFS= read -r public_env_line')
     runtime_source = runner.find('. "${runtime_env_file}"')

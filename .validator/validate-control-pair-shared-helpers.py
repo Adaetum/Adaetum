@@ -1258,7 +1258,9 @@ PHASE50_GITEA_SERVICE_PROBE_TIMEOUT_SECONDS=15
 PHASE50_WARNING_ONLY=0
 PHASE50_MODE=install
 BOOTSTRAP_DIAG_LOG_PATH=/dev/null
-CLUSTER_LOCAL_DOMAIN=cluster.local
+# Two different domains, as on a real cluster: the operator's own, and that of Services.
+CLUSTER_LOCAL_DOMAIN=operator.local
+KUBE_SERVICE_SUFFIX=svc.cluster.local
 GITEA_INTERNAL_SERVICE_NAME=gitea-http
 kubectl_bin=mock_kubectl
 COUNT_FILE="$(mktemp)"
