@@ -251,7 +251,12 @@ EnvironmentFile=-/etc/adaetum/agent.env
 EnvironmentFile=-/etc/adaetum/auth.env
 ExecStart=/usr/local/bin/adaetum-agent serve -listen 0.0.0.0:28443 -data-dir /var/lib/adaetum -token-file /etc/adaetum/agent-token $ADAETUM_AGENT_ARGS $ADAETUM_AUTH_ARGS
 Restart=on-failure
-RestartSec=5
+# The first-boot agent can race network and auth setup. Retry promptly at first,
+# then back off so a persistent startup error does not flood the console or churn
+# the host while the rest of bootstrap is still converging.
+RestartSec=5s
+RestartSteps=5
+RestartMaxDelaySec=60s
 PrivateTmp=true
 ProtectHome=true
 

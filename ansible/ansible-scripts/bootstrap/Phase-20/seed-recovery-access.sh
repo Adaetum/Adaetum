@@ -36,6 +36,10 @@ seed_recovery_access() {
   local auth_dir="${ADAETUM_AUTH_STATE_DIR:-/var/lib/adaetum/auth}"
   local seeded_marker="${auth_dir}/.recovery-seeded"
   local changed=0
+  local agent_active=0
+  local agent_stable_samples=0
+  local agent_pid=""
+  local current_agent_pid=""
 
   install -d -m 0750 "$(dirname "${token_file}")"
   local previous_token=""
@@ -65,13 +69,33 @@ seed_recovery_access() {
       fi
     done
     # An agent built before this change refuses a token shorter than 32 characters and exits.
-    # Never leave a host without its agent over that: put the previous token back.
+    # Never leave a host without its agent over that: put the previous token back. A single
+    # is-active result is not enough: systemd can report active briefly before the process
+    # exits and enters its five-second RestartSec loop. Require one MainPID to survive longer
+    # than that restart interval before accepting the new token.
     if [[ -n "${previous_token}" ]] && systemctl is-enabled --quiet adaetum-agent.service 2>/dev/null; then
       agent_active=0
+      agent_stable_samples=0
+      agent_pid=""
       for _ in {1..40}; do
-        if systemctl is-active --quiet adaetum-agent.service; then
-          agent_active=1
-          break
+        current_agent_pid="$(systemctl show --property=MainPID --value adaetum-agent.service 2>/dev/null || true)"
+        if systemctl is-active --quiet adaetum-agent.service \
+          && [[ "${current_agent_pid}" =~ ^[1-9][0-9]*$ ]]; then
+          if [[ "${current_agent_pid}" == "${agent_pid}" ]]; then
+            agent_stable_samples=$((agent_stable_samples + 1))
+          else
+            agent_pid="${current_agent_pid}"
+            agent_stable_samples=1
+          fi
+          # Polling is 0.5s; 12 matching samples prove the same process remained
+          # alive for at least 5.5s, beyond the unit's RestartSec=5 crash-loop window.
+          if (( agent_stable_samples >= 12 )); then
+            agent_active=1
+            break
+          fi
+        else
+          agent_pid=""
+          agent_stable_samples=0
         fi
         sleep 0.5
       done
