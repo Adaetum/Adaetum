@@ -50,13 +50,6 @@ jobs:
           restore-keys: |
             npm-${{ runner.os }}-
 
-      - name: Install go-task
-        uses: arduino/setup-task@v3.0.0
-        with:
-          # Authenticated, so the lookup of the latest task release is not rate limited
-          # by the shared runner address.
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Install Wrangler
         run: |
           npm install -g wrangler
@@ -475,28 +468,6 @@ jobs:
           rm -f "${deploy_log}"
           exit 1
 
-      - name: Build ansible bundle
-        run: |
-          set -euo pipefail
-          task bundle:build:external
-
-      - name: Upload ansible bundle to R2 via Worker
-        run: |
-          set -euo pipefail
-          # Route/Worker updates can take a moment to propagate after deploy.
-          tries=12
-          delay=10
-          i=1
-          while [ "${i}" -le "${tries}" ]; do
-            if task bundle:upload-r2:external; then
-              exit 0
-            fi
-            if [ "${i}" -eq "${tries}" ]; then
-              break
-            fi
-            echo "bundle upload attempt ${i}/${tries} failed; retrying in ${delay}s..."
-            sleep "${delay}"
-            i=$((i + 1))
-          done
-          echo "bundle upload failed after ${tries} attempts." >&2
-          exit 1
+      # The first-boot bundle is deliberately not published here. bootstrap-runtime.env names its
+      # checksum, and only setup (bundle:publish:external) publishes the two together: a copy built
+      # on this runner has another checksum, and first boot then refuses it.

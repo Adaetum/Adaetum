@@ -1,12 +1,6 @@
 version: "3"
 
 tasks:
-  build:external:
-    desc: External wrapper for bundle build (used by setup scripts)
-    deps: [':hooks:ensure']
-    cmds:
-      - task: build
-
   build:
     internal: true
     desc: Create a tarball of ansible bits for offline use
@@ -180,12 +174,6 @@ tasks:
 
         echo "[bundle:upload-r2] uploading (direct fallback) ${bundle} -> s3://${R2_BUCKET}/${r2_key}"
         RCLONE_CONFIG=/dev/null rclone copyto --log-level ERROR "${bundle}" "cluster_r2:${R2_BUCKET}/${r2_key}"
-
-  upload-r2:external:
-    desc: External wrapper for bundle upload (used by setup scripts)
-    deps: [':hooks:ensure']
-    cmds:
-      - task: upload-r2
 
   runtime-env:build:
     internal: true
