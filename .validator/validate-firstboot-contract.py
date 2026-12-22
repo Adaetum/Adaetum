@@ -52,8 +52,12 @@ def main() -> int:
     # The payload names the checksum of the bundle published beside it, which only setup has. A
     # workflow that publishes its own copy replaces it with one first boot must refuse.
     for workflow in sorted(WORKFLOWS.glob("*.yml")):
-        if re.search(r"^[^#\n]*(runtime-env:|bootstrap-runtime\.env)", workflow.read_text(encoding="utf-8"), re.MULTILINE):
-            raise SystemExit(f"first-boot contract failed: {workflow.name} publishes the runtime payload without its bundle")
+        if re.search(
+            r"^[^#\n]*(runtime-env:|bootstrap-runtime\.env|bundle:(upload|publish)|publish-bundle)",
+            workflow.read_text(encoding="utf-8"),
+            re.MULTILINE,
+        ):
+            raise SystemExit(f"first-boot contract failed: {workflow.name} publishes the bundle or its payload on its own")
     for required in (
         "install_homebrew()",
         'retry_cmd "install/update Homebrew" install_homebrew',
