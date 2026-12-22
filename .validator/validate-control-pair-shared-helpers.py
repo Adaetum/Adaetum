@@ -696,13 +696,35 @@ def validate_phase70_realization_gate() -> list[str]:
     phase_60_functions = functions(PHASE_60)
     gitops_settle_helper = phase_60_functions.get("wait_for_gitea_gitops_settle")
     gitops_fingerprint_helper = phase_60_functions.get("gitops_progress_fingerprint")
+    gitea_crashloop_helper = phase_60_functions.get("gitea_crashloop_failure")
+    gitea_restart_observation_helper = phase_60_functions.get(
+        "gitea_container_restart_observation"
+    )
+    gitea_deployment_ready_helper = phase_60_functions.get("gitea_deployment_ready")
     registry_wait_helper = phase_60_functions.get(
         "wait_for_gitea_registry_bootstrap_path"
     )
     if gitops_settle_helper and not gitops_fingerprint_helper:
         failures.append("Phase 60 GitOps wait must define gitops_progress_fingerprint")
-    if gitops_settle_helper and gitops_fingerprint_helper:
-        script = gitops_fingerprint_helper + "\n" + gitops_settle_helper + r'''
+    if (
+        gitops_settle_helper
+        and gitops_fingerprint_helper
+        and gitea_crashloop_helper
+        and gitea_restart_observation_helper
+        and gitea_deployment_ready_helper
+    ):
+        wait_helpers = (
+            gitops_fingerprint_helper
+            + "\n"
+            + gitea_restart_observation_helper
+            + "\n"
+            + gitea_crashloop_helper
+            + "\n"
+            + gitea_deployment_ready_helper
+            + "\n"
+            + gitops_settle_helper
+        )
+        script = wait_helpers + r'''
 set -euo pipefail
 kubectl_bin=mock_kubectl
 PHASE60_GITEA_GITOPS_SETTLE_TIMEOUT_SECONDS=30
@@ -712,18 +734,28 @@ printf '%s' 0 >"${STATE_FILE}"
 
 mock_kubectl() {
   local field="${*: -1}"
-  # Progress-fingerprint calls (applications list, pod list) are not observations.
-  if [[ "$*" == *"applications.argoproj.io"* || "$*" == *"get pods"* ]]; then
+  if [[ "$*" == *"restartCount"* ]]; then
+    return 0
+  elif [[ "$*" == *"spec.replicas"* ]]; then
+    printf '1/1/1/1/1/1'
+    return 0
+  elif [[ "$*" == *"get pods"* || "$*" == *"get deployment gitea"* ]]; then
     printf 'steady'
     return 0
   fi
   local call_count=""
   local observation=""
   local state=""
+  if [[ "${field}" == "jsonpath={.status.sync.status}/"* ]]; then
+    printf 'stable-app-fingerprint'
+    return 0
+  fi
   call_count="$(cat "${STATE_FILE}")"
-  call_count=$((call_count + 1))
-  printf '%s' "${call_count}" >"${STATE_FILE}"
-  observation=$(((call_count - 1) / 3))
+  if [[ "${field}" == "jsonpath={.status.sync.status}" ]]; then
+    call_count=$((call_count + 1))
+    printf '%s' "${call_count}" >"${STATE_FILE}"
+  fi
+  observation="${call_count}"
   case "${observation}" in
     0) state="Synced Healthy Succeeded" ;;
     1) state="OutOfSync Progressing Running" ;;
@@ -745,7 +777,7 @@ sleep() { :; }
 gitea_debug_dump() { DEBUG_REASON="$1"; }
 
 wait_for_gitea_gitops_settle
-[[ "$(cat "${STATE_FILE}")" -ge 12 ]]
+[[ "$(cat "${STATE_FILE}")" -ge 3 ]]
 [[ -z "${DEBUG_REASON}" ]]
 rm -f "${STATE_FILE}"
 '''
@@ -761,29 +793,31 @@ rm -f "${STATE_FILE}"
             detail = result.stderr.strip() or result.stdout.strip() or "unknown failure"
             failures.append(f"Gitea GitOps settle behavior failed: {detail}")
 
-        # A slow install that keeps changing must outlast the stall window; a stuck one must
-        # fail with the stall message once nothing has changed for the whole window.
-        stuck = gitops_fingerprint_helper + "\n" + gitops_settle_helper + r'''
+        # Only Gitea's own rollout milestones should keep a slow install moving.
+        stuck = wait_helpers + r'''
 set -euo pipefail
 kubectl_bin=mock_kubectl
 PHASE60_GITEA_GITOPS_SETTLE_TIMEOUT_SECONDS=20
 PHASE60_GITEA_GITOPS_MAX_SECONDS=1000
 DEBUG_REASON=""
 mock_kubectl() {
-  case "$*" in
-    *applications.argoproj.io*|*"get pods"*) printf 'steady' ;;
-    *sync.status*) printf Synced ;;
-    *health.status*) printf Progressing ;;
-    *operationState.phase*) printf Succeeded ;;
-    *) printf 'steady' ;;
-  esac
+  local field="${*: -1}"
+  if [[ "$*" == *"restartCount"* ]]; then return 0; fi
+  if [[ "$*" == *"spec.replicas"* ]]; then printf '1/1/1/1/1/1'; return 0
+  elif [[ "$*" == *"get pods"* || "$*" == *"get deployment gitea"* || "${field}" == "jsonpath={.status.sync.status}/"* ]]; then
+    printf steady
+  elif [[ "${field}" == "jsonpath={.status.sync.status}" ]]; then printf Synced
+  elif [[ "${field}" == "jsonpath={.status.health.status}" ]]; then printf Progressing
+  elif [[ "${field}" == "jsonpath={.status.operationState.phase}" ]]; then printf Succeeded
+  else return 1
+  fi
 }
 sleep() { :; }
 gitea_debug_dump() { DEBUG_REASON="$1"; }
 if wait_for_gitea_gitops_settle 2>/dev/null; then exit 1; fi
 [[ "${DEBUG_REASON}" == "gitops-application-stalled" ]]
 '''
-        moving = gitops_fingerprint_helper + "\n" + gitops_settle_helper + r'''
+        moving = wait_helpers + r'''
 set -euo pipefail
 kubectl_bin=mock_kubectl
 PHASE60_GITEA_GITOPS_SETTLE_TIMEOUT_SECONDS=20
@@ -793,23 +827,78 @@ COUNTER="$(mktemp)"
 printf 0 >"${COUNTER}"
 bump() { printf '%s' $(( $(cat "${COUNTER}") + 1 )) >"${COUNTER}"; cat "${COUNTER}"; }
 mock_kubectl() {
-  # State lives in a file because the wait calls kubectl inside command substitutions.
-  case "$*" in
-    *applications.argoproj.io*|*"get pods"*) bump ;;
-    *sync.status*) printf Synced ;;
-    *health.status*)
-      # Still Progressing for far longer than the stall window, then Healthy.
-      if (( $(cat "${COUNTER}") > 200 )); then printf Healthy; else printf Progressing; fi ;;
-    *operationState.phase*) printf Succeeded ;;
-    *) printf steady ;;
-  esac
+  local field="${*: -1}"
+  if [[ "$*" == *"restartCount"* ]]; then return 0; fi
+  if [[ "$*" == *"spec.replicas"* ]]; then printf '1/1/1/1/1/1'; return 0
+  elif [[ "$*" == *"get pods"* ]]; then printf steady
+  elif [[ "$*" == *"get deployment gitea"* ]]; then bump
+  elif [[ "${field}" == "jsonpath={.status.sync.status}/"* ]]; then printf stable-app-fingerprint
+  elif [[ "${field}" == "jsonpath={.status.sync.status}" ]]; then printf Synced
+  elif [[ "${field}" == "jsonpath={.status.health.status}" ]]; then
+    # The Gitea Deployment state continues changing past the idle window.
+    if (( $(cat "${COUNTER}") > 5 )); then printf Healthy; else printf Progressing; fi
+  elif [[ "${field}" == "jsonpath={.status.operationState.phase}" ]]; then printf Succeeded
+  else return 1
+  fi
 }
 sleep() { :; }
 gitea_debug_dump() { DEBUG_REASON="$1"; }
 wait_for_gitea_gitops_settle >/dev/null
 [[ -z "${DEBUG_REASON}" ]]
 '''
-        for name, case_script in (("stuck", stuck), ("moving", moving)):
+        crashloop = wait_helpers + r'''
+set -euo pipefail
+kubectl_bin=mock_kubectl
+PHASE60_GITEA_GITOPS_SETTLE_TIMEOUT_SECONDS=1000
+DEBUG_REASON=""
+mock_kubectl() {
+  local field="${*: -1}"
+  if [[ "$*" == *"restartCount"* ]]; then
+    printf 'gitea-abc|gitea|3|false|CrashLoopBackOff|Error\n'
+  elif [[ "$*" == *"spec.replicas"* ]]; then
+    printf '1/1/1/1/1/1'
+    return 0
+  elif [[ "$*" == *"get pods"* || "$*" == *"get deployment gitea"* || "${field}" == "jsonpath={.status.sync.status}/"* ]]; then
+    printf steady
+  elif [[ "${field}" == "jsonpath={.status.sync.status}" ]]; then printf Synced
+  elif [[ "${field}" == "jsonpath={.status.health.status}" ]]; then printf Progressing
+  elif [[ "${field}" == "jsonpath={.status.operationState.phase}" ]]; then printf Succeeded
+  else return 1
+  fi
+}
+sleep() { :; }
+gitea_debug_dump() { DEBUG_REASON="$1"; }
+if wait_for_gitea_gitops_settle >/dev/null 2>&1; then exit 1; fi
+[[ "${DEBUG_REASON}" == "gitops-gitea-crashloop" ]]
+'''
+        unknown = wait_helpers + r'''
+set -euo pipefail
+kubectl_bin=mock_kubectl
+PHASE60_GITEA_GITOPS_SETTLE_TIMEOUT_SECONDS=20
+DEBUG_REASON=""
+mock_kubectl() {
+  local field="${*: -1}"
+  if [[ "$*" == *"restartCount"* ]]; then return 0
+  elif [[ "$*" == *"spec.replicas"* ]]; then printf '1/1/1/1/1/1'; return 0
+  elif [[ "$*" == *"get deployment gitea"* ]]; then return 1
+  elif [[ "$*" == *"get pods"* || "${field}" == "jsonpath={.status.sync.status}/"* ]]; then printf steady
+  elif [[ "${field}" == "jsonpath={.status.sync.status}" ]]; then printf Synced
+  elif [[ "${field}" == "jsonpath={.status.health.status}" ]]; then printf Progressing
+  elif [[ "${field}" == "jsonpath={.status.operationState.phase}" ]]; then printf Succeeded
+  else return 1
+  fi
+}
+sleep() { :; }
+gitea_debug_dump() { DEBUG_REASON="$1"; }
+if wait_for_gitea_gitops_settle 2>/dev/null; then exit 1; fi
+[[ "${DEBUG_REASON}" == "gitops-observation-unavailable" ]]
+'''
+        for name, case_script in (
+            ("stuck", stuck),
+            ("moving", moving),
+            ("crashloop", crashloop),
+            ("unobservable", unknown),
+        ):
             case_result = subprocess.run(
                 ["bash", "-c", case_script],
                 cwd=REPOSITORY_ROOT,
@@ -856,7 +945,8 @@ wait_for_gitea_registry_bootstrap_path
     for required in (
         "PHASE60_WARNING_ONLY=0",
         'PHASE60_GITEA_ROLLOUT_TIMEOUT="${PHASE70_GITEA_ROLLOUT_TIMEOUT:-120s}"',
-        'PHASE60_GITEA_GITOPS_SETTLE_TIMEOUT_SECONDS="${PHASE70_GITEA_GITOPS_SETTLE_TIMEOUT_SECONDS:-600}"',
+        'PHASE60_GITEA_GITOPS_SETTLE_TIMEOUT_SECONDS="${PHASE70_GITEA_GITOPS_SETTLE_TIMEOUT_SECONDS:-180}"',
+        'PHASE60_GITEA_GITOPS_MAX_SECONDS="${PHASE70_GITEA_GITOPS_MAX_SECONDS:-1800}"',
         "PHASE60_GITEA_ROLLOUT_ATTEMPTS=1",
         "PHASE60_GITEA_ROLLOUT_RESTART_ON_FAIL=0",
         "GitOps handoff verification failed; stopping before realization checks",

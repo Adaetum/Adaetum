@@ -33,7 +33,7 @@ PHASE60_GITEA_ROLLOUT_TIMEOUT="${PHASE60_GITEA_ROLLOUT_TIMEOUT:-600s}"
 PHASE60_GITEA_PROGRESS_DEADLINE_SECONDS="${PHASE60_GITEA_PROGRESS_DEADLINE_SECONDS:-1800}"
 PHASE60_GITEA_ROLLOUT_ATTEMPTS="${PHASE60_GITEA_ROLLOUT_ATTEMPTS:-2}"
 PHASE60_GITEA_ROLLOUT_RESTART_ON_FAIL="${PHASE60_GITEA_ROLLOUT_RESTART_ON_FAIL:-1}"
-PHASE60_GITEA_GITOPS_SETTLE_TIMEOUT_SECONDS="${PHASE60_GITEA_GITOPS_SETTLE_TIMEOUT_SECONDS:-600}"
+PHASE60_GITEA_GITOPS_SETTLE_TIMEOUT_SECONDS="${PHASE60_GITEA_GITOPS_SETTLE_TIMEOUT_SECONDS:-180}"
 PHASE60_GITEA_REGISTRY_ATTEMPTS="${PHASE60_GITEA_REGISTRY_ATTEMPTS:-12}"
 PHASE60_GITEA_REGISTRY_RETRY_DELAY="${PHASE60_GITEA_REGISTRY_RETRY_DELAY:-5}"
 PHASE60_GITEA_DEBUG_LOG="${PHASE60_GITEA_DEBUG_LOG:-${PHASE60_LOG_FILE}}"
@@ -2362,44 +2362,107 @@ wait_for_gitea_rollout() {
 }
 
 
-# A fresh node pulls images and starts dozens of apps after the Gitea takeover, and that
-# takes as long as the network and disk allow. So this does not give up on a clock: it
-# gives up when nothing has changed for PHASE60_GITEA_GITOPS_SETTLE_TIMEOUT_SECONDS (a
-# stall), or after PHASE60_GITEA_GITOPS_MAX_SECONDS as a last-resort ceiling.
-# "Progress" is any change in the Argo CD applications' sync/health or in how many pods are
-# in each phase, so a slow-but-moving install keeps going and a stuck one still fails.
+# Watch only Gitea's handoff state. Cluster-wide pod counts let unrelated apps
+# disguise a stalled Gitea rollout, while restart counts alone are churn, not
+# progress. The idle limit is a short backstop; forward movement in the Gitea
+# Application, Deployment, or pod readiness resets it.
 gitops_progress_fingerprint() {
-  local apps pods
-  apps="$("${kubectl_bin}" -n argocd get applications.argoproj.io -o jsonpath='{range .items[*]}{.metadata.name}={.status.sync.status}/{.status.health.status}/{.status.operationState.phase};{end}' 2>/dev/null)" || return 1
-  pods="$("${kubectl_bin}" get pods -A --no-headers 2>/dev/null)" || return 1
-  printf '%s\n%s\n' "${apps}" "$(printf '%s\n' "${pods}" | awk '{print $4}' | sort | uniq -c)" | cksum
+  local application deployment pods
+  application="$("${kubectl_bin}" -n argocd get application gitea \
+    -o jsonpath='{.status.sync.status}/{.status.health.status}/{.status.operationState.phase}/{.status.sync.revision}/{.status.operationState.startedAt}/{.status.operationState.finishedAt}' \
+    2>/dev/null)" || return 1
+  deployment="$("${kubectl_bin}" -n gitea get deployment gitea \
+    -o jsonpath='{.metadata.generation}/{.status.observedGeneration}/{.status.updatedReplicas}/{.status.readyReplicas}/{.status.availableReplicas}/{.status.unavailableReplicas}/{range .status.conditions[*]}{.type}={.status}:{.reason};{end}' \
+    2>/dev/null)" || return 1
+  pods="$("${kubectl_bin}" -n gitea get pods -l app.kubernetes.io/name=gitea \
+    -o jsonpath='{range .items[*]}{.status.phase}/{range .status.containerStatuses[*]}{.ready}:{.state.waiting.reason};{end};{end}' \
+    2>/dev/null)" || return 1
+  printf '%s\n%s\n%s\n' "${application}" "${deployment}" "${pods}" | cksum
+}
+
+gitea_container_restart_observation() {
+  "${kubectl_bin}" -n gitea get pods -l app.kubernetes.io/name=gitea \
+    -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{range .status.containerStatuses[*]}{.name}{"|"}{.restartCount}{"|"}{.ready}{"|"}{.state.waiting.reason}{"|"}{.lastState.terminated.reason}{"\n"}{end}{end}' \
+    2>/dev/null
+}
+
+gitea_crashloop_failure() {
+  local observations="${1:-}"
+  local pod_name="" container_name="" restarts="" ready="" waiting="" previous_exit=""
+
+  while IFS='|' read -r pod_name container_name restarts ready waiting previous_exit; do
+    [[ "${restarts}" =~ ^[0-9]+$ ]] || continue
+    if [[ "${waiting}" == "CrashLoopBackOff" && "${restarts}" -ge 3 ]]; then
+      printf '%s/%s is in CrashLoopBackOff after %s restarts (previous exit=%s, ready=%s)' \
+        "${pod_name}" "${container_name}" "${restarts}" "${previous_exit:-unknown}" "${ready:-false}"
+      return 0
+    fi
+  done <<<"${observations}"
+  return 1
+}
+
+gitea_deployment_ready() {
+  local observed=""
+  local generation="" observed_generation="" desired="" updated="" ready="" available=""
+  observed="$("${kubectl_bin}" -n gitea get deployment gitea \
+    -o jsonpath='{.metadata.generation}/{.status.observedGeneration}/{.spec.replicas}/{.status.updatedReplicas}/{.status.readyReplicas}/{.status.availableReplicas}' \
+    2>/dev/null)" || return 1
+  IFS='/' read -r generation observed_generation desired updated ready available <<<"${observed}"
+  [[ "${generation}" =~ ^[0-9]+$ ]] || return 1
+  [[ "${observed_generation}" =~ ^[0-9]+$ ]] || return 1
+  [[ "${desired}" =~ ^[0-9]+$ ]] || desired=1
+  [[ "${updated}" =~ ^[0-9]+$ ]] || updated=0
+  [[ "${ready}" =~ ^[0-9]+$ ]] || ready=0
+  [[ "${available}" =~ ^[0-9]+$ ]] || available=0
+  (( observed_generation >= generation && updated >= desired && ready >= desired && available >= desired ))
 }
 
 wait_for_gitea_gitops_settle() {
   local stall_seconds="${PHASE60_GITEA_GITOPS_SETTLE_TIMEOUT_SECONDS}"
-  local max_seconds="${PHASE60_GITEA_GITOPS_MAX_SECONDS:-3600}"
+  local max_seconds="${PHASE60_GITEA_GITOPS_MAX_SECONDS:-1800}"
   local poll_seconds=5
   local elapsed=0
   local stalled=0
+  local unknown_seconds=0
+  local heartbeat_seconds=30
   local stable_observations=0
   local sync_status=""
   local health_status=""
   local operation_phase=""
   local fingerprint=""
   local last_fingerprint=""
+  local restart_failure=""
+  local restart_observation=""
+  local last_restart_observation=""
+  local observation_known=0
 
-  [[ "${stall_seconds}" =~ ^[0-9]+$ ]] && (( stall_seconds > 0 )) || stall_seconds=600
-  [[ "${max_seconds}" =~ ^[0-9]+$ ]] && (( max_seconds > 0 )) || max_seconds=3600
+  [[ "${stall_seconds}" =~ ^[0-9]+$ ]] && (( stall_seconds > 0 )) || stall_seconds=180
+  [[ "${max_seconds}" =~ ^[0-9]+$ ]] && (( max_seconds > 0 )) || max_seconds=1800
 
   # Argo can briefly retain the previous Healthy status while it observes the
   # ApplicationSet takeover. Require two consecutive settled observations so
-  # deployment readiness is checked against the adopted desired state.
+  # Deployment readiness and container stability are checked against the
+  # adopted desired state, rather than trusting a stale Argo health snapshot.
   while (( elapsed < max_seconds )); do
+    restart_observation=""
+    if restart_observation="$(gitea_container_restart_observation)"; then
+      if [[ -n "${restart_observation}" && "${restart_observation}" != "${last_restart_observation}" ]]; then
+        echo "[phase60] Gitea container state changed: $(printf '%s' "${restart_observation}" | tr '\n' ';' | cut -c1-240) (restart churn is not forward progress)"
+        last_restart_observation="${restart_observation}"
+      fi
+    fi
+    if restart_failure="$(gitea_crashloop_failure "${restart_observation}")"; then
+      echo "[phase60] Gitea is not progressing: ${restart_failure}" >&2
+      gitea_debug_dump "gitops-gitea-crashloop"
+      return 1
+    fi
+
     sync_status="$("${kubectl_bin}" -n argocd get application gitea -o jsonpath='{.status.sync.status}' 2>/dev/null || true)"
     health_status="$("${kubectl_bin}" -n argocd get application gitea -o jsonpath='{.status.health.status}' 2>/dev/null || true)"
     operation_phase="$("${kubectl_bin}" -n argocd get application gitea -o jsonpath='{.status.operationState.phase}' 2>/dev/null || true)"
 
-    if [[ "${sync_status}" == "Synced" && "${health_status}" == "Healthy" && "${operation_phase}" != "Running" ]]; then
+    if [[ "${sync_status}" == "Synced" && "${health_status}" == "Healthy" && "${operation_phase}" != "Running" ]] \
+      && gitea_deployment_ready; then
       stable_observations=$((stable_observations + 1))
       if (( stable_observations >= 2 )); then
         echo "[phase60] Gitea GitOps application settled (sync=${sync_status}, health=${health_status})"
@@ -2407,27 +2470,43 @@ wait_for_gitea_gitops_settle() {
       fi
     else
       stable_observations=0
-      if ! fingerprint="$(gitops_progress_fingerprint)"; then
-        echo "[phase60] warning: GitOps progress observation failed; state is unknown, not unchanged" >&2
+      observation_known=0
+      if fingerprint="$(gitops_progress_fingerprint)"; then
+        observation_known=1
+        unknown_seconds=0
+      else
+        fingerprint=""
+        unknown_seconds=$((unknown_seconds + poll_seconds))
+        echo "[phase60] warning: Gitea progress observation failed; state is unknown, not unchanged" >&2
       fi
-      if [[ "${fingerprint}" != "${last_fingerprint}" ]]; then
+      if (( observation_known )) && [[ "${fingerprint}" != "${last_fingerprint}" ]]; then
         last_fingerprint="${fingerprint}"
         stalled=0
+        echo "[phase60] Gitea progress observed (sync=${sync_status:-missing}, health=${health_status:-missing}, operation=${operation_phase:-none})"
       fi
-      echo "[phase60] waiting for Gitea GitOps takeover (sync=${sync_status:-missing}, health=${health_status:-missing}, operation=${operation_phase:-none}, no change for ${stalled}s of ${stall_seconds}s)"
       if (( stalled >= stall_seconds )); then
-        echo "[phase60] Gitea GitOps application made no progress for ${stall_seconds}s (sync=${sync_status:-missing}, health=${health_status:-missing}, operation=${operation_phase:-none})" >&2
+        echo "[phase60] Gitea GitOps handoff made no forward progress for ${stall_seconds}s (sync=${sync_status:-missing}, health=${health_status:-missing}, operation=${operation_phase:-none})" >&2
         gitea_debug_dump "gitops-application-stalled"
         return 1
+      fi
+      if (( unknown_seconds >= stall_seconds )); then
+        echo "[phase60] Gitea handoff state could not be observed for ${unknown_seconds}s; refusing to treat missing telemetry as progress" >&2
+        gitea_debug_dump "gitops-observation-unavailable"
+        return 1
+      fi
+      if (( elapsed % heartbeat_seconds == 0 )); then
+        echo "[phase60] Gitea handoff still settling (sync=${sync_status:-missing}, health=${health_status:-missing}, operation=${operation_phase:-none}, no forward progress for ${stalled}s/${stall_seconds}s, unobservable=${unknown_seconds}s)"
       fi
     fi
 
     sleep "${poll_seconds}"
     elapsed=$((elapsed + poll_seconds))
-    stalled=$((stalled + poll_seconds))
+    if (( observation_known )); then
+      stalled=$((stalled + poll_seconds))
+    fi
   done
 
-  echo "[phase60] Gitea GitOps application did not settle within ${max_seconds}s (sync=${sync_status:-missing}, health=${health_status:-missing}, operation=${operation_phase:-none})" >&2
+  echo "[phase60] Gitea GitOps handoff exceeded its ${max_seconds}s safety ceiling (sync=${sync_status:-missing}, health=${health_status:-missing}, operation=${operation_phase:-none})" >&2
   gitea_debug_dump "gitops-application-not-settled"
   return 1
 }

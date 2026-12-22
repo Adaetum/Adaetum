@@ -188,15 +188,46 @@ func TestSavedValidCredentialsAreReusedWithoutAskingForAnything(t *testing.T) {
 	}
 	s := step(f, store, apis(t, []string{"cfat_saved"}, []string{"tskey-saved"}, devices))
 	env := &engine.Env{}
-	// No answers at all: any secret prompt would fail with ErrNoAnswer.
-	if err := apply(t, s, env, nil); err != nil {
+	ui := &retryUI{}
+	if err := s.Apply(context.Background(), env, ui); err != nil {
 		t.Fatal(err)
 	}
 	if env.Secret("cloudflare_token") != "cfat_saved" || env.Value("overlay_domain") != "tail1234.ts.net" {
 		t.Fatalf("%v %v", env.Secrets, env.Values)
 	}
+	sawTailscaleReuse := false
+	for _, screen := range ui.screens {
+		sawTailscaleReuse = sawTailscaleReuse || screen.ID == "tailscale-reuse-token"
+	}
+	if !sawTailscaleReuse {
+		t.Fatal("the saved Tailscale token was reused without asking")
+	}
 	if f.Ran("python3 ./tasks/scripts/bootstrap-tailscale.py --user-token-stdin --tailnet tail1234.ts.net --cluster-tag tag:cluster --create") {
 		t.Error("an OAuth client that was already saved was created again")
+	}
+}
+
+func TestDecliningTheSavedTailscaleTokenAsksForANewOne(t *testing.T) {
+	store := &secrets.Memory{}
+	ns := "github.com/alice/adaetum-cluster"
+	store.Set(ns, keyTailscale, "tskey-saved")
+	s := step(runner(), store, apis(t, []string{"cfat_good"}, []string{"tskey-saved", "tskey-good"}, devices))
+	answers := map[string]string{
+		"cloudflare-token":      "cfat_good",
+		"cloudflare-zone":       "example.com",
+		"tailscale-reuse-token": "no",
+		"tailscale-token":       "tskey-good",
+		"tailscale-tailnet":     "tail1234.ts.net",
+	}
+	env := &engine.Env{}
+	if err := apply(t, s, env, answers); err != nil {
+		t.Fatal(err)
+	}
+	if env.Secret("tailscale_token") != "tskey-good" {
+		t.Fatalf("the declined token was used: %q", env.Secret("tailscale_token"))
+	}
+	if v, _ := store.Get(ns, keyTailscale); v != "" {
+		t.Fatal("the declined token was kept in the credential store")
 	}
 }
 

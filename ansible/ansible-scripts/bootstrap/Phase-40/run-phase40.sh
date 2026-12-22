@@ -403,7 +403,9 @@ repair_longhorn_if_unready() {
   if [[ "${state}" == "mismatch" && "${mode}" == "reset" ]] && bool_is_true "${BOOTSTRAP_LONGHORN_FORCE_NODE_RESET}"; then
     echo "[phase40] Forcing Longhorn node reset for ${node_name}" >&2
     "${kubectl_bin}" -n "${LONGHORN_NAMESPACE}" delete nodes.longhorn.io "${node_name}" --wait=false >/dev/null 2>&1 || true
-    sleep 5
+    if ! "${kubectl_bin}" -n "${LONGHORN_NAMESPACE}" wait --for=delete "nodes.longhorn.io/${node_name}" --timeout=30s; then
+      echo "[phase40] Longhorn node deletion was not observed within 30s; continuing with component restart" >&2
+    fi
     restart_longhorn_components
   fi
 

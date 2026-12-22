@@ -285,7 +285,6 @@ ensure_authentik_admin_password_phase90() {
   local openbao_token=""
   local admin_username=""
   local admin_password=""
-  local attempt=0
   local reconcile_output=""
 
   if [[ -z "${kubectl_bin}" ]]; then
@@ -328,13 +327,8 @@ ensure_authentik_admin_password_phase90() {
   fi
 
   echo "[phase90] waiting for deploy/${deployment_name} before applying final Authentik admin password"
-  for attempt in $(seq 1 60); do
-    if "${kubectl_bin}" -n authentik get deployment "${deployment_name}" >/dev/null 2>&1; then
-      break
-    fi
-    sleep 10
-  done
-  if ! "${kubectl_bin}" -n authentik get deployment "${deployment_name}" >/dev/null 2>&1; then
+  if ! "${kubectl_bin}" -n authentik wait --for=create "deployment/${deployment_name}" \
+    --timeout="${PHASE90_AUTHENTIK_DEPLOYMENT_CREATE_TIMEOUT:-10m}" >/dev/null 2>&1; then
     echo "[phase90] Authentik deployment ${deployment_name} was not created in time" >&2
     return 1
   fi

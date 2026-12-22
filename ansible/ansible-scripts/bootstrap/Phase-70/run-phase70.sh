@@ -451,7 +451,8 @@ run_gitops_realization_checks_phase70() {
     PHASE60_RECONCILE_ONLY=1 \
     PHASE60_WARNING_ONLY=0 \
     PHASE60_GITEA_ROLLOUT_TIMEOUT="${PHASE70_GITEA_ROLLOUT_TIMEOUT:-120s}" \
-    PHASE60_GITEA_GITOPS_SETTLE_TIMEOUT_SECONDS="${PHASE70_GITEA_GITOPS_SETTLE_TIMEOUT_SECONDS:-600}" \
+    PHASE60_GITEA_GITOPS_SETTLE_TIMEOUT_SECONDS="${PHASE70_GITEA_GITOPS_SETTLE_TIMEOUT_SECONDS:-180}" \
+    PHASE60_GITEA_GITOPS_MAX_SECONDS="${PHASE70_GITEA_GITOPS_MAX_SECONDS:-1800}" \
     PHASE60_GITEA_ROLLOUT_ATTEMPTS=1 \
     PHASE60_GITEA_ROLLOUT_RESTART_ON_FAIL=0 \
     bash "${phase60_script}"
@@ -654,7 +655,6 @@ ensure_authentik_admin_password_phase70() {
   local openbao_token=""
   local admin_username=""
   local admin_password=""
-  local attempt=0
   local reconcile_output=""
 
   if [[ -z "${kubectl_bin}" ]]; then
@@ -697,13 +697,8 @@ ensure_authentik_admin_password_phase70() {
   fi
 
   echo "[phase70] waiting for deploy/${deployment_name} before applying final Authentik admin password"
-  for attempt in $(seq 1 60); do
-    if "${kubectl_bin}" -n authentik get deployment "${deployment_name}" >/dev/null 2>&1; then
-      break
-    fi
-    sleep 10
-  done
-  if ! "${kubectl_bin}" -n authentik get deployment "${deployment_name}" >/dev/null 2>&1; then
+  if ! "${kubectl_bin}" -n authentik wait --for=create "deployment/${deployment_name}" \
+    --timeout="${PHASE70_AUTHENTIK_DEPLOYMENT_CREATE_TIMEOUT:-10m}" >/dev/null 2>&1; then
     echo "[phase70] Authentik deployment ${deployment_name} was not created in time" >&2
     return 1
   fi

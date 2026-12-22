@@ -449,8 +449,16 @@ func (f *flow) tailscale(ctx context.Context, existing platform.Profile) (string
 	if tok := f.saved(keyTailscale); tok != "" {
 		f.say("Found a saved Tailscale setup token in " + f.store.Name() + "; validating it before reuse.")
 		if t, err := f.s.API.Tailnets(ctx, tok); err == nil {
-			token, tailnets = tok, t
-			f.say("Reusing the validated Tailscale access token.")
+			switch err := engine.ApproveScreen(ctx, f.ui, savedTailscaleTokenScreen()); {
+			case err == nil:
+				token, tailnets = tok, t
+				f.say("Reusing the validated Tailscale access token.")
+			case errors.Is(err, engine.ErrDeclined):
+				f.say("Not reusing the saved Tailscale token.")
+				f.forget(keyTailscale)
+			default:
+				return "", err
+			}
 		} else {
 			f.say("The saved Tailscale token is invalid and was removed.")
 			f.forget(keyTailscale)
@@ -513,6 +521,21 @@ func (f *flow) tailscale(ctx context.Context, existing platform.Profile) (string
 		f.ensureTailnetHTTPS(ctx, token)
 	}
 	return tailnet, nil
+}
+
+// savedTailscaleTokenScreen asks before reusing an earlier one-day API token.
+// Declining forgets the local saved copy, but does not revoke the token in
+// Tailscale; durable OAuth clients may still be enough for a normal rerun.
+func savedTailscaleTokenScreen() engine.Screen {
+	return engine.Screen{
+		ID: "tailscale-reuse-token", Title: "Use the saved Tailscale token?",
+		Intro: "Setup found a Tailscale API token from an earlier run and it can still read your tailnet. It may expire soon or have permissions that are no longer needed.",
+		Steps: []engine.Instruction{
+			{Text: "Choose Don't reuse if you are unsure. Setup will use saved OAuth clients if possible, or ask for a new API token."},
+			{Text: "The old token is not revoked. Remove it in Tailscale Admin → Keys if you no longer need it."},
+		},
+		YesLabel: "Use it", NoLabel: "Don't reuse",
+	}
 }
 
 // httpsSteps is shown whenever setup cannot turn the setting on itself.
