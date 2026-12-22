@@ -534,7 +534,8 @@ func savedTailscaleTokenScreen() engine.Screen {
 			{Text: "Choose Don't reuse if you are unsure. Setup will use saved OAuth clients if possible, or ask for a new API token."},
 			{Text: "The old token is not revoked. Remove it in Tailscale Admin → Keys if you no longer need it."},
 		},
-		YesLabel: "Use it", NoLabel: "Don't reuse",
+		// A headless run must not treat missing consent as approval.
+		Default: "no", YesLabel: "Use it", NoLabel: "Don't reuse",
 	}
 }
 

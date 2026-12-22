@@ -177,7 +177,7 @@ func TestAFirstRunKeepsProviderCredentialsInMemory(t *testing.T) {
 	}
 }
 
-func TestSavedValidCredentialsAreReusedWithoutAskingForAnything(t *testing.T) {
+func TestSavedValidCredentialsAreReusedAfterTailscaleConsent(t *testing.T) {
 	f := runner(sys.Rule{Prefix: "python3 ./tasks/scripts/configure-platform-profile.py --show",
 		Result: ok("domain=example.com\noverlay_domain=tail1234.ts.net\n")})
 	store := &secrets.Memory{}
@@ -202,8 +202,36 @@ func TestSavedValidCredentialsAreReusedWithoutAskingForAnything(t *testing.T) {
 	if !sawTailscaleReuse {
 		t.Fatal("the saved Tailscale token was reused without asking")
 	}
+	if env.Secret("tailscale_token") != "tskey-saved" {
+		t.Fatalf("the approved saved token was not reused: %q", env.Secret("tailscale_token"))
+	}
 	if f.Ran("python3 ./tasks/scripts/bootstrap-tailscale.py --user-token-stdin --tailnet tail1234.ts.net --cluster-tag tag:cluster --create") {
 		t.Error("an OAuth client that was already saved was created again")
+	}
+}
+
+func TestHeadlessDeclinesSavedTailscaleTokenWithoutExplicitConsent(t *testing.T) {
+	store := &secrets.Memory{}
+	ns := "github.com/alice/adaetum-cluster"
+	for key, value := range map[string]string{
+		keyCloudflare: "cfat_saved", keyTailscale: "tskey-saved",
+		keyOAuthID: "id", keyOAuthSecret: "sec",
+		keyOperatorID: "oid", keyOperatorSec: "osec",
+	} {
+		store.Set(ns, key, value)
+	}
+	f := runner(sys.Rule{Prefix: "python3 ./tasks/scripts/configure-platform-profile.py --show",
+		Result: ok("domain=example.com\noverlay_domain=tail1234.ts.net\n")})
+	s := step(f, store, apis(t, []string{"cfat_saved"}, []string{"tskey-saved"}, devices))
+	env := &engine.Env{}
+	if err := s.Apply(context.Background(), env, engine.Headless{}); err != nil {
+		t.Fatal(err)
+	}
+	if env.Secret("tailscale_token") != "" {
+		t.Fatalf("headless setup reused the saved token without consent: %q", env.Secret("tailscale_token"))
+	}
+	if value, _ := store.Get(ns, keyTailscale); value != "" {
+		t.Fatal("the declined token was kept in the credential store")
 	}
 }
 
@@ -395,6 +423,8 @@ func (r *retryUI) Ask(_ context.Context, s engine.Screen) (string, error) {
 		return "tskey-good", nil
 	case s.ID == "tailscale-tailnet":
 		return "tail1234.ts.net", nil
+	case s.ID == "tailscale-reuse-token":
+		return "yes", nil
 	case s.Kind == engine.Confirm:
 		return s.Default, nil
 	}
