@@ -196,12 +196,6 @@ tasks:
         set -euo pipefail
         bash ./tasks/scripts/build-bootstrap-runtime-env.sh dist/bootstrap-runtime.env >/dev/null
 
-  runtime-env:build:external:
-    desc: External wrapper for runtime bootstrap env build
-    deps: [':hooks:ensure']
-    cmds:
-      - task: runtime-env:build
-
   runtime-env:upload-r2:
     internal: true
     desc: Upload the runtime bootstrap env payload to Cloudflare R2 via direct creds or the KS Worker
@@ -294,12 +288,6 @@ tasks:
 
         echo "[bundle:runtime-env:upload-r2] uploading (direct fallback) ${env_file} -> s3://${R2_BUCKET}/${r2_key}"
         RCLONE_CONFIG=/dev/null rclone copyto --log-level ERROR "${env_file}" "cluster_r2:${R2_BUCKET}/${r2_key}"
-
-  runtime-env:upload-r2:external:
-    desc: External wrapper for runtime bootstrap env upload
-    deps: [':hooks:ensure']
-    cmds:
-      - task: runtime-env:upload-r2
 
   download:
     internal: true

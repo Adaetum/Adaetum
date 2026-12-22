@@ -14,6 +14,7 @@ INSTALLER_BOOTSTRAP = ROOT / "ks-src" / "fragments" / "installers" / "kickstart"
 INSTALLER_HANDOFF = ROOT / "ks-src" / "fragments" / "installers" / "kickstart" / "rocky10" / "75-firstboot-install-handoff.ksfrag"
 INSTALLER_SCREEN = INSTALLER_HANDOFF.with_name("72-screen.ksfrag")
 INSTALLER_EMBED = INSTALLER_HANDOFF.with_name("60-embed-repo.ksfrag")
+WORKFLOWS = ROOT / ".github" / "workflows"
 ISO_BUILD = ROOT / "tasks" / "iso.yml"
 HOSTBOOT = ROOT / "adaetum" / "agent" / "internal" / "hostboot" / "hostboot.go"
 
@@ -48,6 +49,11 @@ def main() -> int:
     marker = re.search(r'unitPrefix\s*=\s*"([^"]+)"', hostboot)
     if not marker or f"grep -aFq '{marker.group(1)}'" not in iso_build:
         raise SystemExit("first-boot contract failed: the ISO build does not check that its agent can run first boot")
+    # The payload names the checksum of the bundle published beside it, which only setup has. A
+    # workflow that publishes its own copy replaces it with one first boot must refuse.
+    for workflow in sorted(WORKFLOWS.glob("*.yml")):
+        if re.search(r"^[^#\n]*(runtime-env:|bootstrap-runtime\.env)", workflow.read_text(encoding="utf-8"), re.MULTILINE):
+            raise SystemExit(f"first-boot contract failed: {workflow.name} publishes the runtime payload without its bundle")
     for required in (
         "install_homebrew()",
         'retry_cmd "install/update Homebrew" install_homebrew',
