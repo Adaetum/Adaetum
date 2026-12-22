@@ -48,6 +48,15 @@ spec:
           prune: true
           selfHeal: true
         {{- end }}
+        # On a new cluster an app often waits on another one, or on a slow image download. The
+        # default, five quick tries, gives up for good; this keeps trying for over an hour.
+        retry:
+          limit: 30
+          refresh: true
+          backoff:
+            duration: 10s
+            factor: 2
+            maxDuration: 3m
         syncOptions:
           - CreateNamespace=true
       {{- range .sync_options }}
@@ -105,6 +114,13 @@ spec:
           prune: true
           selfHeal: true
         {{- end }}
+        retry:
+          limit: 30
+          refresh: true
+          backoff:
+            duration: 10s
+            factor: 2
+            maxDuration: 3m
         syncOptions:
           - CreateNamespace=true
       {{- range .sync_options }}
