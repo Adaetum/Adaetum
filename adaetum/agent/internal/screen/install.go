@@ -13,19 +13,24 @@ import (
 
 // First boot has about thirty steps; a person across the room needs a handful. Each stage
 // covers the steps whose names start with one of its prefixes (internal/procedures).
+//
+// usual is about how many minutes it takes the first time, or 0 if it is over at once or was
+// never measured. The numbers are from one virtual machine, so they tell someone whether to
+// wait or to come back later, and no more than that.
 var stageList = []struct {
 	label, doing string
+	usual        int
 	prefixes     []string
 }{
-	{"Check this machine", "Checking the network, clock and disk", []string{"host-readiness/"}},
-	{"Get the settings", "Downloading this cluster's settings", []string{"runtime-payload/", "intake/"}},
-	{"Join Tailscale", "Joining the private network", []string{"tailnet/"}},
-	{"Get the installer", "Downloading and preparing the install steps", []string{"bundle/", "local-secrets/", "phases/prepare-host", "phases/ansible", "phases/inventory", "phases/tools", "phases/profile-check"}},
-	{"Build the cluster", "Installing Kubernetes, storage and networking", []string{"phases/cluster"}},
-	{"Secure the secrets", "Moving secrets into OpenBao", []string{"phases/openbao"}},
-	{"Start deployments", "Installing Argo CD and Gitea", []string{"phases/control-pair", "phases/handoff"}},
-	{"Start the apps", "Bringing up the apps and checking them", []string{"phases/applications", "phases/reconcile"}},
-	{"Finish and clean up", "Removing the temporary install secrets", []string{"phases/burn", "phases/finish"}},
+	{"Check this machine", "Checking the network, clock and disk", 0, []string{"host-readiness/"}},
+	{"Get the settings", "Downloading this cluster's settings", 0, []string{"runtime-payload/", "intake/"}},
+	{"Join Tailscale", "Joining the private network", 0, []string{"tailnet/"}},
+	{"Get the installer", "Downloading and preparing the install steps", 0, []string{"bundle/", "local-secrets/", "phases/prepare-host", "phases/ansible", "phases/inventory", "phases/tools", "phases/profile-check"}},
+	{"Build the cluster", "Installing Kubernetes, storage and networking", 5, []string{"phases/cluster"}},
+	{"Secure the secrets", "Moving secrets into OpenBao", 11, []string{"phases/openbao"}},
+	{"Start deployments", "Installing Argo CD and Gitea", 9, []string{"phases/control-pair", "phases/handoff"}},
+	{"Start the apps", "Bringing up the apps and checking them", 15, []string{"phases/applications", "phases/reconcile"}},
+	{"Finish and clean up", "Removing the temporary install secrets", 0, []string{"phases/burn", "phases/finish"}},
 }
 
 type stage struct {
@@ -36,11 +41,31 @@ type stage struct {
 	Place template.CSS
 	// note is why it stopped or what it waits for, if that is known; doing is what it does.
 	note, doing string
+	usual       time.Duration
 	steps       []runs.StepStatus
 }
 
 // Here is whether this is the stage the install is at.
 func (s stage) Here() bool { return s.State == "active" || s.State == "stopped" }
+
+// pace says how long the stage usually takes, or that it takes clearly longer this time, which is
+// when someone may want to look. A stage that was only half left when the run was tried again is
+// timed from there. It says "this stage" because the time of the whole install is right beside it.
+func (s stage) pace(now time.Time) string {
+	var started time.Time
+	for _, step := range s.steps {
+		if !step.Started.IsZero() && (started.IsZero() || step.Started.Before(started)) {
+			started = step.Started
+		}
+	}
+	switch {
+	case s.usual == 0:
+		return ""
+	case !started.IsZero() && now.Sub(started) > s.usual*3/2:
+		return "This stage: slower than usual"
+	}
+	return "This stage: about " + count(int(s.usual.Minutes())) + " min"
+}
 
 func stagesOf(run runs.Snapshot) []stage {
 	all := make([]stage, len(stageList))
@@ -75,6 +100,7 @@ func stagesOf(run runs.Snapshot) []stage {
 				s.State = "active"
 			}
 			s.note, s.doing = stepNote(s.steps[current]), stageList[i].doing
+			s.usual = time.Duration(stageList[i].usual) * time.Minute
 		}
 		out = append(out, s)
 	}
@@ -145,12 +171,14 @@ func stepNote(step runs.StepStatus) string {
 }
 
 type installView struct {
-	Running  bool
-	Headline string
+	Running bool
+	// At is the stage it is at, and Note what is happening there, if it runs.
 	At, Note string
-	Percent  int
-	Elapsed  string
-	Stages   []stage
+	// Pace is how long this stage usually takes.
+	Pace    string
+	Percent int
+	Elapsed string
+	Stages  []stage
 	// Position is "Stage 5 of 9".
 	Position string
 	// Moved says that the page before this one had another stage in the middle.
@@ -160,6 +188,7 @@ type installView struct {
 
 // stopped is what happened and what happens next.
 type stopped struct {
+	Headline string
 	Reason   string
 	WillTry  bool
 	StepName string
@@ -168,7 +197,6 @@ type stopped struct {
 }
 
 var headlines = map[runs.State]string{
-	runs.StateRunning: "Installing this server", runs.StateSucceeded: "Installing this server",
 	runs.StateFailed: "The install stopped at", runs.StateNeedsHuman: "The install is waiting for you at",
 	runs.StateCancelled: "The install was cancelled at",
 }
@@ -177,7 +205,7 @@ var headlines = map[runs.State]string{
 // or -1; it is set to the one this page has.
 func install(run runs.Snapshot, workloads []inspect.Workload, now time.Time, middle *int) *installView {
 	view := &installView{
-		Running: run.State == runs.StateRunning, Headline: headlines[run.State], At: "Almost done", Stages: stagesOf(run),
+		Running: run.State == runs.StateRunning, Stages: stagesOf(run),
 	}
 	here := len(view.Stages) - 1
 	for i, s := range view.Stages {
@@ -188,9 +216,13 @@ func install(run runs.Snapshot, workloads []inspect.Workload, now time.Time, mid
 				if view.Note = s.note; view.Note == "" {
 					view.Note = activity(s.doing, workloads)
 				}
+				view.Pace = s.pace(now)
 			}
 			break
 		}
+	}
+	if view.At == "" {
+		view.Note = "Almost done"
 	}
 	view.Position = "Stage " + count(here+1) + " of " + count(len(view.Stages))
 	done := 0
@@ -213,7 +245,7 @@ func install(run runs.Snapshot, workloads []inspect.Workload, now time.Time, mid
 	}
 	view.Elapsed = stopwatch(run.Started, end)
 	if !view.Running && run.State != runs.StateSucceeded {
-		view.Stopped = &stopped{WillTry: run.State == runs.StateFailed && run.Code == runs.CodeRetries, StepName: run.FailedStep}
+		view.Stopped = &stopped{Headline: headlines[run.State], WillTry: run.State == runs.StateFailed && run.Code == runs.CodeRetries, StepName: run.FailedStep}
 		starting, _ := appsUp(workloads)
 		view.Stopped.NotUp = listed(starting)
 		for _, step := range run.Steps {

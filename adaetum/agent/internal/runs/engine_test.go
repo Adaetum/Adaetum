@@ -831,3 +831,18 @@ func TestACancelledRunDoesNotBeginItsNextStep(t *testing.T) {
 		t.Fatalf("got %s, destructive step ran: %v", snap.State, reached)
 	}
 }
+
+func TestAStepKeepsWhenItsWorkBeganUntilTheRunIsStartedAgain(t *testing.T) {
+	begin := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	record := func(kind string, minute int) Record {
+		return Record{RunID: "a", Kind: kind, Step: "x", At: begin.Add(time.Duration(minute) * time.Minute)}
+	}
+	records := []Record{record(KindRunStarted, 0), record(KindStepApply, 1), record(KindStepWaiting, 2), record(KindStepApply, 3), record(KindStepDone, 4)}
+	if got := Fold(records)[0].Steps[0].Started; !got.Equal(begin.Add(time.Minute)) {
+		t.Errorf("the work began at %s", got)
+	}
+	records = append(records, record(KindRunResumed, 5))
+	if got := Fold(records)[0].Steps[0].Started; !got.IsZero() {
+		t.Errorf("the run was started again and the step still has %s", got)
+	}
+}

@@ -75,7 +75,7 @@ func TestDuringFirstBootItShowsTheStageAndNotTheDetail(t *testing.T) {
 		runs.StepStatus{Name: "phases/cluster-ready", State: runs.StepWaiting, Detail: secret, Code: runs.CodeImagePulling})
 	run.Steps = append(run.Steps, steps(runs.StepPending, "phases/openbao")...)
 	body := ask(t, installing(run), "/")
-	wants(t, body, "Installing this server", ">Build the cluster</h2>", "Downloading an image", "60% done", "width:60%", `Running for <span class="tick">18m 00s</span>`, "Stage 2 of 3", "icon working", `<div id="game"></div>`)
+	wants(t, body, "<strong>Build the cluster · </strong>Downloading an image</p>", "60% done", "width:60%", `Running for <span class="tick">18m 00s</span>`, "Stage 2 of 3", "icon working", `<div id="game"></div>`)
 	if strings.Contains(body, secret) || strings.Contains(body, "a-new-step") {
 		t.Error("free text or an unknown step reached the screen")
 	}
@@ -132,6 +132,29 @@ func TestItNamesTheAppsThatAreStarting(t *testing.T) {
 	run.State, run.FailedStep = runs.StateFailed, step.Name
 	if got := install(run, []inspect.Workload{workload("authentik", "authentik-worker", 0, 1)}, time.Now(), &middle).Stopped.NotUp; got != "Authentik" {
 		t.Errorf("a stopped install does not say what had not come up: %q", got)
+	}
+}
+
+func TestItSaysHowLongAStageUsuallyTakes(t *testing.T) {
+	start := time.Now()
+	run := runs.Snapshot{State: runs.StateRunning, Started: start.Add(-time.Hour), Steps: []runs.StepStatus{
+		{Name: "phases/control-pair", State: runs.StepDone, Started: start},
+		{Name: "phases/handoff", State: runs.StepApplying, Started: start.Add(5 * time.Minute)},
+		{Name: "phases/finish", State: runs.StepPending},
+	}}
+	middle := -1
+	for after, want := range map[time.Duration]string{8 * time.Minute: "This stage: about 9 min", 14 * time.Minute: "This stage: slower than usual"} {
+		if got := install(run, nil, start.Add(after), &middle).Pace; got != want {
+			t.Errorf("after %s: got %q, want %q", after, got, want)
+		}
+	}
+	run.Steps[1].State = runs.StepDone
+	if got := install(run, nil, start, &middle).Pace; got != "" {
+		t.Errorf("a stage nobody has measured says %q", got)
+	}
+	run.State = runs.StateFailed
+	if got := install(run, nil, start, &middle).Pace; got != "" {
+		t.Errorf("a stopped install says %q", got)
 	}
 }
 

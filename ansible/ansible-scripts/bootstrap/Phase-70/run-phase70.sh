@@ -332,6 +332,7 @@ ansible_runner_image_exists_phase70() {
   local repo_path=""
   local image_ref=""
   local registry_base_url=""
+  local gitea_ip=""
   local bearer_token=""
   local status=""
 
@@ -379,17 +380,24 @@ PY
     return 1
   fi
 
+  # Until first boot is finished, /etc/hosts sends the registry's public name to Gitea's
+  # bootstrap Service, which does not answer on 443. Ask that Service directly, as the
+  # node's own image pulls do (registries.yaml).
+  gitea_ip="$("${kubectl_bin}" -n gitea get svc gitea-bootstrap-access -o jsonpath='{.spec.clusterIP}' 2>/dev/null || true)"
   case "${registry_host}" in
     *.svc|*.svc.*|*.cluster.local|*".svc:"*)
       registry_base_url="http://${registry_host}"
       ;;
     *)
       registry_base_url="https://${registry_host}"
+      if [[ -n "${gitea_ip}" && "${gitea_ip}" != "None" ]]; then
+        registry_base_url="http://${gitea_ip}:3000"
+      fi
       ;;
   esac
 
   bearer_token="$(
-    curl -fsS -u "${registry_username}:${registry_token}" \
+    curl -fsS --max-time 20 -u "${registry_username}:${registry_token}" \
       "${registry_base_url}/v2/token?service=container_registry&scope=repository:${repo_path}:pull" \
       | python3 -c 'import sys, json; print(json.load(sys.stdin).get("token", ""))' 2>/dev/null || true
   )"
@@ -398,7 +406,7 @@ PY
   fi
 
   status="$(
-    curl -sS -o /dev/null -w '%{http_code}' \
+    curl -sS --max-time 20 -o /dev/null -w '%{http_code}' \
       -H "Authorization: Bearer ${bearer_token}" \
       "${registry_base_url}/v2/${repo_path}/manifests/${image_ref}" 2>/dev/null || true
   )"
