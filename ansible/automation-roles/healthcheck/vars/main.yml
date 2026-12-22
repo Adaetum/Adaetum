@@ -1,3 +1,9 @@
 ---
 # Role variables for healthcheck
 healthcheck_df_cmd: "df -Pk /"
+# The monitors that must exist now: all of them, except during first boot.
+healthcheck_expected_monitor_names: >-
+  {{
+    healthcheck_required_monitor_names
+    | difference(healthcheck_deferred_monitor_names if healthcheck_during_first_boot | bool else [])
+  }}

@@ -1499,16 +1499,22 @@ def validate_secret_foundation_handoff() -> list[str]:
             path.relative_to(REPOSITORY_ROOT).as_posix()
             for path in (REPOSITORY_ROOT / "pods").glob("*/*.app.yaml")
         }
-        if len(firstboot_paths) != 22:
+        if len(firstboot_paths) != 23:
             failures.append(
-                f"first-boot Application allowlist must contain 22 unique paths, found {len(firstboot_paths)}"
+                f"first-boot Application allowlist must contain 23 unique paths, found {len(firstboot_paths)}"
             )
+        # Authentik's worker mounts the ConfigMap this one makes and waits for it forever.
+        if (
+            "pods/authentik/authentik.app.yaml" in firstboot_paths
+            and "pods/authentik/authentik-blueprints.app.yaml" not in firstboot_paths
+        ):
+            failures.append("first boot must install authentik-blueprints together with authentik")
         if firstboot_paths - all_paths:
             failures.append(
                 "first-boot Application allowlist references missing definitions: "
                 + ", ".join(sorted(firstboot_paths - all_paths))
             )
-        if all_paths - firstboot_paths and len(all_paths - firstboot_paths) != 23:
+        if all_paths - firstboot_paths and len(all_paths - firstboot_paths) != 22:
             failures.append(
                 "first-boot and deferred Application sets must partition all 45 definitions"
             )

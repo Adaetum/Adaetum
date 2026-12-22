@@ -88,6 +88,7 @@ pods/gitea/gitea.app.yaml
 pods/gitea/gitea-secret-sync.app.yaml
 pods/ansible/ansible.app.yaml
 pods/cloudflared/cloudflared.app.yaml
+pods/authentik/authentik-blueprints.app.yaml
 pods/authentik/authentik.app.yaml
 pods/authentik/authentik-secret-sync.app.yaml
 pods/observability/prometheus.app.yaml

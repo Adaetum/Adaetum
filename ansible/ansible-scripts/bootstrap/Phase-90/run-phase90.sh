@@ -367,11 +367,11 @@ echo "[phase90] running post-bootstrap healthcheck playbook"
 mode_raw="$(printf '%s' "${BOOTSTRAP_BREAKGLASS}" | tr '[:upper:]' '[:lower:]')"
 local_only_raw="$(printf '%s' "${BOOTSTRAP_PHASE90_LOCAL_ONLY}" | tr '[:upper:]' '[:lower:]')"
 if [[ "${local_only_raw}" == "1" || "${local_only_raw}" == "true" || "${local_only_raw}" == "yes" || "${local_only_raw}" == "on" ]]; then
-  ansible-playbook -i "${ANSIBLE_INVENTORY}" "${ANSIBLE_PLAYBOOK}" -e break_glass=true
+  ansible-playbook -i "${ANSIBLE_INVENTORY}" "${ANSIBLE_PLAYBOOK}" -e healthcheck_during_first_boot=true -e break_glass=true
 elif [[ "${mode_raw}" == "1" || "${mode_raw}" == "true" || "${mode_raw}" == "yes" || "${mode_raw}" == "on" ]]; then
-  ansible-playbook -i "${ANSIBLE_INVENTORY}" "${ANSIBLE_PLAYBOOK}" -e break_glass=true
+  ansible-playbook -i "${ANSIBLE_INVENTORY}" "${ANSIBLE_PLAYBOOK}" -e healthcheck_during_first_boot=true -e break_glass=true
 else
-  ansible-playbook -i "${ANSIBLE_INVENTORY}" "${ANSIBLE_PLAYBOOK}"
+  ansible-playbook -i "${ANSIBLE_INVENTORY}" "${ANSIBLE_PLAYBOOK}" -e healthcheck_during_first_boot=true
 fi
 
 run_phase90_step "reconcile Authentik admin password" critical ensure_authentik_admin_password_phase90
