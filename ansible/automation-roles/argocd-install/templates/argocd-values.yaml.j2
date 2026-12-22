@@ -94,6 +94,15 @@ notifications:
 # request but no CPU limit: CPU is shared back out, and a limit would only throttle a burst. The
 # repo server sets its own above; the application controller is left to the chart.
 dex:
+  # The init container copies the 220 MB argocd program and needs room for it. If it is killed
+  # part way, its `cp -n` keeps the half-written file, and Dex crashes on every start.
+  initImage:
+    resources:
+      requests:
+        cpu: 10m
+        memory: 48Mi
+      limits:
+        memory: 512Mi
   resources:
     requests:
       cpu: 10m
