@@ -956,9 +956,33 @@ wait_for_gitea_registry_bootstrap_path
         'run_phase70_step "run post-bootstrap healthcheck"',
         'registry_host="${runner_image%%/*}"',
         "ansible-cluster-config does not declare ANSIBLE_RUNNER_IMAGE",
+        "capture_ansible_runner_image_diagnostics_phase70",
+        "Argo CD ansible-runner source:",
+        "ansible-cluster-config ANSIBLE_RUNNER_IMAGE=",
+        "live ansible-runner deployment image=",
     ):
         if required not in phase_70:
             failures.append(f"Phase 70 realization gate contract missing: {required}")
+
+    runner_diagnostics = phase_70.find(
+        "capture_ansible_runner_image_diagnostics_phase70()"
+    )
+    runner_rollout_failure = phase_70.find(
+        "if (( rollout_rc != 0 )); then",
+        runner_diagnostics,
+    )
+    if (
+        runner_diagnostics < 0
+        or runner_rollout_failure < 0
+        or phase_70.find(
+            "capture_ansible_runner_image_diagnostics_phase70",
+            runner_rollout_failure,
+        )
+        < 0
+    ):
+        failures.append(
+            "Phase 70 must capture runner image and Argo CD source state after a failed rollout"
+        )
 
     alpha_host_label = "cluster-" + "duck"
     if alpha_host_label in phase_70:
@@ -991,6 +1015,39 @@ wait_for_gitea_registry_bootstrap_path
         )
 
     phase_70_functions = functions(PHASE_70)
+    # Reproduce a successful build followed by a divergent GitOps rollout.
+    # Missing API evidence must not replace the original failure or leak inputs.
+    snapshot = phase_70_functions["capture_ansible_runner_image_diagnostics_phase70"]
+    result = subprocess.run(
+        ["bash", "-c", snapshot + r'''
+set -eu
+BOOTSTRAP_SECRET_DIR=/unused
+PHASE70_LOG_FILE=phase70.log
+kubectl_bin=mock_kubectl
+read_secret_file() { echo local.invalid/team/ansible-runner:build-1234; }
+bootstrap_diag_record() { echo "$@"; }
+mock_kubectl() {
+  case "$*" in
+    *repoURL*|*"get secret "*) echo SENTINEL ;;
+    *"get configmap "*) echo git.invalid/team/ansible-runner:build-5678 ;;
+    *"get deployment "*) echo local.invalid/team/ansible-runner:build-1234 ;;
+    *"get application "*) echo resolved=abcd ;;
+    *) return 1 ;;
+  esac
+}
+capture_ansible_runner_image_diagnostics_phase70 before-restart
+mock_kubectl() { return 1; }
+capture_ansible_runner_image_diagnostics_phase70 rollout-failed
+read_secret_file() { echo https://user:SENTINEL@host/team/ansible-runner:build-1234; }
+capture_ansible_runner_image_diagnostics_phase70 before-pull-secret
+'''],
+        text=True, capture_output=True, timeout=5,
+    )
+    if (result.returncode or "SENTINEL" in result.stdout + result.stderr
+            or "checkpoint=before-restart state=mismatch" not in result.stdout
+            or "resolved=abcd" not in result.stdout
+            or "checkpoint=rollout-failed state=incomplete" not in result.stdout):
+        failures.append("Phase 70 runner image drift, unavailable API or redaction regression")
     secret_delivery_gate = phase_70_functions.get(
         "verify_openbao_secret_delivery_phase70"
     )

@@ -1,7 +1,21 @@
 bundle_tmp="/var/tmp/ansible-runner-bundle.tar.gz"
 bundle_src=""
 
-echo "[BOOTSTRAP] ansible bundle bootstrap starting"
+bundle_started=$SECONDS
+bundle_stage_name=download
+# Include explicit exits (download, checksum, extraction) before the runner starts.
+finish_bundle_upload() {
+  local rc=$?
+  stop_log_stream || true
+  echo "[BOOTSTRAP] event=bundle-wrapper-exit run_id=${LOG_RUN_ID} stage=${bundle_stage_name} exit_status=${rc} elapsed_seconds=$((SECONDS-bundle_started))"
+  if [[ -n "${LOG_UPLOAD_URL}" && "${LOG_UPLOAD_URL}" != __*__ && "${bundle_stage_name}" == phases ]]; then
+    upload_bundle_debug_artifacts || true
+  fi
+  upload_log "${log_file}" ansible-bundle-bootstrap.log || true
+  return "${rc}"
+}
+trap finish_bundle_upload EXIT
+echo "[BOOTSTRAP] ansible bundle bootstrap starting run_id=${LOG_RUN_ID}"
 if [ -n "${BOOTSTRAP_BUNDLE_URL}" ]; then
   echo "[BOOTSTRAP] Bundle URL: $(redact_log_url "${BOOTSTRAP_BUNDLE_URL}")"
 else
@@ -42,11 +56,17 @@ if ! mv -f "${bundle_download_tmp}" "${bundle_tmp}"; then
   exit 1
 fi
 bundle_src="${bundle_tmp}"
+bundle_stage_name=checksum
+echo "[BOOTSTRAP] event=bundle-download bytes=$(wc -c <"${bundle_src}" || echo unknown) elapsed_seconds=$((SECONDS-bundle_started))"
 
 if [ -n "${BOOTSTRAP_BUNDLE_SHA256}" ]; then
   echo "[BOOTSTRAP] Verifying bundle SHA256"
   printf '%s  %s\n' "${BOOTSTRAP_BUNDLE_SHA256}" "${bundle_src}" | sha256sum -c -
+  echo "[BOOTSTRAP] bundle verified sha256=${BOOTSTRAP_BUNDLE_SHA256}"
+else
+  echo "[BOOTSTRAP] WARNING: bundle checksum unavailable"
 fi
+bundle_stage_name=extraction
 
 if ! command -v python3 >/dev/null 2>&1; then
   echo "[BOOTSTRAP] python3 missing; installing"
@@ -90,6 +110,7 @@ if [ ! -f "${bundle_stage}/ansible/ansible-scripts/bundle-bootstrap" ] || \
   exit 1
 fi
 # Keep staging adjacent to the live tree so rename is on the same filesystem.
+bundle_stage_name=installation
 if [ -e /opt/ansible-runner ]; then
   if ! mv /opt/ansible-runner "${bundle_old}"; then
     rm -rf "${bundle_stage}"
@@ -303,7 +324,6 @@ fi
 
 upload_bundle_debug_artifacts() {
   upload_log_tree "/var/log/bootstrap-phases" bootstrap-phases || true
-  upload_log_tree "/var/log/bootstrap-phases/diagnostics" diagnostics || true
   # Installer-stage evidence is persisted specifically for disk selection
   # failures; include it in the normal recovery bundle so operators do not
   # need shell access to diagnose early storage warnings.
@@ -312,19 +332,7 @@ upload_bundle_debug_artifacts() {
 
 export BUNDLE_BOOTSTRAP_LOG_FILE="${log_file}"
 export BUNDLE_BOOTSTRAP_LOG_INIT="0"
-bundle_err_trap() {
-  rc="$?"
-  echo "[BOOTSTRAP] bundle-bootstrap error (rc=${rc})"
-  stop_log_stream || true
-  upload_log "${log_file}" ansible-bundle-bootstrap.log || true
-  upload_bundle_debug_artifacts || true
-  exit "${rc}"
-}
-trap bundle_err_trap ERR
-
+bundle_stage_name=phases
 bundle_rc=0
 bash "${bundle_script}" || bundle_rc=$?
-stop_log_stream || true
-upload_log "${log_file}" ansible-bundle-bootstrap.log || true
-upload_bundle_debug_artifacts || true
 exit "${bundle_rc}"

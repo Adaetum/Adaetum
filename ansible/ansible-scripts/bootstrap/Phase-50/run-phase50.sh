@@ -1693,7 +1693,12 @@ run_or_fail() {
   local desc="${1:?description}"
   shift
   PHASE50_CURRENT_STEP="${desc}"
-  if ! "$@"; then
+  local started=$SECONDS
+  bootstrap_diag_step step-start "${desc#failed }" "${started}"
+  if "$@"; then
+    bootstrap_diag_step step-complete "${desc#failed }" "${started}" 0
+  else
+    bootstrap_diag_step step-failed "${desc#failed }" "${started}" "$?" error
     fail_local_requirement "${desc}"
   fi
 }
@@ -1758,7 +1763,7 @@ phase50_exit_trap() {
   exit "${rc}"
 }
 trap 'phase50_exit_trap' EXIT
-trap 'phase50_last_error_line="${BASH_LINENO[0]:-unknown}"; phase50_last_error_cmd="${BASH_COMMAND:-unknown}"' ERR
+trap 'phase50_last_error_line=$LINENO; phase50_last_error_cmd="${FUNCNAME[0]:-main}"' ERR
 
 gitea_debug_dump() {
   local reason="${1:-unknown}"

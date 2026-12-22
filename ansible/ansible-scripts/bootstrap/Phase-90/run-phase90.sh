@@ -117,7 +117,7 @@ phase90_exit_trap() {
   exit "${rc}"
 }
 trap 'phase90_exit_trap' EXIT
-trap 'phase90_last_error_line="${BASH_LINENO[0]:-unknown}"; phase90_last_error_cmd="${BASH_COMMAND:-unknown}"' ERR
+trap 'phase90_last_error_line=$LINENO; phase90_last_error_cmd="${FUNCNAME[0]:-main}"' ERR
 
 bootstrap_diag_record \
   "phase=phase90" \
@@ -133,7 +133,8 @@ run_phase90_step() {
   local severity="${2:-critical}"
   shift 2
 
-  echo "[phase90] step start: ${label}"
+  local started=$SECONDS
+  bootstrap_diag_step step-start "${label}" "${started}"
 
   set +e
   "$@"
@@ -141,11 +142,13 @@ run_phase90_step() {
   set -e
 
   if (( rc == 0 )); then
-    echo "[phase90] step ok: ${label}"
+    bootstrap_diag_step step-complete "${label}" "${started}" 0
     return 0
   fi
 
-  echo "[phase90] step failed: ${label} (rc=${rc})" >&2
+  bootstrap_diag_step step-failed "${label}" "${started}" "${rc}" "${severity}"
+  phase90_last_error_line="${BASH_LINENO[0]}"
+  phase90_last_error_cmd="${label}"
   phase90_failures=$((phase90_failures + 1))
   if [[ "${severity}" == "critical" ]]; then
     phase90_critical_failures=$((phase90_critical_failures + 1))

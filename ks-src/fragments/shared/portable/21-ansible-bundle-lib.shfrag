@@ -27,7 +27,8 @@ LOG_UPLOAD_URL="${LOG_UPLOAD_URL:-}"
 LOG_UPLOAD_EVENTUAL="${LOG_UPLOAD_EVENTUAL:-__KS_LOG_UPLOAD_EVENTUAL__}"
 LOG_UPLOAD_DEBUG="${LOG_UPLOAD_DEBUG:-__KS_LOG_UPLOAD_DEBUG__}"
 LOG_HOST="$(hostname -s 2>/dev/null || echo node-bootstrap)"
-LOG_RUN_ID="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo boot)-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+LOG_RUN_ID="${BOOTSTRAP_RUN_ID:-$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo boot)-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
+export BOOTSTRAP_RUN_ID="${LOG_RUN_ID}"
 
 log_file="/var/log/ansible-bundle-bootstrap.log"
 mkdir -p "$(dirname "${log_file}")"
@@ -134,8 +135,7 @@ redact_log_url() {
 }
 
 upload_log() {
-  log_path="$1"
-  log_name="${2:-}"
+  local log_path="$1" log_name="${2:-}" log_url sep http_code curl_rc=0
   if [ -z "${LOG_UPLOAD_URL}" ] || [[ "${LOG_UPLOAD_URL}" == __*__ ]] || [ "${LOG_UPLOAD_URL}" = "__KS_LOG_URL_PLACEHOLDER__" ]; then
     return 0
   fi
@@ -151,36 +151,22 @@ upload_log() {
     sep="&"
   fi
   log_url="${log_url}${sep}host=${LOG_HOST}&file=${log_name:-$(basename "${log_path}")}"
-  safe_url="$(redact_log_url "${log_url}")"
-
-  response_file="$(mktemp)"
-  curl_rc=0
-  set +e
-  http_code="$(curl -4 --http1.1 -sS -o "${response_file}" -w "%{http_code}" --connect-timeout 3 --max-time 10 --retry 2 -X POST \
+  http_code="$(curl -4 --http1.1 -sS -o /dev/null -w "%{http_code}" --connect-timeout 3 --max-time 10 --retry 2 -X POST \
     -H "x-ks-log-run: ${LOG_RUN_ID}" \
     --data-binary @"${log_path}" \
-    "${log_url}")"
-  curl_rc=$?
-  set -e
-
-  if [ "${curl_rc}" != "0" ] || [ -z "${http_code}" ] || [ "${http_code}" = "000" ]; then
-    echo "[BOOTSTRAP] Log upload failed (rc=${curl_rc}, http_code=${http_code:-<empty>}, url=${safe_url})"
-    rm -f "${response_file}" 2>/dev/null || true
-    return 0
-  fi
-  if [ "${http_code}" -lt 200 ] || [ "${http_code}" -ge 300 ]; then
-    echo "[BOOTSTRAP] Log upload rejected (http=${http_code}, url=${safe_url})"
-    rm -f "${response_file}" 2>/dev/null || true
-    return 0
+    "${log_url}")" || curl_rc=$?
+  if [[ "${curl_rc}" != 0 || "${http_code}" != 2[0-9][0-9] ]]; then
+    echo "[BOOTSTRAP] Log upload failed file=${log_name} rc=${curl_rc} http=${http_code:-none}"
+    return 1
   fi
   if log_upload_debug_enabled; then
-    echo "[BOOTSTRAP] Log upload ok (http=${http_code}, url=${safe_url})"
+    echo "[BOOTSTRAP] Log upload ok file=${log_name} http=${http_code}"
   fi
-  rm -f "${response_file}" 2>/dev/null || true
   return 0
 }
 
 upload_log_tree() {
+  local sent=0 failed=0
   tree_root="$1"
   tree_prefix="${2:-}"
   if [ -z "${tree_root}" ] || [ ! -d "${tree_root}" ]; then
@@ -200,8 +186,13 @@ upload_log_tree() {
     else
       upload_name="${rel_path}"
     fi
-    upload_log "${tree_file}" "${upload_name}" || true
+    if upload_log "${tree_file}" "${upload_name}"; then
+      sent=$((sent+1))
+    else
+      failed=$((failed+1))
+    fi
   done < <(find "${tree_root}" -type f | LC_ALL=C sort)
+  echo "[BOOTSTRAP] event=artifact-upload tree=${tree_prefix} uploaded=${sent} failed=${failed}"
 }
 
 start_log_stream() {
@@ -215,7 +206,7 @@ start_log_stream() {
   fi
   (
     while true; do
-      upload_log "${log_path}" "${log_name}"
+      upload_log "${log_path}" "${log_name}" || true
       sleep 15
     done
   ) &

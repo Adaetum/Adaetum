@@ -117,11 +117,17 @@ retry_cmd() {
   local attempts="${1:-5}"
   local sleep_seconds="${2:-5}"
   shift 2
-  local i=1
+  local i=1 started=$SECONDS rc
   while (( i <= attempts )); do
     if "$@"; then
+      if (( i > 1 )); then
+        bootstrap_diag_step retry-recovered "${FUNCNAME[1]:-main}:${BASH_LINENO[0]} attempt=${i}/${attempts}" "${started}" 0
+      fi
       return 0
+    else
+      rc=$?
     fi
+    bootstrap_diag_step attempt-failed "${FUNCNAME[1]:-main}:${BASH_LINENO[0]} attempt=${i}/${attempts}" "${started}" "${rc}" warning
     if (( i == attempts )); then
       return 1
     fi
@@ -455,8 +461,10 @@ wait_for_cluster() {
   timeout_seconds="$(timeout_to_seconds "${PHASE40_CONNECT_TIMEOUT}")"
   deadline="$((SECONDS + timeout_seconds))"
 
+  echo "[phase40] waiting for Kubernetes API timeout_seconds=${timeout_seconds} poll_seconds=5"
   while (( SECONDS < deadline )); do
     if "${kubectl_bin}" get ns --request-timeout=10s >/dev/null 2>&1; then
+      echo "[phase40] Kubernetes API ready elapsed_seconds=$((SECONDS+timeout_seconds-deadline))"
       return 0
     fi
     sleep 5
@@ -743,10 +751,10 @@ trap 'phase40_exit_trap' EXIT
 phase40_err_trap() {
   local rc=$?
   local line_no="${BASH_LINENO[0]:-unknown}"
-  local cmd="${BASH_COMMAND:-unknown}"
+  local cmd="${FUNCNAME[1]:-main}"
   phase40_last_error_line="${line_no}"
   phase40_last_error_cmd="${cmd}"
-  echo "[phase40] error: command failed at line ${line_no} (rc=${rc}): ${cmd}" >&2
+  echo "[phase40] error: function=${cmd} line=${line_no} exit_status=${rc}" >&2
   return "${rc}"
 }
 trap 'phase40_err_trap' ERR

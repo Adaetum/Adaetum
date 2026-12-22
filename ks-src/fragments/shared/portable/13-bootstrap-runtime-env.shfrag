@@ -47,7 +47,8 @@ bootstrap_runtime_validate_file() {
   fi
   if rg -n '^[[:space:]]*[^#[:space:]][^=]*$|^[[:space:]]*export[[:space:]]+' "${path}" >/dev/null 2>&1; then
     echo "[BOOTSTRAP] runtime env contains invalid lines: ${path}" >&2
-    rg -n '^[[:space:]]*[^#[:space:]][^=]*$|^[[:space:]]*export[[:space:]]+' "${path}" >&2 || true
+    # A malformed assignment can still contain a complete credential.
+    rg -n '^[[:space:]]*[^#[:space:]][^=]*$|^[[:space:]]*export[[:space:]]+' "${path}" | cut -d: -f1 | head -20 >&2 || true
     return 1
   fi
   if rg -n '^[[:space:]]*[^#[:space:]]' "${path}" >/dev/null 2>&1; then
@@ -72,9 +73,18 @@ ensure_bootstrap_runtime_env() {
   local target="${BOOTSTRAP_RUNTIME_ENV_FILE:-/etc/bootstrap-runtime.env}"
   local fetch_url=""
   local tmp_file=""
+  local started_at ended_at
+  started_at="$(date +%s)"
 
   if [ -f "${target}" ]; then
-    bootstrap_runtime_source_file "${target}" || return 1
+    echo "[BOOTSTRAP] runtime payload source=existing-file path=${target}"
+    if ! bootstrap_runtime_source_file "${target}"; then
+      ended_at="$(date +%s)"
+      echo "[BOOTSTRAP] runtime payload validation failed elapsed_seconds=$((ended_at - started_at))" >&2
+      return 1
+    fi
+    ended_at="$(date +%s)"
+    echo "[BOOTSTRAP] runtime payload validated elapsed_seconds=$((ended_at - started_at))"
     return 0
   fi
 
@@ -95,20 +105,29 @@ ensure_bootstrap_runtime_env() {
   tmp_file="$(mktemp "${target}.XXXXXX")"
   chmod 0600 "${tmp_file}" 2>/dev/null || true
   fetch_url="$(bootstrap_url_with_shared_token "${BOOTSTRAP_RUNTIME_ENV_URL}")"
-  echo "[BOOTSTRAP] Fetching runtime bootstrap env from $(bootstrap_runtime_redact_url "${fetch_url}")"
+  echo "[BOOTSTRAP] runtime payload source=download connect_timeout=5s max_time=60s retries=3"
   if ! curl -4 --http1.1 -fsSL --connect-timeout 5 --max-time 60 --retry 3 --retry-delay 2 \
     -o "${tmp_file}" \
     "${fetch_url}"; then
+    ended_at="$(date +%s)"
     rm -f "${tmp_file}" 2>/dev/null || true
-    echo "[BOOTSTRAP] failed fetching runtime bootstrap env" >&2
+    echo "[BOOTSTRAP] failed fetching runtime bootstrap env elapsed_seconds=$((ended_at - started_at))" >&2
     return 1
   fi
 
-  bootstrap_runtime_validate_file "${tmp_file}" || {
+  if ! bootstrap_runtime_validate_file "${tmp_file}"; then
+    ended_at="$(date +%s)"
     rm -f "${tmp_file}" 2>/dev/null || true
+    echo "[BOOTSTRAP] runtime payload validation failed elapsed_seconds=$((ended_at - started_at))" >&2
     return 1
-  }
+  fi
   mv -f "${tmp_file}" "${target}"
   chmod 0600 "${target}" 2>/dev/null || true
-  bootstrap_runtime_source_file "${target}" || return 1
+  ended_at="$(date +%s)"
+  echo "[BOOTSTRAP] runtime payload fetched and validated elapsed_seconds=$((ended_at - started_at))"
+  if ! bootstrap_runtime_source_file "${target}"; then
+    ended_at="$(date +%s)"
+    echo "[BOOTSTRAP] runtime payload source failed elapsed_seconds=$((ended_at - started_at))" >&2
+    return 1
+  fi
 }

@@ -30,12 +30,21 @@ retry_cmd() {
   shift 2
   local i=1
   local -a cmd=("$@")
+  local started=$SECONDS rc
   if [[ -n "${RETRY_CMD_TIMEOUT:-}" ]] && command -v timeout >/dev/null 2>&1; then
     cmd=(timeout "${RETRY_CMD_TIMEOUT}" "${cmd[@]}")
   fi
   while (( i <= attempts )); do
     if "${cmd[@]}"; then
+      if (( i > 1 )) && declare -F bootstrap_diag_step >/dev/null; then
+        bootstrap_diag_step retry-recovered "${FUNCNAME[1]:-main}:${BASH_LINENO[0]} attempt=${i}/${attempts}" "${started}" 0
+      fi
       return 0
+    else
+      rc=$?
+    fi
+    if declare -F bootstrap_diag_step >/dev/null; then
+      bootstrap_diag_step attempt-failed "${FUNCNAME[1]:-main}:${BASH_LINENO[0]} attempt=${i}/${attempts}" "${started}" "${rc}" warning
     fi
     if (( i == attempts )); then
       return 1
@@ -2139,7 +2148,7 @@ bootstrap_wait_for_csi_secret_delivery() {
         "${kubectl_path}" "${component}" "authenticated-mount-timeout"
       return 1
     fi
-    echo "[secret-csi] ${namespace}/secretproviderclass/${provider_class}: waiting for first authenticated mount"
+    echo "[secret-csi] ${namespace}/secretproviderclass/${provider_class}: waiting for first authenticated mount (${elapsed_seconds}s/${timeout_seconds}s, poll=${poll_seconds}s)"
     sleep "${poll_seconds}"
   done
 }
@@ -2155,11 +2164,13 @@ bootstrap_wait_for_deployment_rollout() {
   local replica_failure=""
   local image_failure=""
   local image_failure_since=-1
+  local rollout_started=$SECONDS watch_count=0
 
   echo "[rollout] watching ${namespace}/deploy/${deployment}; waiting for Kubernetes readiness"
   while true; do
+    watch_count=$((watch_count+1))
     if rollout_output="$("${kubectl_path}" -n "${namespace}" rollout status "deploy/${deployment}" --timeout=45s 2>&1)"; then
-      echo "[rollout] ${namespace}/deploy/${deployment}: Ready"
+      echo "[rollout] ${namespace}/deploy/${deployment}: Ready in $((SECONDS-rollout_started))s watches=${watch_count}"
       return 0
     fi
 
@@ -2205,9 +2216,12 @@ for pod in pods:
         if [[ "${failed_lower}" == *"not found"* || "${failed_lower}" == *"notfound"* || "${failed_lower}" == *"manifest unknown"* || "${failed_lower}" == *"unauthorized"* ]]; then
           image_grace="${terminal_grace}"
         fi
+        echo "[rollout] pod=${failed_pod} reason=${failed_reason} image=${failed_image} waiting_seconds=$((SECONDS-image_failure_since)) grace_seconds=${image_grace}"
         if (( SECONDS - image_failure_since >= image_grace )); then
           echo "[rollout] ${namespace}/deploy/${deployment}: pod/${failed_pod} cannot start image ${failed_image}: ${failed_reason}: ${failed_message}" >&2
           "${kubectl_path}" -n "${namespace}" get events --field-selector="involvedObject.name=${failed_pod}" --sort-by=.lastTimestamp 2>/dev/null | tail -n 4 | sed 's/^/[rollout] event: /' >&2 || true
+          bootstrap_capture_deployment_rollout_diagnostics \
+            "${kubectl_path}" "${namespace}" "${deployment}" "${component}" "${pod_selector}"
           return 1
         fi
       else
@@ -2215,7 +2229,7 @@ for pod in pods:
       fi
     fi
 
-    echo "[rollout] ${namespace}/deploy/${deployment}: still progressing (${rollout_output:-no rollout response})"
+    echo "[rollout] ${namespace}/deploy/${deployment}: still progressing watch=${watch_count} elapsed_seconds=$((SECONDS-rollout_started)) (${rollout_output:-no rollout response})"
     if [[ -n "${pod_selector}" ]]; then
       "${kubectl_path}" -n "${namespace}" get pods --selector="${pod_selector}" -o wide 2>/dev/null | tail -n +2 | head -n 3 || true
     fi

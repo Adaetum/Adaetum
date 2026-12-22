@@ -1051,6 +1051,7 @@ SH
 
   # Change only content-hash refs on the ansible-runner image path, retaining
   # each GitOps file's registry and owner values.
+  echo "[phase60] event=runner-pin source_revision=$(git -C "${tmp_dir}/repo" rev-parse HEAD || echo unknown) requested_tag=${new_tag} registry_policy=preserve"
   for file in "${pin_files[@]}"; do
     file="${tmp_dir}/repo/${file}"
     [[ -f "${file}" ]] || continue
@@ -1083,7 +1084,7 @@ PY
     echo "[phase60] failed to push the runner image pin to Gitea main; Argo will keep the old tag and the runner will not start" >&2
     return 1
   fi
-  echo "[phase60] updated ansible-runner GitOps pin ${old_tag:-previous build tag} -> ${new_tag}"
+  echo "[phase60] updated ansible-runner GitOps pin ${old_tag:-previous build tag} -> ${new_tag} pushed_revision=$(git -C "${tmp_dir}/repo" rev-parse HEAD || echo unknown)"
 }
 
 apply_ansible_runner_deployment() {
@@ -2090,7 +2091,12 @@ run_or_fail() {
   local desc="${1:?description}"
   shift
   PHASE60_CURRENT_STEP="${desc}"
-  if ! "$@"; then
+  local started=$SECONDS
+  bootstrap_diag_step step-start "${desc#failed }" "${started}"
+  if "$@"; then
+    bootstrap_diag_step step-complete "${desc#failed }" "${started}" 0
+  else
+    bootstrap_diag_step step-failed "${desc#failed }" "${started}" "$?" error
     fail_local_requirement "${desc}"
   fi
 }
@@ -2155,7 +2161,7 @@ phase60_exit_trap() {
   exit "${rc}"
 }
 trap 'phase60_exit_trap' EXIT
-trap 'phase60_last_error_line="${BASH_LINENO[0]:-unknown}"; phase60_last_error_cmd="${BASH_COMMAND:-unknown}"' ERR
+trap 'phase60_last_error_line=$LINENO; phase60_last_error_cmd="${FUNCNAME[0]:-main}"' ERR
 
 gitea_debug_dump() {
   local reason="${1:-unknown}"

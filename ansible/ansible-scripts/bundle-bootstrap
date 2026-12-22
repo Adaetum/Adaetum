@@ -114,8 +114,8 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/bootstrap" && pwd -P)"
 # shellcheck disable=SC1091
 . "${script_dir}/diagnostics.sh"
 bootstrap_diag_init
-echo "[BOOTSTRAP] diagnostics jsonl -> ${BOOTSTRAP_DIAGNOSTICS_JSONL}"
-echo "[BOOTSTRAP] diagnostics artifacts -> ${BOOTSTRAP_DIAGNOSTICS_RUN_DIR}"
+echo "[BOOTSTRAP] diagnostics jsonl -> ${BOOTSTRAP_DIAGNOSTICS_JSONL:-disabled}"
+echo "[BOOTSTRAP] diagnostics artifacts -> ${BOOTSTRAP_DIAGNOSTICS_RUN_DIR:-disabled}"
 if [ "${BUNDLE_BOOTSTRAP_LOG_INIT:-1}" != "0" ]; then
   mkdir -p "$(dirname "${log_file}")"
   : > "${log_file}"
@@ -138,14 +138,12 @@ bootstrap_phase_event() {
   local event="$1" key="$2" rc="${3:-0}" elapsed="${4:-0}"
   local stamp
   stamp="$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || true)"
-  printf '%s %s phase=%s exit_status=%s elapsed_seconds=%s\n' \
-    "${stamp:-unknown-time}" "${event}" "${key}" "${rc}" "${elapsed}" \
-    >>"${log_file}" 2>/dev/null || true
-  printf '%s %s phase=%s exit_status=%s elapsed_seconds=%s\n' \
-    "${stamp:-unknown-time}" "${event}" "${key}" "${rc}" "${elapsed}" || true
+  # stdout already goes through tee. A second writer can corrupt its file offset.
+  printf '%s %s phase=%s exit_status=%s elapsed_seconds=%s run_id=%s\n' \
+    "${stamp:-unknown-time}" "${event}" "${key}" "${rc}" "${elapsed}" "${BOOTSTRAP_RUN_ID:-unknown}" || true
   if [ -n "${phase_log_dir:-}" ] && [ -f "${phase_log_dir}/${key}.log" ]; then
-    printf '%s %s phase=%s exit_status=%s elapsed_seconds=%s\n' \
-      "${stamp:-unknown-time}" "${event}" "${key}" "${rc}" "${elapsed}" \
+    printf '%s %s phase=%s exit_status=%s elapsed_seconds=%s run_id=%s\n' \
+      "${stamp:-unknown-time}" "${event}" "${key}" "${rc}" "${elapsed}" "${BOOTSTRAP_RUN_ID:-unknown}" \
       >>"${phase_log_dir}/${key}.log" 2>/dev/null || true
   fi
 }
@@ -178,6 +176,13 @@ bootstrap_phase_summary() {
 
 bootstrap_run_finish() {
   local rc=$?
+  bootstrap_phase_status_stop_log_monitor || true
+  echo "[BOOTSTRAP] event=bundle-exit run_id=${BOOTSTRAP_RUN_ID:-unknown} phase=${BOOTSTRAP_PROGRESS_CURRENT_PHASE_KEY:-setup} exit_status=${rc} elapsed_seconds=$SECONDS"
+  if (( rc != 0 )); then
+    bootstrap_diag_record phase=bundle-bootstrap component=bundle-bootstrap operation=run-failed \
+      "step=${BOOTSTRAP_PROGRESS_CURRENT_PHASE_KEY:-setup}" severity=error "exit_code=${rc}" \
+      "duration_seconds=${SECONDS}" "log_path=${log_file}" "summary=Bootstrap stopped in ${BOOTSTRAP_PROGRESS_CURRENT_PHASE_KEY:-setup}"
+  fi
   bootstrap_phase_summary
   bootstrap_disk_record "END"
   return "${rc}"
@@ -449,13 +454,24 @@ bootstrap_phase_status_start_log_monitor() {
   done_file="$(mktemp "${BOOTSTRAP_PHASE_STATUS_FILE}.monitor.XXXXXX")"
   rm -f "${done_file}"
   (
-    local last_detail="" detail=""
+    local last_detail="" detail="" started=$SECONDS last_tick=$SECONDS bytes=0 last_bytes=0 changed=$SECONDS
     while [ ! -e "${done_file}" ]; do
       detail="$(bootstrap_phase_status_detail_from_log "${log_path}")"
       if { [ -n "${detail}" ] && [ "${detail}" != "${last_detail}" ]; } || \
         { grep -qx 'BOOTSTRAP_PROGRESS_PHASE_ID=20' "${BOOTSTRAP_PHASE_STATUS_FILE}" 2>/dev/null && bootstrap_phase_status_phase30_reached "${log_path}"; }; then
         bootstrap_phase_status_refresh_from_log "${log_path}"
         last_detail="${detail}"
+      fi
+      # Keep silence visible without touching the monitored log or resetting its age.
+      if (( SECONDS - last_tick >= 30 )); then
+        bytes="$(wc -c <"${log_path}" 2>/dev/null || echo 0)"
+        if [[ "${bytes}" != "${last_bytes}" ]]; then changed=$SECONDS; fi
+        last_bytes="${bytes}"
+        last_tick=$SECONDS
+        echo "[BOOTSTRAP] event=heartbeat at=$(date -u +%FT%TZ) run_id=${BOOTSTRAP_RUN_ID:-unknown} log=${log_path##*/} elapsed_seconds=$((SECONDS-started)) bytes=${bytes} unchanged_seconds=$((SECONDS-changed))"
+        bootstrap_diag_record "phase=${BOOTSTRAP_PROGRESS_PHASE_KEY:-${log_path##*/}}" \
+          component=bundle-bootstrap operation=heartbeat severity=info "log_path=${log_path}" \
+          "duration_seconds=$((SECONDS-started))" "log_bytes=${bytes}" "unchanged_seconds=$((SECONDS-changed))"
       fi
       sleep 2
     done
@@ -505,14 +521,15 @@ run_step() {
   shift
 
   if should_skip "${key}"; then
-    echo "[BOOTSTRAP] ${label}: skip (done marker present)"
+    echo "[BOOTSTRAP] event=step-skipped at=$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo unknown-time) run_id=${BOOTSTRAP_RUN_ID:-unknown} step=${key} reason=done-marker"
     return 0
   fi
 
-  echo "[BOOTSTRAP] ${label}: start"
+  echo "[BOOTSTRAP] event=step-start at=$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo unknown-time) run_id=${BOOTSTRAP_RUN_ID:-unknown} step=${key} label=\"${label}\""
   local step_log
   step_log="$(phase_log_path "${key}")"
   : > "${step_log}"
+  bootstrap_phase_event START "${key}" 0 0
   echo "[BOOTSTRAP] ${label}: phase log -> ${step_log}"
   local start_ts
   start_ts="$(date +%s)"
@@ -524,19 +541,16 @@ run_step() {
     "severity=info" \
     "summary=${label}: start" \
     "log_path=${step_log}"
-  if command -v stdbuf >/dev/null 2>&1; then
-    "$@" > >(stdbuf -oL tee -a "${step_log}") 2> >(stdbuf -oL tee -a "${step_log}" >&2)
-  else
-    "$@" > >(tee -a "${step_log}") 2> >(tee -a "${step_log}" >&2)
-  fi
-  local rc=$?
+  # Drain the last line before classifying a failure, including under errexit.
+  local rc=0
+  "$@" 2>&1 | { tee -a "${step_log}" || cat >/dev/null; } || rc=${PIPESTATUS[0]}
   local end_ts
   end_ts="$(date +%s)"
   local dur
   dur="$((end_ts - start_ts))"
   if [ "${rc}" -eq 0 ]; then
     mark_done "${key}"
-    echo "[BOOTSTRAP] ${label}: ok (${dur}s)"
+    echo "[BOOTSTRAP] event=step-complete at=$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo unknown-time) run_id=${BOOTSTRAP_RUN_ID:-unknown} step=${key} exit_status=0 elapsed_seconds=${dur}"
     bootstrap_diag_record \
       "phase=${key}" \
       "step=${key}" \
@@ -554,7 +568,7 @@ run_step() {
       tail_excerpt="$(tail -n 80 "${step_log}" 2>/dev/null || true)"
       printf '%s\n' "${tail_excerpt}"
     fi
-    echo "[BOOTSTRAP] ${label}: failed rc=${rc} (${dur}s)" >&2
+    echo "[BOOTSTRAP] event=step-failed at=$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo unknown-time) run_id=${BOOTSTRAP_RUN_ID:-unknown} step=${key} exit_status=${rc} elapsed_seconds=${dur}" >&2
     bootstrap_diag_record \
       "phase=${key}" \
       "step=${key}" \
@@ -565,7 +579,6 @@ run_step() {
       "duration_seconds=${dur}" \
       "failure_kind=$(bootstrap_diag_classify_failure_kind "${tail_excerpt}")" \
       "summary=${label}: failed rc=${rc}" \
-      "stderr_excerpt=${tail_excerpt}" \
       "log_path=${step_log}"
   fi
   return "${rc}"
@@ -579,7 +592,6 @@ run_bootstrap_phase() {
   shift
   local start_ts end_ts dur rc=0
   start_ts="$(date +%s)"
-  bootstrap_phase_event START "${key}" 0 0
   bootstrap_phase_status_write "${phase_id}" "${key}" "RUNNING" "$(phase_label_for_id "${phase_id}")"
   bootstrap_phase_status_start_log_monitor "$(phase_log_path "${key}")"
   if run_step "${key}" "${label}" "$@"; then
@@ -611,11 +623,7 @@ run_bootstrap_playbook_phases() {
   local end_ts=""
   local dur=""
   local rc=0
-  local phase20_log=""
-  local phase30_log=""
-  local phase30_seen_file=""
-  local phase30_marker_1="TASK [Ensure base packages are installed on RedHat family]"
-  local phase30_marker_2="TASK [Ensure base packages are installed on non-RedHat families]"
+  local phase30_seen=0
 
   if should_skip "${key}"; then
     echo "[BOOTSTRAP] ${label}: skip (done marker present)"
@@ -628,6 +636,7 @@ run_bootstrap_playbook_phases() {
   : > "${step_log}"
   echo "[BOOTSTRAP] ${label}: phase log -> ${step_log}"
   start_ts="$(date +%s)"
+  bootstrap_phase_event START bundle-playbook 0 0
   bootstrap_phase_status_write "20" "phase20" "RUNNING" "$(phase_label_for_id "20")" \
     "Preparing the node-local secret authority before platform configuration"
   bootstrap_phase_status_start_log_monitor "${step_log}"
@@ -640,24 +649,7 @@ run_bootstrap_playbook_phases() {
     "summary=${label}: start" \
     "log_path=${step_log}"
 
-  phase30_seen_file="$(mktemp)"
-  (
-    while true; do
-      if [ -f "${step_log}" ] && { grep -Fq "${phase30_marker_1}" "${step_log}" || grep -Fq "${phase30_marker_2}" "${step_log}"; }; then
-        printf '1\n' > "${phase30_seen_file}"
-        break
-      fi
-      if [ -n "${BUNDLE_PLAYBOOK_PID:-}" ] && ! kill -0 "${BUNDLE_PLAYBOOK_PID}" 2>/dev/null; then
-        break
-      fi
-      sleep 1
-    done
-  ) &
-  local phase30_monitor_pid=$!
-
-  set +e
-  if command -v stdbuf >/dev/null 2>&1; then
-    bash -lc '
+  bash -lc '
       echo "[BOOTSTRAP] Running Ansible bootstrap playbook"
       cd /opt/ansible-runner/ansible
       export ANSIBLE_CONFIG="/opt/ansible-runner/ansible/ansible.cfg"
@@ -676,42 +668,20 @@ run_bootstrap_playbook_phases() {
         echo "[BOOTSTRAP] strict join required: ${join_required_raw}"
         ansible-playbook -i /opt/ansible-runner/ansible/node-inventory.yml "${BOOTSTRAP_PLAYBOOK}" -e break_glass=true -e break_glass_cluster_join=true -e break_glass_join_required="${join_required_raw}"
       fi
-    ' > >(stdbuf -oL tee -a "${step_log}") 2> >(stdbuf -oL tee -a "${step_log}" >&2) &
-  else
-    bash -lc '
-      echo "[BOOTSTRAP] Running Ansible bootstrap playbook"
-      cd /opt/ansible-runner/ansible
-      export ANSIBLE_CONFIG="/opt/ansible-runner/ansible/ansible.cfg"
-      export ANSIBLE_ROLES_PATH="/opt/ansible-runner/ansible/automation-roles:/opt/ansible-runner/ansible/playbooks/roles:/etc/ansible/roles:/usr/share/ansible/roles"
-      mode_raw="$(printf "%s" "${BOOTSTRAP_BREAKGLASS:-1}" | tr "[:upper:]" "[:lower:]")"
-      if [ -z "${BOOTSTRAP_JOIN_REQUIRED+x}" ] || [ -z "${BOOTSTRAP_JOIN_REQUIRED}" ]; then
-        join_required_raw="1"
-      else
-        join_required_raw="$(printf "%s" "${BOOTSTRAP_JOIN_REQUIRED}" | tr "[:upper:]" "[:lower:]")"
-      fi
-      if [ "${mode_raw}" = "1" ] || [ "${mode_raw}" = "true" ] || [ "${mode_raw}" = "yes" ] || [ "${mode_raw}" = "on" ]; then
-        echo "[BOOTSTRAP] mode=break-glass (local bootstrap node is cluster primary)"
-        ansible-playbook -i /opt/ansible-runner/ansible/node-inventory.yml "${BOOTSTRAP_PLAYBOOK}" -e break_glass=true
-      else
-        echo "[BOOTSTRAP] mode=join (local bootstrap node joins existing cluster based on Tailscale inventory/tags)"
-        echo "[BOOTSTRAP] strict join required: ${join_required_raw}"
-        ansible-playbook -i /opt/ansible-runner/ansible/node-inventory.yml "${BOOTSTRAP_PLAYBOOK}" -e break_glass=true -e break_glass_cluster_join=true -e break_glass_join_required="${join_required_raw}"
-      fi
-    ' > >(tee -a "${step_log}") 2> >(tee -a "${step_log}" >&2) &
-  fi
-  BUNDLE_PLAYBOOK_PID=$!
-  wait "${BUNDLE_PLAYBOOK_PID}"
-  rc=$?
-  unset BUNDLE_PLAYBOOK_PID
-  set -e
+    ' 2>&1 | { tee -a "${step_log}" || cat >/dev/null; } || rc=${PIPESTATUS[0]}
 
-  wait "${phase30_monitor_pid}" 2>/dev/null || true
   bootstrap_phase_status_stop_log_monitor
+  # A child watcher cannot see a PID assigned in the parent after it forked.
+  # Check the completed log once, even if Ansible died before the first task.
+  if bootstrap_phase_status_phase30_reached "${step_log}"; then phase30_seen=1; fi
   split_bundle_playbook_phase_logs
+  dur=$(( $(date +%s) - start_ts ))
+  bootstrap_phase_event END bundle-playbook "${rc}" "${dur}"
+  BOOTSTRAP_PHASE_TIMINGS+=("phase20+30 ${dur} rc=${rc}")
 
   if [ "${rc}" -eq 0 ]; then
     mark_done "${key}"
-    if [ -s "${phase30_seen_file}" ]; then
+    if (( phase30_seen )); then
       bootstrap_phase_status_write "30" "phase30" "SUCCESS" "$(phase_label_for_id "30")"
     else
       bootstrap_phase_status_write "20" "phase20" "SUCCESS" "$(phase_label_for_id "20")"
@@ -730,7 +700,6 @@ run_bootstrap_playbook_phases() {
       "duration_seconds=${dur}" \
       "summary=${label}: ok" \
       "log_path=${step_log}"
-    rm -f "${phase30_seen_file}" 2>/dev/null || true
     return 0
   fi
 
@@ -742,7 +711,7 @@ run_bootstrap_playbook_phases() {
     tail_excerpt="$(tail -n 80 "${step_log}" 2>/dev/null || true)"
     printf '%s\n' "${tail_excerpt}"
   fi
-  if [ -s "${phase30_seen_file}" ]; then
+  if (( phase30_seen )); then
     bootstrap_phase_status_write "30" "phase30" "FAILED" "$(phase_label_for_id "30")"
   else
     bootstrap_phase_status_write "20" "phase20" "FAILED" "$(phase_label_for_id "20")"
@@ -758,9 +727,7 @@ run_bootstrap_playbook_phases() {
     "duration_seconds=${dur}" \
     "failure_kind=$(bootstrap_diag_classify_failure_kind "${tail_excerpt}")" \
     "summary=${label}: failed rc=${rc}" \
-    "stderr_excerpt=${tail_excerpt}" \
     "log_path=${step_log}"
-  rm -f "${phase30_seen_file}" 2>/dev/null || true
   return "${rc}"
 }
 
@@ -937,7 +904,8 @@ open(path, "w", encoding="utf-8").write(text)
 PY
 }
 
-echo "[BOOTSTRAP] bundle-bootstrap starting"
+echo "[BOOTSTRAP] bundle_context run_id=${BOOTSTRAP_RUN_ID:-unknown} host=$(hostname -s 2>/dev/null || echo unknown) boot_id=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown) kernel=$(uname -r 2>/dev/null || echo unknown) mode=${bootstrap_mode_raw} phase_logs=${phase_log_dir}"
+echo "[BOOTSTRAP] event=bundle-start at=$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo unknown-time) run_id=${BOOTSTRAP_RUN_ID:-unknown}"
 bootstrap_disk_record "START"
 bootstrap_phase_status_reset
 bootstrap_diag_record \
@@ -1093,6 +1061,8 @@ run_bootstrap_playbook_phases || exit $?
 patch_phase40_script
 
 if is_true "${BOOTSTRAP_RUN_PHASE40}"; then
+  phase40_started=$SECONDS
+  bootstrap_phase_event START phase40 0 0
   bootstrap_phase_status_write "40" "phase40" "RUNNING" "$(phase_label_for_id "40")" \
     "Preparing the OpenBao authority transition and its recovery material"
   echo "[BOOTSTRAP] Running Phase 40 (OpenBao)"
@@ -1141,6 +1111,8 @@ if is_true "${BOOTSTRAP_RUN_PHASE40}"; then
   fi
   set -e
   bootstrap_phase_status_stop_log_monitor
+  bootstrap_phase_event END phase40 "${phase40_rc}" "$((SECONDS-phase40_started))"
+  BOOTSTRAP_PHASE_TIMINGS+=("phase40 $((SECONDS-phase40_started)) rc=${phase40_rc}")
 
   if [ "${phase40_rc}" -eq 3 ]; then
     bootstrap_phase_status_write "40" "phase40" "FAILED" "$(phase_label_for_id "40")"

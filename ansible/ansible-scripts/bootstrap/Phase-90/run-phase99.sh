@@ -54,7 +54,7 @@ phase99_exit_trap() {
   exit "${rc}"
 }
 trap 'phase99_exit_trap' EXIT
-trap 'phase99_last_error_line="${BASH_LINENO[0]:-unknown}"; phase99_last_error_cmd="${BASH_COMMAND:-unknown}"' ERR
+trap 'phase99_last_error_line=$LINENO; phase99_last_error_cmd="${FUNCNAME[0]:-main}"' ERR
 
 bootstrap_diag_record \
   "phase=phase99" \
@@ -136,6 +136,8 @@ fi
 # kubectl otherwise defaults to localhost:8080 and can neither verify nor remove
 # the temporary bootstrap authority.
 export KUBECONFIG="${KUBECONFIG:-/etc/rancher/rke2/rke2.yaml}"
+phase99_export_started=$SECONDS
+bootstrap_diag_step step-start "export encrypted recovery material" "${phase99_export_started}"
 
 redact_url() {
   # Redact token query param in logs.
@@ -1008,6 +1010,9 @@ fi
 # scoped Kubernetes roles. Keeping the initial root token in Kubernetes after
 # the encrypted recovery export would make that delivery copy a second secret
 # authority and a standing cluster-escalation path.
+bootstrap_diag_step step-complete "export encrypted recovery material" "${phase99_export_started}" 0
+cleanup_started=$SECONDS
+bootstrap_diag_step step-start "remove bootstrap authority" "${cleanup_started}"
 "${kubectl_bin}" -n "${OPENBAO_NAMESPACE}" delete secret openbao-bootstrap-token \
   --ignore-not-found >/dev/null
 
@@ -1041,5 +1046,11 @@ for first_boot_env_file in \
   fi
 done
 
-echo "Bootstrap secrets removed."
+if [[ -d "${BOOTSTRAP_SECRET_DIR}" ]]; then
+  bootstrap_diag_step step-failed "remove bootstrap authority" "${cleanup_started}" 1 error
+  echo "[phase99] WARNING: local bootstrap secret directory still exists" >&2
+else
+  bootstrap_diag_step step-complete "remove bootstrap authority" "${cleanup_started}" 0
+  echo "Bootstrap secrets removed."
+fi
 echo "If Argo CD is not deployed yet, run Phase 50 before burning secrets next time."

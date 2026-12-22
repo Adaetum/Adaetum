@@ -63,7 +63,7 @@ bootstrap_diag_classify_failure_kind() {
   local lower=""
   lower="$(printf '%s' "${text}" | tr '[:upper:]' '[:lower:]')"
   case "${lower}" in
-    *imagepullbackoff*|*errimagepull*|*"trying and failing to pull image"*|*"image pull"*)
+    *imagepullbackoff*|*errimagepull*|*"pull image"*|*"image pull"*|*"unexpected commit digest"*)
       printf 'image-pull'
       ;;
     *release-assets.githubusercontent.com*|*"failed to fetch"*|*"helm repo"*|*"index.yaml"* )
@@ -72,7 +72,7 @@ bootstrap_diag_classify_failure_kind() {
     *"no such host"*|*nxdomain*|*"does not resolve"*)
       printf 'dns'
       ;;
-    *"http error"*|*"http=4"*|*"http=5"*|*forbidden*|*unauthorized*)
+    *"http error"*|*"http=4"*|*"http=5"*)
       printf 'http'
       ;;
     *"authentication failed"*|*forbidden*|*unauthorized*|*"access denied"*)
@@ -124,10 +124,27 @@ bootstrap_diag_record() {
   for kv in "$@"; do
     args+=(--field "${kv}")
   done
-  python3 "${helper}" "${args[@]}" >/dev/null 2>&1 || true
+  python3 "${helper}" "${args[@]}" >/dev/null 2>&1 ||
+    echo "[diagnostics] warning: could not append ${BOOTSTRAP_DIAGNOSTICS_JSONL}" >&2 || true
+}
+
+# Only pass static operation names here. Command arguments can contain credentials.
+bootstrap_diag_step() {
+  local operation="$1" label="$2" started="$3" rc="${4:-}" severity="${5:-info}"
+  local elapsed=$((SECONDS - started)) phase="${BOOTSTRAP_DIAG_PHASE:-unknown}"
+  printf '[%s] event=%s at=%s run_id=%s step="%s" severity=%s elapsed_seconds=%s exit_status=%s\n' \
+    "${phase}" "${operation}" "$(date -u +%FT%TZ || echo unknown)" "${BOOTSTRAP_RUN_ID:-unknown}" \
+    "${label}" "${severity}" "${elapsed}" "${rc:-pending}" >&2 || true
+  bootstrap_diag_record "phase=${phase}" "component=${phase}" "step=${label}" \
+    "operation=${operation}" "severity=${severity}" "duration_seconds=${elapsed}" \
+    "exit_code=${rc}" "summary=${label}: ${operation}" "log_path=${BOOTSTRAP_DIAG_LOG_PATH:-}"
 }
 
 bootstrap_diag_capture_evidence_path() {
+  if ! bootstrap_diag_is_true "${BOOTSTRAP_DIAGNOSTICS_ENABLED}"; then
+    printf '/dev/null'
+    return 0
+  fi
   bootstrap_diag_init
   local component="${1:-component}"
   local name="${2:-evidence}"

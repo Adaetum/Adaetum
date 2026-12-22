@@ -15,7 +15,10 @@ run_phase10_check() {
   local label="${1:?label}"
   shift
   echo "[phase10] ${label}"
-  "$@"
+  local started=$SECONDS rc=0
+  "$@" || rc=$?
+  echo "[phase10] check=\"${label}\" elapsed_seconds=$((SECONDS-started)) exit_status=${rc}"
+  return "${rc}"
 }
 
 if ! command -v task >/dev/null 2>&1; then

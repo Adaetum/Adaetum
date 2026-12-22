@@ -12,6 +12,7 @@ PHASE10 = ROOT / "ansible" / "ansible-scripts" / "bootstrap" / "Phase-10" / "run
 CONTROL_PAIR_COMMON = ROOT / "ansible" / "ansible-scripts" / "bootstrap" / "control-pair-common.sh"
 CONSOLE = ROOT / "ks-src" / "fragments" / "shared" / "portable" / "11-tailscale-firstboot-lib.shfrag"
 FIRSTBOOT_FLOW = ROOT / "ks-src" / "fragments" / "shared" / "portable" / "12-tailscale-firstboot-flow.shfrag"
+RUNTIME_ENV = ROOT / "ks-src" / "fragments" / "shared" / "portable" / "13-bootstrap-runtime-env.shfrag"
 ISO_BUILD = ROOT / "tasks" / "iso.yml"
 INSTALLER_HANDOFF = ROOT / "ks-src" / "fragments" / "installers" / "kickstart" / "rocky10" / "60-embed-repo.ksfrag"
 INSTALLER_BOOTSTRAP = ROOT / "ks-src" / "fragments" / "installers" / "kickstart" / "rocky10" / "70-firstboot.ksfrag"
@@ -26,6 +27,7 @@ def main() -> int:
     control_pair_common = CONTROL_PAIR_COMMON.read_text(encoding="utf-8")
     console = CONSOLE.read_text(encoding="utf-8")
     firstboot_flow = FIRSTBOOT_FLOW.read_text(encoding="utf-8")
+    runtime_env = RUNTIME_ENV.read_text(encoding="utf-8")
     iso_build = ISO_BUILD.read_text(encoding="utf-8")
     installer_handoff = INSTALLER_HANDOFF.read_text(encoding="utf-8")
     installer_bootstrap = INSTALLER_BOOTSTRAP.read_text(encoding="utf-8")
@@ -77,6 +79,38 @@ def main() -> int:
     ):
         if required not in runner:
             raise SystemExit(f"first-boot console contract failed: runner does not publish detailed progress ({required})")
+    for required in (
+        "event=step-start",
+        "event=step-complete",
+        "event=step-failed",
+        "elapsed_seconds=${elapsed}",
+        "run_id=${LOG_RUN_ID:-unknown}",
+    ):
+        if required not in console:
+            raise SystemExit(f"first-boot logging contract failed: step timing/correlation is missing ({required})")
+    if "retry-operation exhausted" not in firstboot_flow:
+        raise SystemExit("first-boot logging contract failed: final retry failure is not explicit")
+    for required in (
+        'event=firstboot-error',
+        'event=firstboot-exit',
+        'event=firstboot-complete',
+        'run_id=${LOG_RUN_ID}',
+        'bundle_context run_id=${BOOTSTRAP_RUN_ID:-unknown}',
+        'event=step-start',
+        'event=step-complete',
+        'event=step-failed',
+    ):
+        source = firstboot_flow if required.startswith("event=firstboot") or required == 'run_id=${LOG_RUN_ID}' else runner
+        if required not in source:
+            raise SystemExit(f"first-boot logging contract failed: missing {required}")
+    for required in (
+        "runtime payload source=existing-file",
+        "runtime payload validated elapsed_seconds=",
+        "runtime payload fetched and validated elapsed_seconds=",
+        "failed fetching runtime bootstrap env elapsed_seconds=",
+    ):
+        if required not in runtime_env:
+            raise SystemExit(f"runtime payload logging contract failed: missing {required}")
     for required in (
         'public_env_file="${bundle_repo_root}/pods/cluster-config/cluster-config.env"',
         'while IFS= read -r public_env_line',
@@ -224,6 +258,10 @@ def main() -> int:
     ):
         if required not in console:
             raise SystemExit(f"first-boot console contract failed: renderer does not require {required}")
+    if "export BOOTSTRAP_RUN_ID" not in console or "event=firstboot-start" not in console:
+        raise SystemExit(
+            "first-boot logging contract failed: bundle and diagnostic events do not share the first-boot run ID"
+        )
     for required in (
         'Prepare required Gum console dependency',
         'ISO_GUM_RPM_SOURCE=${gum_path}',

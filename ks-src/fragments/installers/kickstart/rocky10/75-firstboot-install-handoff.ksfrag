@@ -153,6 +153,18 @@ upload /root/bootstrap-post.log os-installation.log
 upload /var/log/tailscale-firstboot.log first-boot.log
 upload /var/log/ansible-bundle-bootstrap.log ansible-bundle-bootstrap.log
 
+# Preserve the latest structured timeline even if the runner is killed before
+# its EXIT trap can upload the diagnostic tree. Use a separate snapshot key.
+timeline=""
+for candidate in /var/log/bootstrap-phases/diagnostics/*.jsonl; do
+  if [ -s "${candidate}" ] && { [ -z "${timeline}" ] || [ "${candidate}" -nt "${timeline}" ]; }; then
+    timeline="${candidate}"
+  fi
+done
+if [ -n "${timeline}" ]; then
+  upload "${timeline}" first-boot-timeline.jsonl
+fi
+
 # While first boot is unfinished, also send everything the system itself says,
 # errors or not. The first-boot script's own log cannot show a unit that never
 # started, a Condition that skipped it, or a failure before the script opened its

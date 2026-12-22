@@ -73,6 +73,8 @@ retry_cmd() {
 phase70_failures=0
 phase70_critical_failures=0
 phase70_runner_failure_summary=""
+phase70_first_failure=""
+phase70_first_failure_line=""
 
 phase70_exit_trap() {
   local rc=$?
@@ -91,6 +93,9 @@ phase70_exit_trap() {
       "summary=phase70 complete" \
       "log_path=${PHASE70_LOG_FILE}"
   else
+    phase70_last_error_cmd="${phase70_first_failure:-${phase70_last_error_cmd}}"
+    phase70_last_error_line="${phase70_first_failure_line:-${phase70_last_error_line}}"
+    echo "[phase70] event=run-failed exit_status=${rc} elapsed_seconds=${duration} line=${phase70_last_error_line:-unknown} cause=${phase70_last_error_cmd:-unknown}" >&2
     bootstrap_diag_record \
       "phase=phase70" \
       "step=phase70" \
@@ -102,11 +107,25 @@ phase70_exit_trap() {
       "failure_kind=$(bootstrap_diag_classify_failure_kind "${phase70_last_error_cmd}")" \
       "summary=phase70 failed at line ${phase70_last_error_line:-unknown}: ${phase70_last_error_cmd:-unknown}" \
       "log_path=${PHASE70_LOG_FILE}"
+    # Keep the failure visible even if Kubernetes itself is unhealthy. Never
+    # dump whole Application specs, container environments or Secret values.
+    if [[ -n "${kubectl_bin:-}" ]]; then
+      echo "[phase70] unhealthy or unsynced applications (name sync health revision operation, max 30):"
+      "${kubectl_bin}" --request-timeout=5s -n argocd get applications.argoproj.io \
+        -o custom-columns='NAME:.metadata.name,SYNC:.status.sync.status,HEALTH:.status.health.status,REV:.status.sync.revision,OP:.status.operationState.phase' \
+        --no-headers 2>/dev/null | awk '($2!="Synced" || $3!="Healthy") && ++count<=30' ||
+        echo "[phase70] application status unavailable"
+      echo "[phase70] recent warnings (time namespace object reason count):"
+      "${kubectl_bin}" --request-timeout=5s get events -A --field-selector=type=Warning \
+        --sort-by=.metadata.creationTimestamp --no-headers \
+        -o custom-columns='AT:.metadata.creationTimestamp,NS:.metadata.namespace,OBJECT:.involvedObject.name,REASON:.reason,COUNT:.count' \
+        2>/dev/null | tail -20 || echo "[phase70] warning events unavailable"
+    fi
   fi
   exit "${rc}"
 }
 trap 'phase70_exit_trap' EXIT
-trap 'phase70_last_error_line="${BASH_LINENO[0]:-unknown}"; phase70_last_error_cmd="${BASH_COMMAND:-unknown}"' ERR
+trap 'phase70_last_error_line=$LINENO; phase70_last_error_cmd="${FUNCNAME[0]:-main}"' ERR
 
 bootstrap_diag_record \
   "phase=phase70" \
@@ -122,7 +141,8 @@ run_phase70_step() {
   local severity="${2:-critical}"
   shift 2
 
-  echo "[phase70] step start: ${label}"
+  local started=$SECONDS
+  bootstrap_diag_step step-start "${label}" "${started}"
 
   set +e
   "$@"
@@ -130,13 +150,16 @@ run_phase70_step() {
   set -e
 
   if (( rc == 0 )); then
-    echo "[phase70] step ok: ${label}"
+    bootstrap_diag_step step-complete "${label}" "${started}" 0
     return 0
   fi
 
-  echo "[phase70] step failed: ${label} (rc=${rc})" >&2
+  echo "[phase70] step failed: ${label} (rc=${rc}, elapsed_seconds=$((SECONDS-started)))" >&2
   phase70_last_error_line="${BASH_LINENO[0]:-unknown}"
   phase70_last_error_cmd="${label} (rc=${rc})"
+  if [[ "$1" == ensure_ansible_runner_phase70 && -n "${phase70_runner_failure_summary}" ]]; then
+    phase70_last_error_cmd="${phase70_runner_failure_summary}"
+  fi
   bootstrap_diag_record \
     "phase=phase70" \
     "step=${label}" \
@@ -144,10 +167,15 @@ run_phase70_step() {
     "operation=step-failed" \
     "severity=$([[ "${severity}" == "critical" ]] && echo error || echo warning)" \
     "exit_code=${rc}" \
-    "summary=${label} failed" \
+    "duration_seconds=$((SECONDS-started))" \
+    "summary=${phase70_last_error_cmd}" \
     "log_path=${PHASE70_LOG_FILE}"
   phase70_failures=$((phase70_failures + 1))
   if [[ "${severity}" == "critical" ]]; then
+    if [[ -z "${phase70_first_failure}" ]]; then
+      phase70_first_failure="${phase70_last_error_cmd}"
+      phase70_first_failure_line="${phase70_last_error_line}"
+    fi
     phase70_critical_failures=$((phase70_critical_failures + 1))
   fi
   return 0
@@ -284,10 +312,13 @@ ensure_ansible_runner_pull_secret_phase70() {
     "host=${registry_host}" \
     "push_host=${push_host}" \
     "username=${registry_username}" \
-    "token=${registry_token}"
+    "token=${registry_token}" || {
+      echo "[phase70] failed to seed OpenBao gitea/registry" >&2
+      return 1
+    }
   bootstrap_request_external_secret_refresh "${kubectl_bin}" ansible gitea-registry-creds
   bootstrap_wait_for_external_secret_delivery \
-    "${kubectl_bin}" ansible gitea-registry-creds gitea-registry-creds ansible-runner 30
+    "${kubectl_bin}" ansible gitea-registry-creds gitea-registry-creds ansible-runner 30 || return 1
 
   echo "[phase70] ensured ansible-runner image pull secret for ${registry_host}"
 }
@@ -374,6 +405,43 @@ PY
   [[ "${status}" == "200" ]]
 }
 
+capture_ansible_runner_image_diagnostics_phase70() {
+  local configured_image=""
+  local deployed_image=""
+  local checkpoint="${1:-rollout-failed}" app="" expected="" severity=info state=aligned
+  local -a probe=("${kubectl_bin}" --request-timeout=5s)
+  # Phase 60 saves the exact reference it applied. Compare the full reference:
+  # the registry can drift independently of the build tag.
+  expected="$(read_secret_file "${BOOTSTRAP_SECRET_DIR}/ansible_runner_image" 2>/dev/null || true)"
+  configured_image="$("${probe[@]}" -n ansible get configmap ansible-cluster-config \
+    -o jsonpath='{.data.ANSIBLE_RUNNER_IMAGE}' 2>/dev/null || true)"
+  deployed_image="$("${probe[@]}" -n ansible get deployment ansible-runner \
+    -o jsonpath='{.spec.template.spec.containers[?(@.name=="ansible-runner")].image}' 2>/dev/null || true)"
+  # Restrict output to image references; never expose URL credentials or raw manifests.
+  local field
+  for field in expected configured_image deployed_image; do
+    if [[ ! "${!field}" =~ ^[a-zA-Z0-9._:/-]+/ansible-runner(:[a-zA-Z0-9._-]+|@sha256:[a-f0-9]{64})$ ]]; then
+      printf -v "${field}" '%s' '<unavailable>'
+      state=incomplete
+    fi
+  done
+  if [[ "${expected}" != '<unavailable>' && "${deployed_image}" != '<unavailable>' && "${expected}" != "${deployed_image}" ]] ||
+     [[ "${configured_image}" != '<unavailable>' && "${deployed_image}" != '<unavailable>' && "${configured_image}" != "${deployed_image}" ]]; then
+    state=mismatch
+    severity=warning
+  fi
+  echo "[phase70] event=runner-image checkpoint=${checkpoint} state=${state} phase60=${expected}"
+  echo "[phase70] ansible-cluster-config ANSIBLE_RUNNER_IMAGE=${configured_image:-<unavailable>}"
+  echo "[phase70] live ansible-runner deployment image=${deployed_image:-<unavailable>}"
+  app="$("${probe[@]}" -n argocd get application ansible-runner \
+    -o jsonpath='path={.spec.source.path} target={.spec.source.targetRevision} resolved={.status.sync.revision} lastOperationRevision={.status.operationState.syncResult.revision} sync={.status.sync.status} health={.status.health.status} operation={.status.operationState.phase}' 2>/dev/null || true)"
+  echo "[phase70] Argo CD ansible-runner source: ${app:-unavailable}"
+  bootstrap_diag_record phase=phase70 component=ansible-runner operation=runner-image \
+    "severity=${severity}" "step=${checkpoint}" "summary=runner image ${state}" \
+    "phase60_image=${expected}" "configured_image=${configured_image}" "deployment_image=${deployed_image}" \
+    "argo=${app:-unavailable}" "log_path=${PHASE70_LOG_FILE}"
+}
+
 ensure_ansible_runner_phase70() {
   local openbao_token=""
   local job_name="ansible-runner-image-build"
@@ -402,11 +470,15 @@ ensure_ansible_runner_phase70() {
     return 1
   fi
 
-  ensure_ansible_runner_pull_secret_phase70 "${openbao_token}"
+  capture_ansible_runner_image_diagnostics_phase70 before-pull-secret
+  ensure_ansible_runner_pull_secret_phase70 "${openbao_token}" || return 1
 
   if "${kubectl_bin}" -n ansible get job "${job_name}" >/dev/null 2>&1; then
+    echo "[phase70] waiting for ansible/job/${job_name} timeout=10m"
     if ! "${kubectl_bin}" -n ansible wait --for=condition=complete "job/${job_name}" --timeout=10m >/dev/null 2>&1; then
       echo "[phase70] ansible-runner image build job did not complete in time" >&2
+      "${kubectl_bin}" --request-timeout=5s -n ansible get job "${job_name}" \
+        -o jsonpath='active={.status.active} succeeded={.status.succeeded} failed={.status.failed} reasons={.status.conditions[*].reason}{"\n"}' || true
       return 1
     fi
   else
@@ -417,7 +489,11 @@ ensure_ansible_runner_phase70() {
     echo "[phase70] ansible-runner image build job missing; existing image already present"
   fi
 
-  "${kubectl_bin}" -n ansible rollout restart deploy/ansible-runner >/dev/null
+  capture_ansible_runner_image_diagnostics_phase70 before-restart
+  if ! "${kubectl_bin}" -n ansible rollout restart deploy/ansible-runner >/dev/null; then
+    echo "[phase70] failed to request ansible-runner restart" >&2
+    return 1
+  fi
 
   # Stream the rollout log live (operators watch it for ~minutes) and keep a copy
   # so the failure summary can name the image and reason the helper reported.
@@ -427,14 +503,16 @@ ensure_ansible_runner_phase70() {
     "${kubectl_bin}" ansible ansible-runner ansible-runner 'app=ansible-runner' 2>&1 | tee "${runner_rollout_log}"
   rollout_rc="${PIPESTATUS[0]}"
   if (( rollout_rc != 0 )); then
-    runner_rollout_output="$(grep -E 'cannot start image|event:|failed|deadline' "${runner_rollout_log}" | tail -n 5 | tr '\n' ' ')"
+    runner_rollout_output="$(grep -E '^\[rollout\] .*(: terminal |cannot start image |event:)' "${runner_rollout_log}" | tail -n 5 | tr '\n' ' ' | cut -c1-1000 || true)"
     rm -f "${runner_rollout_log}"
     echo "[phase70] ansible-runner deployment failed after build completion: ${runner_rollout_output:-rollout did not complete}" >&2
+    capture_ansible_runner_image_diagnostics_phase70
     phase70_runner_failure_summary="${runner_rollout_output:-rollout did not complete}"
     return 1
   fi
   rm -f "${runner_rollout_log}"
 
+  capture_ansible_runner_image_diagnostics_phase70 rollout-ready
   echo "[phase70] reconciled ansible-runner registry secret and restarted deployment after image build"
 }
 
@@ -448,6 +526,7 @@ run_gitops_realization_checks_phase70() {
   # non-authoritative, but make failed requirements fatal and bounded. A health
   # proof must not restart Gitea or wait through installer-length retries.
   PHASE60_MODE=realize \
+    PHASE60_LOG_FILE="${PHASE70_LOG_FILE}" \
     PHASE60_RECONCILE_ONLY=1 \
     PHASE60_WARNING_ONLY=0 \
     PHASE60_GITEA_ROLLOUT_TIMEOUT="${PHASE70_GITEA_ROLLOUT_TIMEOUT:-120s}" \
@@ -860,6 +939,7 @@ run_post_bootstrap_healthcheck_settled_phase70() {
   local attempt=1
 
   while true; do
+    echo "[phase70] healthcheck attempt=${attempt} elapsed_seconds=$((SECONDS-started)) timeout_seconds=${timeout}"
     if run_post_bootstrap_healthcheck_phase70; then
       if (( attempt > 1 )); then
         echo "[phase70] healthcheck passed on attempt ${attempt} after $(( SECONDS - started ))s"
@@ -898,18 +978,25 @@ fi
 # recreate pods stuck waiting on a mount and run it once more with a shorter wait. A second failure
 # is real and stops the phase, naming the consumer that never got its secret.
 phase70_secret_failure=""
+delivery_started=$SECONDS
+bootstrap_diag_step step-start "verify workload secret delivery" "${delivery_started}"
 if ! verify_openbao_secret_delivery_phase70; then
+  bootstrap_diag_step step-retry "secret delivery: ${phase70_secret_failure:-unknown}" "${delivery_started}" 1 warning
   echo "[phase70] secret delivery failed for ${phase70_secret_failure:-an unknown consumer}; recreating pods stuck on a secret mount and trying once more" >&2
   recreate_pods_waiting_on_secret_mounts_phase70
   phase70_secret_failure=""
   if ! BOOTSTRAP_CSI_SECRET_TIMEOUT_SECONDS="${PHASE70_SECRET_RETRY_TIMEOUT_SECONDS:-300}" \
     BOOTSTRAP_EXTERNAL_SECRET_TIMEOUT_SECONDS="${PHASE70_SECRET_RETRY_TIMEOUT_SECONDS:-300}" \
     verify_openbao_secret_delivery_phase70; then
+    phase70_last_error_cmd="secret delivery: ${phase70_secret_failure:-unknown consumer}"
+    phase70_last_error_line=$LINENO
+    bootstrap_diag_step step-failed "${phase70_last_error_cmd}" "${delivery_started}" 1 error
     echo "[phase70] required OpenBao-backed workload secrets did not synchronize: ${phase70_secret_failure:-unknown consumer} (after one retry); stopping before realization work" >&2
     exit 1
   fi
   echo "[phase70] secret delivery passed on the second attempt"
 fi
+bootstrap_diag_step step-complete "verify workload secret delivery" "${delivery_started}" 0
 run_phase70_step "reconcile requested CSI runtime rotations" critical reconcile_csi_runtime_rotations_phase70
 run_phase70_step "reconcile ansible-runner" critical ensure_ansible_runner_phase70
 # This playbook asserts the complete monitor and scrape-target inventory, so it
@@ -917,6 +1004,7 @@ run_phase70_step "reconcile ansible-runner" critical ensure_ansible_runner_phase
 run_phase70_step "run post-bootstrap healthcheck" critical run_post_bootstrap_healthcheck_settled_phase70
 
 if (( phase70_failures > 0 )); then
+  echo "[phase70] first critical failure: ${phase70_first_failure:-none}" >&2
   if [[ -n "${phase70_runner_failure_summary}" ]]; then
     echo "[phase70] completed with ${phase70_failures} failed step(s); critical=${phase70_critical_failures}; runner rollout failure: ${phase70_runner_failure_summary}" >&2
   elif (( phase70_critical_failures > 0 )); then
