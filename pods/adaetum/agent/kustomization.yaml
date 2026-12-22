@@ -16,10 +16,10 @@ resources:
 images:
   - name: adaetum-agent
     newName: ghcr.io/adaetum/adaetum-agent
-    digest: sha256:adc19ecb77f75078f65d447402417d6204b8473cb6bac8e4caa3a798f5f22321
+    digest: sha256:9bb896e781ff39d41f0bf3cf60d88bc97457b1ea29ef2c9aa0bb83d4e9bdca96
   - name: adaetum-auth
     newName: ghcr.io/adaetum/adaetum-auth
-    digest: sha256:1f189a390643dd6059d3507b86fb009eb333ab1c8b3fd49f6f64cc474b0da89c
+    digest: sha256:16eb9af7d4d3eb8e671de402d01193cccc95764de5485cd04668f91ec7d6c46f
   - name: adaetum-embed
     newName: ghcr.io/adaetum/adaetum-embed
-    digest: sha256:09656dd1e21272a6dea2f774bdd26d442c46affb4d1cba5a14905c3468c033a6
+    digest: sha256:323ba5413147709af771f4b82d576ee562bffb9b3feb57d0c5e7b5f7cb322f83
