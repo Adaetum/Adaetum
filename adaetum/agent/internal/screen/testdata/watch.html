@@ -1,0 +1,73 @@
+<!doctype html>
+<!-- Stands in for the display program (adaetum/screen) in a browser: it follows /live and
+     replaces the page the same way, so that what moves can be seen. Only TestPreview serves it. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Screen preview</title>
+<link rel="stylesheet" href="/screen.css">
+<style>
+#test { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; white-space: nowrap; }
+#test button { padding: 8px 14px; border: 1px solid #43484e; border-radius: 8px; background: #212225; color: #edeef0; font: 500 14px Inter; cursor: pointer; }
+#test button:hover { background: #2e3135; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<div id="test">
+<button data-go="next">Finish a step</button>
+<button data-go="fail">Make it fail</button>
+<button data-go="run">Keep going</button>
+<button data-go="monitor">Dashboard</button>
+</div>
+<script>
+const root = document.getElementById('root')
+const tick = /<span class="tick">[^<]*<\/span>/g
+let line, before
+
+function show(html) {
+  const still = html.replace(tick, '')
+  const page = new DOMParser().parseFromString(html, 'text/html').getElementById('root')
+  if (still !== before) root.innerHTML = page.innerHTML
+  else {
+    const news = page.querySelectorAll('.tick')
+    root.querySelectorAll('.tick').forEach((old, i) => { old.textContent = news[i].textContent })
+  }
+  before = still
+  delete root.dataset.stale
+}
+
+async function follow(query) {
+  line?.abort()
+  const mine = line = new AbortController()
+  while (!mine.signal.aborted) {
+    try {
+      const reader = (await fetch('/live' + query, { signal: mine.signal })).body.pipeThrough(new TextDecoderStream()).getReader()
+      for (let rest = ''; ;) {
+        const { value, done } = await reader.read()
+        if (done) break
+        const pages = (rest + value).split('\0')
+        rest = pages.pop()
+        pages.forEach(show)
+      }
+    } catch { /* stopped, or a tab was chosen */ }
+    if (mine.signal.aborted) return
+    root.dataset.stale = ''
+    await new Promise((again) => setTimeout(again, 1000))
+  }
+}
+
+document.getElementById('test').addEventListener('click', (event) => {
+  if (event.target.dataset.go) fetch('/as/' + event.target.dataset.go)
+})
+root.addEventListener('click', (event) => {
+  const link = event.target.closest('a')
+  if (!link) return
+  event.preventDefault()
+  follow(new URL(link.href).search)
+})
+follow('')
+</script>
+</body>
+</html>

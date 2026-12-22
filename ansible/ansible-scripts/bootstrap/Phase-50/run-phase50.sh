@@ -2083,7 +2083,7 @@ require_gitea_golden_path() {
   local available_replicas="0"
   local ready_replicas="0"
   local service_name="${GITEA_INTERNAL_SERVICE_NAME:-gitea-http}"
-  local service_host="${GITEA_INTERNAL_SERVICE_NAME:-gitea-http}.gitea.svc.${CLUSTER_LOCAL_DOMAIN:-cluster.local}"
+  local service_host="${GITEA_INTERNAL_SERVICE_NAME:-gitea-http}.gitea.${KUBE_SERVICE_SUFFIX}"
   local service_url="http://${service_host}:3000"
   local ready_endpoints=""
   local attempt=0

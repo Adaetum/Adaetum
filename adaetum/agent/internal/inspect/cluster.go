@@ -113,6 +113,16 @@ func query[T any](i *Inspector, ctx context.Context, fail func(string, error), l
 	}
 }
 
+// Workloads reads only what runs in the cluster and how much of it is ready. It is one query, so
+// it can be asked often, also while the cluster is still being built.
+func (i *Inspector) Workloads(ctx context.Context) ([]Workload, error) {
+	data, err := i.kubectlGet(ctx, "deployments,statefulsets,daemonsets", "-A")
+	if err != nil {
+		return nil, err
+	}
+	return parseWorkloads(data)
+}
+
 func runConcurrently(limit int, tasks ...func()) {
 	slots := make(chan struct{}, limit)
 	var group sync.WaitGroup

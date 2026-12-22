@@ -17,6 +17,7 @@ blitz-traits = { version = "=0.3.0-beta.8", default-features = false }
 anyrender = "0.16"
 anyrender_vello_cpu = "0.20"
 peniko = "0.6"
+image-webp = "0.2" # the game's pictures
 keyboard-types = "0.8"
 url = "2"
 # The kernel's display and input interfaces.

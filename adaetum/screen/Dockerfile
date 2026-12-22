@@ -27,6 +27,7 @@ RUN case "$TARGETARCH" in amd64) arch=x86_64 ;; arm64) arch=aarch64 ;; *) echo "
 WORKDIR /src
 COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY src ./src
+COPY art/temple.webp ./art/
 
 FROM source AS test
 RUN cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked

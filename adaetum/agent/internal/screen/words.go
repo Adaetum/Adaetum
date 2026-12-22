@@ -41,6 +41,19 @@ func duration(d time.Duration) string {
 	return fmt.Sprintf("%ds", int(max(d, 0).Seconds()))
 }
 
+// stopwatch is a running time to the second. Both ends lose their fraction first, so it moves
+// together with the clock beside it.
+func stopwatch(from, to time.Time) string {
+	seconds := max(to.Unix()-from.Unix(), 0)
+	switch hours, minutes := seconds/3600, seconds/60%60; {
+	case hours > 0:
+		return fmt.Sprintf("%dh %02dm %02ds", hours, minutes, seconds%60)
+	case minutes > 0:
+		return fmt.Sprintf("%dm %02ds", minutes, seconds%60)
+	}
+	return fmt.Sprintf("%ds", seconds)
+}
+
 func size(bytes float64) string {
 	units := []string{"B", "KiB", "MiB", "GiB", "TiB"}
 	unit := 0

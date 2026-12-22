@@ -2,7 +2,8 @@
 //! browser, desktop or graphics driver: the processor makes the picture and the kernel shows it.
 //!
 //! The agent sends finished HTML. This program fetches it, lays it out, passes on taps, clicks
-//! and keys, and draws again when something changed. It decides nothing about the content.
+//! and keys, and draws again when something changed. It decides nothing about the content. Its
+//! one own thing is the game to play during the install (game.rs).
 //!
 //!     adaetum-screen http://127.0.0.1:28480/
 //!
@@ -12,6 +13,7 @@ mod card;
 mod console;
 mod display;
 mod fetch;
+mod game;
 mod input;
 mod page;
 mod wake;
@@ -29,8 +31,9 @@ use std::{
 
 /// The most often a changed page is drawn, for example while a finger scrolls it.
 const FRAME: Duration = Duration::from_millis(33);
-/// How often an animation moves when nothing else happens. The page has one small spinner, and
-/// a first boot needs the processor more than the spinner does.
+/// How often the spinner turns when nothing else happens: a first boot needs the processor more
+/// than the spinner does. What travels across the page is drawn at FRAME for its short while,
+/// and so is the game while someone plays.
 const ANIMATION_FRAME: Duration = Duration::from_millis(250);
 /// How often to look for a display when there is none and the kernel has not announced one.
 const LOOK_AGAIN: Duration = Duration::from_secs(5);
@@ -100,7 +103,7 @@ fn main() {
         if let Some(d) = display.as_mut().filter(|_| in_front)
             && (changed || page.animating())
         {
-            let due = drawn.map(|at| at + if changed { FRAME } else { ANIMATION_FRAME });
+            let due = drawn.map(|at| at + if changed || page.moving() { FRAME } else { ANIMATION_FRAME });
             let now = Instant::now();
             if let Some(early) = due.and_then(|due| due.checked_duration_since(now)).filter(|e| !e.is_zero()) {
                 quiet = early;
@@ -123,7 +126,7 @@ fn main() {
                 }
                 // Asked again: an animation in new content starts only once it is laid out.
                 if page.animating() {
-                    quiet = ANIMATION_FRAME;
+                    quiet = if page.moving() { FRAME } else { ANIMATION_FRAME };
                 }
             }
         }

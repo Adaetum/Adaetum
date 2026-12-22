@@ -53,6 +53,9 @@ type Source struct {
 	Installing func() bool
 	// Run is first boot's latest run, if it has one.
 	Run func() (runs.Snapshot, bool)
+	// Workloads is what the cluster runs. It is asked during first boot, as soon as there can
+	// be a cluster.
+	Workloads func(context.Context) ([]inspect.Workload, error)
 	// Collect reads the machine and its cluster. It can take many seconds.
 	Collect func(context.Context) inspect.Report
 	Now     func() time.Time
@@ -62,36 +65,58 @@ const (
 	// A report costs a round of commands, so it is reused for this long.
 	reportAge     = 30 * time.Second
 	reportTimeout = 45 * time.Second
+	// During first boot people watch for what changes, and this is one small query.
+	workloadsAge     = 10 * time.Second
+	workloadsTimeout = 20 * time.Second
 )
 
 // Screen answers the page's requests.
 type Screen struct {
 	Source
 
+	report    recent[inspect.Report]
+	workloads recent[[]inspect.Workload]
+}
+
+// recent is the newest answer to a question that can take long.
+type recent[T any] struct {
 	mu      sync.Mutex
-	report  *inspect.Report
+	value   *T
 	readAt  time.Time
 	reading bool
 }
 
-// latest returns the newest report at once and starts reading the next when it is old. So a
+// latest returns the newest answer at once and starts reading the next when it is old. So a
 // slow or broken cluster never leaves the screen waiting, and nothing is read while no screen
-// is asking.
-func (s *Screen) latest() *inspect.Report {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !s.reading && (s.report == nil || s.Now().Sub(s.readAt) >= reportAge) {
-		s.reading = true
+// is asking. No answer yet, or a failed read, is nil.
+func (r *recent[T]) latest(now func() time.Time, age, timeout time.Duration, read func(context.Context) (T, error)) *T {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.reading && (r.readAt.IsZero() || now().Sub(r.readAt) >= age) {
+		r.reading = true
 		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), reportTimeout)
+			ctx, cancel := context.WithTimeout(context.Background(), timeout)
 			defer cancel()
-			report := s.Collect(ctx)
-			s.mu.Lock()
-			defer s.mu.Unlock()
-			s.report, s.readAt, s.reading = &report, s.Now(), false
+			value, err := read(ctx)
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.value, r.readAt, r.reading = &value, now(), false
+			if err != nil {
+				r.value = nil
+			}
 		}()
 	}
-	return s.report
+	return r.value
+}
+
+func (s *Screen) latestReport() *inspect.Report {
+	return s.report.latest(s.Now, reportAge, reportTimeout, func(ctx context.Context) (inspect.Report, error) {
+		return s.Collect(ctx), nil
+	})
+}
+
+func (s *Screen) latestWorkloads() *[]inspect.Workload {
+	return s.workloads.latest(s.Now, workloadsAge, workloadsTimeout, s.Workloads)
 }
 
 // page is what the template shows. Every field is a finished word, number or list: the
@@ -109,24 +134,31 @@ type page struct {
 	NothingStarted bool
 }
 
-func (s *Screen) page(tab string) page {
+// page makes one. middle is for the wheel of first boot; see install.
+func (s *Screen) page(tab string, middle *int) page {
 	now := s.Now()
 	out := page{
 		Stylesheet: "/screen.css?" + stylesheetVersion, Hostname: s.Hostname(), Addresses: s.Addresses(),
-		Time: now.Format("03:04 PM"), Date: now.Format("Monday, January 2"),
+		Time: now.Format("03:04:05 PM"), Date: now.Format("Monday, January 2"),
 	}
 	if out.Hostname == "" {
 		out.Hostname = "This server"
 	}
 	if s.Installing() {
 		if run, ok := s.Run(); ok {
-			out.Install = install(run, now)
+			var workloads []inspect.Workload
+			if buildsApps(run) {
+				if found := s.latestWorkloads(); found != nil {
+					workloads = *found
+				}
+			}
+			out.Install = install(run, workloads, now, middle)
 		} else {
 			out.NothingStarted = true
 		}
 		return out
 	}
-	if report := s.latest(); report != nil {
+	if report := s.latestReport(); report != nil {
 		out.Monitor = monitor(*report, tab, now)
 	} else {
 		out.NoReport = true
@@ -139,18 +171,52 @@ var stylesheetVersion = func() string {
 	return hex.EncodeToString(sum[:6])
 }()
 
+func (s *Screen) render(r *http.Request, middle *int) ([]byte, error) {
+	var out bytes.Buffer
+	err := pageTemplate.Execute(&out, s.page(r.URL.Query().Get("tab"), middle))
+	return out.Bytes(), err
+}
+
+// live is how the display program follows the page: one answer that never ends, with the whole
+// page again just after every second of the clock and a zero byte after each. The template
+// lets no zero byte into a page. Silence tells the program that the agent is in trouble.
+func (s *Screen) live(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/octet-stream")
+	control := http.NewResponseController(w)
+	middle := -1
+	for {
+		body, err := s.render(r, &middle)
+		if err != nil {
+			return
+		}
+		// A program that stopped reading must not hold this forever.
+		_ = control.SetWriteDeadline(time.Now().Add(10 * time.Second))
+		if _, err := w.Write(append(body, 0)); err != nil || control.Flush() != nil {
+			return
+		}
+		now := time.Now()
+		select {
+		case <-r.Context().Done():
+			return
+		case <-time.After(now.Truncate(time.Second).Add(time.Second + 5*time.Millisecond).Sub(now)):
+		}
+	}
+}
+
 // Handler serves the page and the two files it needs, and nothing else of the agent.
 func (s *Screen) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		var out bytes.Buffer
-		if err := pageTemplate.Execute(&out, s.page(r.URL.Query().Get("tab"))); err != nil {
+		middle := -1
+		body, err := s.render(r, &middle)
+		if err != nil {
 			http.Error(w, "the page could not be made", http.StatusInternalServerError)
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write(out.Bytes())
+		_, _ = w.Write(body)
 	})
+	mux.HandleFunc("GET /live", s.live)
 	file := func(contentType string, body []byte) http.HandlerFunc {
 		return func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", contentType)
