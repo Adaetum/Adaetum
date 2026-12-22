@@ -40,12 +40,10 @@ jobs:
       R2_BUCKET: ${{ secrets.R2_BUCKET }}
       KS_BASE_URL: ${{ secrets.KS_BASE_URL }}
       KS_SHARED_TOKEN: ${{ secrets.KS_SHARED_TOKEN }}
-      BOOTSTRAP_RUNTIME_ENV_CACHE_BUSTER: ${{ secrets.BOOTSTRAP_RUNTIME_ENV_CACHE_BUSTER }}
       GITHUB_SYNC_TOKEN: ${{ secrets.GITHUB_SYNC_TOKEN }}
       TAILSCALE_AUTHKEY: ${{ secrets.TAILSCALE_AUTHKEY }}
       TAILSCALE_OAUTH_CLIENT_ID: ${{ secrets.TAILSCALE_OAUTH_CLIENT_ID }}
       TAILSCALE_OAUTH_CLIENT_SECRET: ${{ secrets.TAILSCALE_OAUTH_CLIENT_SECRET }}
-      TAILSCALE_OPERATOR_OAUTH_CLIENT_ID: ${{ secrets.TAILSCALE_OPERATOR_OAUTH_CLIENT_ID }}
       TAILSCALE_OPERATOR_OAUTH_CLIENT_SECRET: ${{ secrets.TAILSCALE_OPERATOR_OAUTH_CLIENT_SECRET }}
       TAILSCALE_OAUTH_TTL: ${{ secrets.TAILSCALE_OAUTH_TTL }}
       TAILSCALE_DOMAIN: ${{ secrets.TAILSCALE_DOMAIN }}
@@ -56,12 +54,7 @@ jobs:
       ARGOCD_GITHUB_REPO_BRANCH: ${{ secrets.ARGOCD_GITHUB_REPO_BRANCH }}
       ARGOCD_GITHUB_USERNAME: ${{ secrets.ARGOCD_GITHUB_USERNAME }}
       ARGOCD_GITHUB_TOKEN: ${{ secrets.ARGOCD_GITHUB_TOKEN }}
-      GITEA_SEED_SOURCE_USERNAME: ${{ secrets.GITEA_SEED_SOURCE_USERNAME }}
       GITEA_SEED_SOURCE_TOKEN: ${{ secrets.GITEA_SEED_SOURCE_TOKEN }}
-      GITEA_PUSH_MIRROR_ENABLED: ${{ secrets.GITEA_PUSH_MIRROR_ENABLED }}
-      GITEA_PUSH_MIRROR_REPO_URL: ${{ secrets.GITEA_PUSH_MIRROR_REPO_URL }}
-      GITEA_PUSH_MIRROR_USERNAME: ${{ secrets.GITEA_PUSH_MIRROR_USERNAME }}
-      GITEA_PUSH_MIRROR_TOKEN: ${{ secrets.GITEA_PUSH_MIRROR_TOKEN }}
       MONOREPO_GITHUB_APP_ID: ${{ secrets.MONOREPO_GITHUB_APP_ID }}
       MONOREPO_GITHUB_APP_INSTALLATION_ID: ${{ secrets.MONOREPO_GITHUB_APP_INSTALLATION_ID }}
       MONOREPO_GITHUB_APP_PRIVATE_KEY_B64: ${{ secrets.MONOREPO_GITHUB_APP_PRIVATE_KEY_B64 }}
@@ -190,12 +183,7 @@ jobs:
           render_one "rocky10" "server"
           render_one "rocky10" "agent"
 
-      - name: Build runtime bootstrap env
-        run: |
-          set -euo pipefail
-          task bundle:runtime-env:build:external
-
-      - name: Upload runtime bootstrap env to R2
-        run: |
-          set -euo pipefail
-          task bundle:runtime-env:upload-r2:external
+      # firstboot-payload/bootstrap-runtime.env is deliberately not published here. It names the
+      # checksum of the bundle published beside it, and only setup (bundle:publish:external) has
+      # both: a copy built on this runner replaces the good one with an empty checksum, and
+      # first boot then refuses the bundle.

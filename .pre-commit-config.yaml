@@ -128,7 +128,7 @@ repos:
         entry: python3 .validator/validate-firstboot-contract.py
         language: system
         pass_filenames: false
-        files: ^(ansible/ansible-scripts/(bundle-bootstrap|bootstrap/(control-pair-common|Phase-(10|70|90)/run-phase(10|70|90|99))\.sh)|adaetum/agent/internal/hostboot/hostboot\.go|ks-src/fragments/installers/kickstart/rocky10/(70-firstboot|75-firstboot-install-handoff)\.ksfrag|tasks/iso\.yml|\.validator/validate-firstboot-contract\.py)$
+        files: ^(\.github/workflows/.*\.yml|ansible/ansible-scripts/(bundle-bootstrap|bootstrap/(control-pair-common|Phase-(10|70|90)/run-phase(10|70|90|99))\.sh)|adaetum/agent/internal/hostboot/hostboot\.go|ks-src/fragments/installers/kickstart/rocky10/(70-firstboot|75-firstboot-install-handoff)\.ksfrag|tasks/iso\.yml|\.validator/validate-firstboot-contract\.py)$
       - id: validate-cloud-reset
         name: Validate Tailscale and R2 reset selection
         entry: python3 .validator/validate-cloud-reset.py
