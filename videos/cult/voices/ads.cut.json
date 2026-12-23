@@ -1,0 +1,22 @@
+[
+{"who": "presenter", "text": "You rent your films. You rent your music. You rent the place where your photos live.", "from": 0.3, "to": 5.21, "beats": [0.04, 1.36, 2.74]},
+{"who": "maya", "text": "I don't.", "from": 5.51, "to": 6.272, "beats": [0.04]},
+{"who": "presenter", "text": "Adaetum. Run it yourself, on machines you own.", "from": 6.572, "to": 9.877, "beats": [0.04, 1.16]},
+{"who": "presenter", "text": "Right now, one of Maya's servers is dying.", "from": 10.177, "to": 12.954, "beats": [0.04, 0.94]},
+{"who": "sam", "text": "Should we go and look at it?", "from": 13.254, "to": 14.62, "beats": [0.04]},
+{"who": "maya", "text": "After pudding.", "from": 14.92, "to": 15.867, "beats": [0.04]},
+{"who": "presenter", "text": "Adaetum starts its apps again on the others.", "from": 16.167, "to": 19.024, "beats": [0.04, 0.97]},
+{"who": "presenter", "text": "Gary has a system.", "from": 19.324, "to": 20.742, "beats": [0.04]},
+{"who": "gary", "text": "Don't touch that.", "from": 21.042, "to": 22.143, "beats": [0.04]},
+{"who": "presenter", "text": "Nobody knows what the system is. That's the trouble with Gary's system.", "from": 22.443, "to": 26.644, "beats": [0.04, 2.27]},
+{"who": "june", "text": "Ours is written down.", "from": 26.944, "to": 28.595, "beats": [0.04]},
+{"who": "presenter", "text": "Some people say a few words before they restart a server.", "from": 28.895, "to": 32.427, "beats": [0.04, 1.98]},
+{"who": "june", "text": "You don't have to.", "from": 32.727, "to": 34.082, "beats": [0.04]},
+{"who": "maya", "text": "We just like the candles.", "from": 34.382, "to": 35.854, "beats": [0.04]},
+{"who": "presenter", "text": "Adaetum restarts your machines one at a time, so the others can carry on.", "from": 36.154, "to": 40.833, "beats": [0.04, 3.1]},
+{"who": "chad", "text": "What does it cost?", "from": 41.133, "to": 42.307, "beats": [0.04]},
+{"who": "maya", "text": "It's free.", "from": 42.607, "to": 43.419, "beats": [0.04]},
+{"who": "chad", "text": "What's the catch?", "from": 43.719, "to": 44.823, "beats": [0.04]},
+{"who": "maya", "text": "You need a computer.", "from": 45.123, "to": 46.35, "beats": [0.04]},
+{"who": "sam", "text": "And then you'll want another one.", "from": 46.65, "to": 48.1, "beats": [0.04]}
+]

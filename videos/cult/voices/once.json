@@ -1,0 +1,29 @@
+{
+  "cast": {
+    "presenter": {"voice": "am_santa*0.6+bm_lewis*0.4+pm_santa*0.25", "speed": 0.95},
+    "gary": {"voice": "am_michael", "speed": 0.95},
+    "maya": {"voice": "af_heart", "speed": 0.92},
+    "sam": {"voice": "am_fenrir", "speed": 0.9},
+    "priya": {"voice": "af_sarah", "speed": 0.98}
+  },
+  "lines": [
+    {"who": "presenter", "text": "It's five to five on a Friday. The online shop is slow, and Gary knows why."},
+    {"who": "gary", "think": 1, "text": "One setting. I'll write it down on Monday."},
+    {"who": "priya", "text": "It's fast! Gary, you're a genius."},
+    {"who": "gary", "think": 1, "text": "Monday. There was something about Monday.", "speed": 0.85},
+    {"who": "presenter", "text": "Eight months later, the server is replaced. The shop is slow again."},
+    {"who": "priya", "text": "What did you change last time?"},
+    {"who": "gary", "text": "I remember being very pleased with myself.", "speed": 0.88},
+    {"who": "gary", "think": 1, "text": "Not that one."},
+    {"who": "gary", "think": 1, "text": "Not that one either."},
+    {"who": "gary", "think": 1, "text": "How many settings are there?", "speed": 0.85},
+    {"who": "presenter", "text": "Maya had a Friday like that."},
+    {"who": "maya", "think": 1, "text": "Just this once."},
+    {"who": "presenter", "text": "The cluster put it back."},
+    {"who": "maya", "think": 1, "text": "I said, just this once.", "speed": 0.85},
+    {"who": "maya", "think": 1, "text": "Fine. I'll write it down.", "speed": 0.85},
+    {"who": "presenter", "text": "Eight months later, her server is replaced too."},
+    {"who": "sam", "text": "Did anything change?"},
+    {"who": "maya", "text": "No.", "say": "Nope."}
+  ]
+}

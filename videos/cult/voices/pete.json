@@ -1,0 +1,31 @@
+{
+  "cast": {
+    "presenter": {"voice": "am_santa*0.6+bm_lewis*0.4+pm_santa*0.25", "speed": 0.95},
+    "sam": {"voice": "am_fenrir", "speed": 0.9},
+    "rosa": {"voice": "af_nova", "speed": 0.95},
+    "pete": {"voice": "am_puck", "speed": 0.98},
+    "baker": {"voice": "bm_george", "speed": 0.95, "pitch": 0.86},
+    "june": {"voice": "bf_emma", "speed": 0.9, "pitch": 0.95},
+    "newcomer": {"voice": "af_sky", "speed": 0.95}
+  },
+  "lines": [
+    {"who": "presenter", "text": "Pete built everything at the bakery. The orders, the website, the till."},
+    {"who": "presenter", "text": "Friday is his last day."},
+    {"who": "rosa", "text": "Is it all written down?"},
+    {"who": "pete", "text": "It's all in here."},
+    {"who": "presenter", "text": "Three weeks later, the orders stop."},
+    {"who": "rosa", "think": 1, "text": "There's a note. It says \"don't touch\". It doesn't say what.", "say": "There's a note. It says, don't touch. It doesn't say what."},
+    {"who": "baker", "text": "We've got forty loaves, and no names."},
+    {"who": "rosa", "text": "Pete? It's Rosa. Again."},
+    {"who": "pete", "text": "Is the light blinking? Or blinking blinking?", "say": "Is the light blinking? Or, blinking, blinking?", "speed": 0.88},
+    {"who": "rosa", "text": "They're all blinking."},
+    {"who": "presenter", "text": "Across the road, Sam looks after the florist's. Sam is leaving too."},
+    {"who": "sam", "text": "That's the plan. That's where it's kept. And that's the passphrase, for the safe."},
+    {"who": "june", "text": "That's it?"},
+    {"who": "sam", "text": "That's it."},
+    {"who": "presenter", "text": "Three weeks later, somebody new starts."},
+    {"who": "newcomer", "think": 1, "text": "Oh. It's all here.", "speed": 0.88},
+    {"who": "rosa", "text": "Pete? It's Rosa."},
+    {"who": "pete", "think": 1, "text": "I should have written it down.", "speed": 0.85}
+  ]
+}

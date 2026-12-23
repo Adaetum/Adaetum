@@ -20,8 +20,14 @@ Adaetum is an opinionated platform-activation project. It helps you deploy a
 private server stack and then operate it: from a new machine to an RKE2 cluster
 with GitOps, secrets, identity, recovery, observability, and host maintenance
 integrated from the beginning. It is built for operators, and for the families,
-small teams, and small businesses they run it for. Each install serves one
-trusted group; it is not multi-customer hosting.
+small teams, and small businesses they run it for.
+
+By default, everyone and everything inside an install trusts each other. Teams
+that need separation can add it with Kubernetes network policies (which apps may
+talk to each other) and sign-in rules in Authentik (who may open which app).
+Beyond policies on a few internal services, neither is set up for you. Roles in
+Adaetum's own page [cover the whole cluster](adaetum/agent/docs/auth.md), and it
+is not multi-customer hosting.
 
 The name is a play on *adytum*: the inner sanctuary of a Greek temple. The idea
 is simple—your infrastructure should have a protected source of truth, a clear
