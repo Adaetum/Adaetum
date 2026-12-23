@@ -33,6 +33,7 @@ func (s *Step) Simulate(ctx context.Context, env *engine.Env, ui engine.UI) erro
 	env.SetValue("overlay_domain", "adaetum-demo.ts.net")
 	say("Using discovered Tailscale tailnet adaetum-demo.ts.net.")
 	say("Tailnet selected; Adaetum tag ownership accepted.")
+	say("Tailscale HTTPS certificates are on.")
 	say("Scoped node and Kubernetes operator OAuth clients created.")
 	return nil
 }

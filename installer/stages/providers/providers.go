@@ -17,6 +17,7 @@ package providers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -24,6 +25,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/Adaetum/Adaetum/installer/engine"
 	"github.com/Adaetum/Adaetum/installer/envfile"
@@ -97,6 +99,7 @@ func (s *Step) Plan(ctx context.Context, env *engine.Env) ([]string, error) {
 		"Use a Cloudflare account token (saved one if still valid) and choose your public DNS zone and its owning account.",
 		"Use a one-day Tailscale access token and choose your tailnet.",
 		"Prepare Tailscale tag ownership and the owner's SSH rule for cluster hosts, then create the scoped node and Kubernetes operator OAuth clients.",
+		"Turn on HTTPS certificates for the tailnet if they are off. This lists machine names in public certificate logs.",
 		"Keep provider credentials in memory for the remaining setup stages.",
 		"Right now: " + finding.Detail + ".",
 	}, nil
@@ -409,10 +412,11 @@ func tailscaleTokenScreen() engine.Screen {
 	return engine.Screen{
 		ID: "tailscale-token", Kind: engine.Secret, Prompt: "Tailscale access token",
 		Title: "Connect Tailscale",
-		Intro: "Sign in to the Tailscale account that owns this network. Create a one-day API access token: setup uses it to find your network, prepare the cluster tag policy and create two OAuth app credentials. Those credentials are used later by cluster nodes and the Kubernetes operator instead of your personal token. If your network has no devices, Adaetum briefly joins a temporary discovery node and removes it.",
+		Intro: "Sign in to the Tailscale account that owns this network. Create a one-day API access token: setup uses it to find your network, prepare the cluster tag policy, turn on HTTPS certificates and create two OAuth app credentials. Those credentials are used later by cluster nodes and the Kubernetes operator instead of your personal token. If your network has no devices, Adaetum briefly joins a temporary discovery node and removes it.",
 		Steps: []engine.Instruction{
 			{Text: "Open Tailscale Keys and sign in.", Link: "https://login.tailscale.com/admin/settings/keys"},
 			{Text: "Generate an API access token with a 1-day expiry and OAuth Keys: Write permission. Setup also needs to read network details and update the cluster tag policy."},
+			{Text: "HTTPS certificates are a setting for your whole tailnet, and they list your machine names in public certificate logs. If setup cannot turn them on, it tells you how."},
 			{Text: "Copy the token and paste it below."},
 		},
 	}
@@ -519,6 +523,8 @@ func (f *flow) tailscale(ctx context.Context, existing platform.Profile) (string
 	f.say("Tailscale tag ownership and the SSH rule for cluster hosts are ready.")
 	if token != "" {
 		f.ensureTailnetHTTPS(ctx, token)
+	} else {
+		f.warnIfTailnetHTTPSOff(ctx, tailnet)
 	}
 	return tailnet, nil
 }
@@ -540,18 +546,17 @@ func savedTailscaleTokenScreen() engine.Screen {
 }
 
 // httpsSteps is shown whenever setup cannot turn the setting on itself.
-const httpsSteps = "Turn it on yourself: Tailscale admin console, DNS page, enable MagicDNS and then HTTPS Certificates. Until it is on, the cluster's tailnet links (agent, Argo CD, Rancher, Gitea) will not come up."
+const httpsSteps = "Turn it on yourself: Tailscale admin console, DNS page (https://login.tailscale.com/admin/dns), enable MagicDNS and then HTTPS Certificates. Until then the cluster's private links open with http://, and signing in to Rancher and Gitea through them does not work."
 
-// ensureTailnetHTTPS makes sure HTTPS certificates are on. Every Tailscale ingress in the
-// cluster needs them; without them the operator never assigns a hostname and the links
-// just spin. It changes an account-wide setting that lists the tailnet's machine names in
-// public certificate-transparency logs, so it asks first, and a silent run must say yes
-// explicitly. It never fails setup: first boot does not depend on it, only the links do.
+// ensureTailnetHTTPS turns HTTPS certificates on when they are off. It does not ask: the
+// token screen says beforehand that setup does this and that it lists machine names in
+// public certificate logs. It never fails setup, because off is a working configuration
+// too: the links are then served over plain HTTP inside the encrypted tailnet.
 func (f *flow) ensureTailnetHTTPS(ctx context.Context, token string) {
 	on, known, err := f.s.API.TailnetHTTPS(ctx, token)
 	switch {
 	case err != nil:
-		f.say("Could not check whether Tailscale HTTPS certificates are on (" + err.Error() + "). " + httpsSteps)
+		f.say("Could not check whether Tailscale HTTPS certificates are on (" + err.Error() + "). If they are off: " + httpsSteps)
 		return
 	case !known:
 		return // The API did not say; do not guess.
@@ -559,21 +564,53 @@ func (f *flow) ensureTailnetHTTPS(ctx context.Context, token string) {
 		f.say("Tailscale HTTPS certificates are on.")
 		return
 	}
-	if err := engine.ApproveScreen(ctx, f.ui, engine.Screen{
-		ID: "tailnet-https", Default: "no", Title: "Turn on HTTPS for your tailnet?",
-		Intro:    "The cluster's private links (agent, Argo CD, Rancher, Gitea) are served over Tailscale HTTPS, which is off on your tailnet. Turning it on is a tailnet-wide setting and lists your machine names in public certificate-transparency logs.",
-		YesLabel: "Turn it on", NoLabel: "Not now",
-	}); err != nil {
-		if errors.Is(err, engine.ErrDeclined) {
-			f.say("Left Tailscale HTTPS off. " + httpsSteps)
-		}
-		return
-	}
 	if err := f.s.API.EnableTailnetHTTPS(ctx, token); err != nil {
+		// The finalize stage repeats this: a line in the middle of a long run is easy to miss.
+		f.env.SetValue("tailnet_https_off", "true")
 		f.say("Could not turn on Tailscale HTTPS: " + err.Error() + ". " + httpsSteps)
 		return
 	}
-	f.say("Tailscale HTTPS certificates are now on.")
+	f.say("Turned on Tailscale HTTPS certificates for your tailnet.")
+}
+
+// warnIfTailnetHTTPSOff covers a run that reuses the saved OAuth clients, which deliberately
+// cannot read or change tailnet settings. Tailscale on this computer knows the answer when
+// it is connected to the same tailnet: it lists the names it may get certificates for, and
+// lists none while HTTPS is off.
+func (f *flow) warnIfTailnetHTTPSOff(ctx context.Context, tailnet string) {
+	on, known := f.localTailnetHTTPS(ctx, tailnet)
+	switch {
+	case !known:
+		f.say("Could not check whether Tailscale HTTPS certificates are on: this run reuses saved credentials that cannot see it, and Tailscale on this computer is not connected to " + tailnet + ". If they are off: " + httpsSteps)
+	case on:
+		f.say("Tailscale HTTPS certificates are on.")
+	default:
+		f.env.SetValue("tailnet_https_off", "true")
+		f.say("Warning: Tailscale HTTPS certificates are off. " + httpsSteps)
+	}
+}
+
+func (f *flow) localTailnetHTTPS(ctx context.Context, tailnet string) (on, known bool) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	// The macOS app does not put its command on the PATH.
+	for _, program := range []string{"tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"} {
+		res, err := f.s.Run.Run(ctx, f.s.Dir, program, "status", "--json", "--peers=false")
+		if err != nil || !res.OK() {
+			continue
+		}
+		var status struct {
+			BackendState   string
+			MagicDNSSuffix string
+			CertDomains    []string
+		}
+		if json.Unmarshal([]byte(res.Stdout), &status) != nil || status.BackendState != "Running" ||
+			!strings.EqualFold(strings.TrimSuffix(status.MagicDNSSuffix, "."), tailnet) {
+			continue
+		}
+		return len(status.CertDomains) > 0, true
+	}
+	return false, false
 }
 
 func (f *flow) askTailscaleToken(ctx context.Context) (string, []string, error) {

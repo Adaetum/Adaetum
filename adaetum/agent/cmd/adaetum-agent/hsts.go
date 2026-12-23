@@ -8,10 +8,11 @@ import "net/http"
 // reaches sibling hosts would break services this agent does not own.
 const hstsValue = "max-age=31536000"
 
-// withHSTS adds Strict-Transport-Security to responses sent over TLS. The agent cannot
-// redirect a plain-HTTP request itself, because the Tailscale proxy never forwards one
-// (it serves HTTPS only), so this is what upgrades every visit after the first. A browser
-// ignores the header on plain HTTP, so it is only set when the request arrived over TLS.
+// withHSTS adds Strict-Transport-Security to responses sent over TLS. The agent does
+// not redirect a plain-HTTP visit that came through the Tailscale proxy: the tailnet may
+// have no HTTPS certificates, and then http is the only address that works. This is what
+// upgrades later visits once there is HTTPS. The proxy itself speaks TLS to the agent, so
+// the header also goes out on plain pages, where browsers ignore it.
 func withHSTS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.TLS != nil {

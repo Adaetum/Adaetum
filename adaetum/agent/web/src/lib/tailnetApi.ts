@@ -4,8 +4,8 @@ import { authedFetch } from "./auth";
 // Client for the cluster agent's Tailscale HTTPS switch (agent/internal/tailnet).
 
 interface TailnetHttps {
-  // "on": every Tailscale link has an address. "off": some are still waiting for one, which
-  // is what a tailnet without HTTPS certificates looks like. "unknown": nothing to judge by.
+  // "on": links are served over HTTPS. "off": none is, which is what a tailnet without HTTPS
+  // certificates looks like; they still work over http. "unknown": nothing to judge by.
   state: "on" | "off" | "unknown";
   waiting: number;
   total: number;

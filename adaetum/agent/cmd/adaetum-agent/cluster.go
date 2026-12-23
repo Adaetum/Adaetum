@@ -334,6 +334,7 @@ func runCluster(args []string) {
 					return proposal.URL, proposal.Branch, proposal.Number, err
 				},
 				TailnetDomain: os.Getenv("TAILSCALE_DOMAIN"),
+				HTTPOnly:      tailnetHTTPOnly,
 				// The app file as the change leaves it: the version in the change if it edits
 				// the file, otherwise the one on the base branch.
 				AppFile: func(ctx context.Context, request previews.Request) ([]byte, error) {

@@ -25,3 +25,21 @@ func TestPreviewsAreFoundAndOnlyLinkedWhenTheyHaveATailnetIngress(t *testing.T) 
 		t.Error("an address was made without a tailnet name")
 	}
 }
+
+func TestAPreviewOnATailnetWithoutHTTPSIsLinkedOverHTTP(t *testing.T) {
+	read := func(ports string) string {
+		ingresses, err := parseIngresses([]byte(`{"items":[{"metadata":{"namespace":"preview-7-plex","name":"preview-tailnet"},
+			"spec":{"ingressClassName":"tailscale"},"status":{"loadBalancer":{"ingress":[{"hostname":"x","ports":[` + ports + `]}]}}}]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		apps := []ArgoApp{{Name: "preview-7-plex", Project: PreviewProject, DestNamespace: "preview-7-plex"}}
+		return derivePreviews(apps, ingresses, "example.ts.net")[0].Address
+	}
+	if got := read(`{"port":80}`); got != "http://preview-7-plex.example.ts.net" {
+		t.Errorf("with HTTPS off: %s", got)
+	}
+	if got := read(`{"port":443},{"port":80}`); got != "https://preview-7-plex.example.ts.net" {
+		t.Errorf("with HTTPS on: %s", got)
+	}
+}
