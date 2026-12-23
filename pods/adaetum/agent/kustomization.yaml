@@ -12,18 +12,18 @@ resources:
   # Here and not in pods/ingress: that app runs during first boot, before this namespace exists.
   - ingress.yaml
   - embed.yaml
-# Pinned to the published beta release; updates are reviewed through GitOps. The digest decides
+# Pinned to the published release; updates are reviewed through GitOps. The digest decides
 # what runs. The version is there because the cluster refuses an image without one as "latest".
 images:
   - name: adaetum-agent
     newName: ghcr.io/adaetum/adaetum-agent
-    newTag: adaetum-v0.1.2-beta.3
-    digest: sha256:9bb896e781ff39d41f0bf3cf60d88bc97457b1ea29ef2c9aa0bb83d4e9bdca96
+    newTag: adaetum-v0.1.2
+    digest: sha256:76ecf6ad5b49f9277c50ce4b772ce3cd19982d3fdf6aface6178616472a1fd24
   - name: adaetum-auth
     newName: ghcr.io/adaetum/adaetum-auth
-    newTag: adaetum-v0.1.2-beta.3
-    digest: sha256:16eb9af7d4d3eb8e671de402d01193cccc95764de5485cd04668f91ec7d6c46f
+    newTag: adaetum-v0.1.2
+    digest: sha256:442868008a8172fc37bf9b17033f96aeddc1644663d032fbb7d3f59b7cc00a49
   - name: adaetum-embed
     newName: ghcr.io/adaetum/adaetum-embed
-    newTag: adaetum-v0.1.2-beta.3
-    digest: sha256:323ba5413147709af771f4b82d576ee562bffb9b3feb57d0c5e7b5f7cb322f83
+    newTag: adaetum-v0.1.2
+    digest: sha256:55ce88fd300f3e9c9cf8f18c0eb431317a8f832d2e52ed0cd65eb85f8e59c4ee
