@@ -23,6 +23,11 @@ type authService struct {
 
 func startAuth(t *testing.T, mode string) *authService {
 	t.Helper()
+	return startAuthAt(t, mode, "http://agent.test")
+}
+
+func startAuthAt(t *testing.T, mode, baseURL string) *authService {
+	t.Helper()
 	bun, err := exec.LookPath("bun")
 	if err != nil {
 		t.Skip("bun is not installed, so the real auth service cannot be run")
@@ -45,7 +50,7 @@ func startAuth(t *testing.T, mode string) *authService {
 	command.Env = append(os.Environ(),
 		"AUTH_SOCKET="+socket, "AUTH_STATE_DIR="+dir, "AUTH_MODE="+mode,
 		"AUTH_INTERNAL_SECRET=go-test-internal-secret", "AUTH_SECRET=go-test-cookie-secret-go-test-cookie-secret",
-		"AUTH_BASE_URL=http://agent.test", "NODE_ENV=development",
+		"AUTH_BASE_URL="+baseURL, "NODE_ENV=development",
 	)
 	if err := command.Start(); err != nil {
 		t.Fatal(err)

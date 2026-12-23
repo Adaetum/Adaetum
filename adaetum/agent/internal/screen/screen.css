@@ -85,6 +85,7 @@ footer strong { color: var(--text); }
   gap: 3rem;
 }
 @media (max-width: 900px) { .split { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; } }
+@media (min-width: 901px) { .even { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .stack { display: flex; flex-direction: column; gap: 1.5rem; }
 .lead { display: flex; flex-direction: column; gap: .5rem; }
 section { display: flex; flex-direction: column; gap: .75rem; }
@@ -97,7 +98,8 @@ section { display: flex; flex-direction: column; gap: .75rem; }
 
 .bar { position: relative; height: .375rem; overflow: hidden; border-radius: 1rem; background: var(--gray-back); }
 .bar.thick { height: .5rem; }
-.bar i { display: block; height: 100%; }
+/* The display program sets a new width on the same bar, so that it glides there. */
+.bar i { display: block; height: 100%; transition: width .6s cubic-bezier(.25, 1, .5, 1); }
 .bar.indigo i { background: var(--indigo); }
 .bar.green i { background: var(--green); }
 .bar.amber i { background: var(--amber); }
@@ -154,7 +156,7 @@ section { display: flex; flex-direction: column; gap: .75rem; }
 @keyframes turn-wheel {
   from { transform: translateY(var(--y-before)) scale(var(--size-before)); opacity: var(--visible-before); }
 }
-@media (prefers-reduced-motion: reduce) { [data-moving] .wheel li { animation: none; } }
+@media (prefers-reduced-motion: reduce) { [data-moving] .wheel li { animation: none; } .bar i { transition: none; } }
 /* A small screen has no room for it below the rest, and the top names the stage. */
 @media (max-width: 900px) and (max-height: 900px) { .wheel { display: none; } }
 .wheel .t7 { font-weight: 500; white-space: nowrap; }
@@ -190,6 +192,8 @@ nav a {
   font-weight: 500;
   text-decoration: none;
 }
+/* The other style of the drawings: an action, so not in the row of the tabs but at its end. */
+nav .style { margin-left: auto; padding: 0 .5rem; color: var(--indigo-text); }
 nav .active { border-bottom-color: var(--indigo); color: var(--text); }
 /* Only for someone at a keyboard: a tapped tab needs no ring. The program sets data-keys
    because it does not know :focus-visible. */
@@ -201,6 +205,7 @@ nav .active { border-bottom-color: var(--indigo); color: var(--text); }
 .verdict.green { color: var(--green-text); }
 .verdict.amber, .items .amber { color: var(--amber-text); }
 .verdict.red, .items .red { color: var(--red-text); }
+.verdict.indigo, .items .indigo { color: var(--indigo-text); }
 .verdict.gray { color: var(--quiet); }
 
 .items li { display: flex; gap: .75rem; padding: .75rem 0; border-top: 1px solid var(--line); }
@@ -218,6 +223,42 @@ nav .active { border-bottom-color: var(--indigo); color: var(--text); }
 .meter { display: flex; flex-direction: column; gap: .25rem; }
 .meter .row { align-items: baseline; font-size: 1rem; line-height: 1.25rem; white-space: nowrap; }
 .meter .medium { overflow: hidden; text-overflow: ellipsis; }
+/* The detailed style draws the parts themselves, side by side. A processor and a memory stick
+   both fill from the left, behind every core of the one and the chips of the other. */
+.parts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 1.25rem; }
+/* Several processors get a row to themselves, and the memory the next. */
+.parts .several, .parts .several + .meter { grid-column: 1 / -1; }
+/* The numbers are what people look for from across the room. */
+.parts .row .quiet { color: var(--text); font-size: 1.5rem; font-weight: 600; line-height: 1.75rem; letter-spacing: -.01em; }
+.parts .row .medium { font-size: 1.125rem; }
+.amount { font-size: .875rem; line-height: 1.25rem; white-space: nowrap; }
+.processors, .sticks { display: grid; gap: .625rem; margin-top: .25rem; }
+.several .processors, .several + .meter .sticks, .sticks.small { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.several + .meter .small { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.processors li, .sticks li { position: relative; }
+.processors li { aspect-ratio: 1; }
+.sticks li { aspect-ratio: 280 / 124; }
+.outline { position: relative; display: block; width: 100%; height: 100%; }
+/* Dark enough for white words on them, however full it is. */
+.parts .green i { background: linear-gradient(90deg, #32664d, #46795f); }
+.parts .amber i { background: linear-gradient(90deg, #876600, #a07c00); }
+.parts .red i { background: linear-gradient(90deg, #a32b34, #c93a44); }
+
+.processors .bar, .die { position: absolute; top: 11.7%; bottom: 11.7%; left: 11.5%; right: 11.7%; }
+.processors .bar { height: auto; border-radius: .1875rem; background: #17211c; }
+.die { display: flex; flex-direction: column; gap: 3%; padding: 3.5%; border: 1px solid #6f8f80; border-radius: .1875rem; }
+.die p { flex: none; font-size: .8125rem; font-weight: 700; line-height: 1rem; text-align: center; }
+.cores { flex: 1 1 0; min-height: 0; display: grid; grid-auto-rows: minmax(0, 1fr); gap: .25rem; }
+.cores b { min-width: 0; min-height: 0; border: 1px solid rgba(190, 214, 201, .7); border-radius: .125rem; background: rgba(11, 20, 15, .3); }
+.many .cores { gap: .125rem; }
+.many .cores b { border-radius: 1px; }
+
+.sticks .bar { position: absolute; top: 2%; bottom: 2%; left: 1%; right: 1%; height: auto; border-radius: .25rem .25rem 0 0; background: #17211c; }
+.sticks p { position: absolute; top: 7%; left: 7%; right: 7%; display: flex; justify-content: space-between; align-items: baseline; font-size: .9375rem; font-weight: 600; line-height: 1.25rem; }
+.sticks p > span + span { font-size: .8125rem; font-weight: 400; }
+.sticks.small { gap: .375rem; }
+.sticks.small p { top: 4%; font-size: .6875rem; line-height: .8125rem; }
+.sticks.small p > span + span { display: none; }
 .badge {
   flex: none;
   padding: .125rem .375rem;

@@ -131,11 +131,16 @@ func HasFrontDoor(appYAML []byte) bool {
 
 // Address is a preview's private tailnet address. The machine name must match the host the
 // route chart is given (applicationset.yaml.tmpl: preview-<pull request number>-<app>).
-func Address(number int, app, tailnetDomain string) string {
+// httpOnly is a tailnet without HTTPS certificates.
+func Address(number int, app, tailnetDomain string, httpOnly bool) string {
 	if number < 1 || tailnetDomain == "" {
 		return ""
 	}
-	return fmt.Sprintf("https://preview-%d-%s.%s", number, app, tailnetDomain)
+	scheme := "https"
+	if httpOnly {
+		scheme = "http"
+	}
+	return fmt.Sprintf("%s://preview-%d-%s.%s", scheme, number, app, tailnetDomain)
 }
 
 // API serves POST /api/v1/previews.
@@ -147,6 +152,8 @@ type API struct {
 	AppFile func(ctx context.Context, request Request) ([]byte, error)
 	// TailnetDomain is the suffix of private addresses, such as example.ts.net.
 	TailnetDomain string
+	// HTTPOnly reports whether the tailnet has no HTTPS certificates. Optional.
+	HTTPOnly func(ctx context.Context) bool
 	// Open counts the preview pull requests that are open now, and Max is how many may be.
 	// Opening one past Max is refused. If Open is missing or fails the request is refused too:
 	// a cap that cannot be checked is not a cap. (A pull request made by hand in Gitea is
@@ -227,7 +234,7 @@ func (a *API) serve(w http.ResponseWriter, r *http.Request) {
 	// once the cluster has deployed the preview, which takes a minute or two.
 	if a.AppFile != nil {
 		if content, err := a.AppFile(r.Context(), request); err == nil && HasFrontDoor(content) {
-			body["preview_address"] = Address(number, request.App, a.TailnetDomain)
+			body["preview_address"] = Address(number, request.App, a.TailnetDomain, a.HTTPOnly != nil && a.HTTPOnly(r.Context()))
 		}
 	}
 	if body["preview_address"] == nil || body["preview_address"] == "" {

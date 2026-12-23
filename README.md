@@ -10,7 +10,7 @@
 > needed to rebuild it.
 
 **Status:** every tagged [release](https://github.com/Adaetum/Adaetum/releases)
-(currently 0.6.0) is considered production ready. `main` and all other
+(currently 0.7.0) is considered production ready. `main` and all other
 branches are alpha and can change or break at any time, so run a release, not a
 branch. Rocky Linux 10 on one machine is the supported starting point. See
 [Project status and boundaries](#project-status-and-boundaries) and the
@@ -238,11 +238,11 @@ self-hosted operators who want the whole stack, not just a cluster.
 
 ### Is it production ready?
 
-Every tagged release (currently 0.6.0) is considered production ready, and it is
+Every tagged release (currently 0.7.0) is considered production ready, and it is
 the version to run. As with any software, a new release can ship with bugs or
 breaking changes, so read the release notes before upgrading. `main` and every
-other branch are alpha: they change frequently and can break. The Adaetum agent and web app are newer and ship as
-beta pre-releases. Rocky Linux 10 on a single machine is the supported starting
+other branch are alpha: they change frequently and can break. The Adaetum agent and web app have
+their own version numbers, and each release names the agent it includes. Rocky Linux 10 on a single machine is the supported starting
 point. The [public roadmap](TODO.md) lists what remains.
 
 Adoption is still low. As it grows and more people contribute, Adaetum will

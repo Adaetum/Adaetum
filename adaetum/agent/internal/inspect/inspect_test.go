@@ -303,6 +303,9 @@ func TestParseFailedUnitsHandlesBulletsAndEmptyOutput(t *testing.T) {
 	if got := parseFailedUnits("● a.service loaded failed failed A\nb.service loaded failed failed B\n"); len(got) != 2 || got[0] != "a.service" {
 		t.Fatalf("got %v", got)
 	}
+	if got := parseFailedUnits("session-c134.scope loaded failed failed Session c134 of User ansible\nsession-tool.service loaded failed failed A\ncri-1.scope loaded failed failed B\n"); !reflect.DeepEqual(got, []string{"session-tool.service", "cri-1.scope"}) {
+		t.Errorf("a login that ended early must not count, everything else must: %v", got)
+	}
 	if got := parseFailedUnits(""); len(got) != 0 {
 		t.Fatalf("got %v", got)
 	}

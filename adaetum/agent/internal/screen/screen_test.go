@@ -5,12 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -27,8 +29,9 @@ func screenOf(change func(*Source)) *Screen {
 		Installing: func() bool { return false }, Run: func() (runs.Snapshot, bool) { return runs.Snapshot{}, false },
 		Workloads: func(context.Context) ([]inspect.Workload, error) { return nil, errors.New("no cluster") },
 		Collect:   func(context.Context) inspect.Report { return inspect.Report{} }, Now: time.Now,
-		Refresh: func(_ context.Context, last inspect.Report) (inspect.Report, error) { return last, nil },
-		Load:    func() (inspect.Load, bool) { return inspect.Load{}, false },
+		Finished: func() time.Time { return time.Time{} },
+		Refresh:  func(_ context.Context, last inspect.Report) (inspect.Report, error) { return last, nil },
+		Load:     func() (inspect.Load, bool) { return inspect.Load{}, false },
 	}
 	change(&source)
 	return &Screen{Source: source}
@@ -277,7 +280,7 @@ func monitoring(report inspect.Report) *Screen {
 func TestEveryTabIsAPageOfItsOwn(t *testing.T) {
 	s := monitoring(example(t))
 	wants(t, ask(t, s, "/"), `<a href="/" class="active">Overview</a>`, `<a href="/?tab=apps">Apps</a>`, "things need attention",
-		"2 of 3 servers ready", "checked just now", "Low on resources", "91% · 29 GiB of 32 GiB", "To manage this server, open <strong>https://10.0.0.5:28443</strong> on another device.")
+		"2 of 3 servers ready", ">Servers<", "Low on resources", "91% · 29 GiB of 32 GiB", "To manage this server, open <strong>https://10.0.0.5:28443</strong> on another device.")
 	wants(t, ask(t, s, "/?tab=apps"), `class="active">Apps</a>`, "Fewer copies running than wanted", ">photos<", "Working")
 	wants(t, ask(t, s, "/?tab=storage"), `class="active">Storage</a>`, "This server&#39;s disks", "41% · 41 GiB of 100 GiB", "photos · 200Gi", "Waiting for storage")
 	wants(t, ask(t, s, "/?tab=nonsense"), `class="active">Overview</a>`)
@@ -307,7 +310,7 @@ func TestTheDisplayIsSentEverySecond(t *testing.T) {
 func TestAServerWithoutAClusterDoesNotSayAllIsWell(t *testing.T) {
 	report := example(t)
 	report.RKE2, report.Host.FailedUnits = inspect.RKE2{}, nil
-	wants(t, ask(t, monitoring(report), "/"), "The cluster can&#39;t be seen from here", "This server", "26%", "56% · 18 GiB of 32 GiB")
+	wants(t, ask(t, monitoring(report), "/"), "The cluster can&#39;t be seen from here", "26%", "56% · 18 GiB of 32 GiB")
 	report.Metrics = nil
 	wants(t, ask(t, monitoring(report), "/"), "could not be read")
 	wants(t, ask(t, monitoring(report), "/?tab=apps"), "No apps can be seen from this server.")
@@ -399,8 +402,8 @@ func TestEveryFileThePageNamesIsServed(t *testing.T) {
 //
 //	SCREEN_PREVIEW=127.0.0.1:28480 go test ./internal/screen -run TestPreview -timeout 0
 //
-// Open http://127.0.0.1:28480/watch. Its buttons open /as/run, /as/next, /as/fail and /as/monitor,
-// which change what is shown. / is the page as the display program first gets it.
+// Open http://127.0.0.1:28480/watch. Its buttons open /as/run, /as/next, /as/fail, /as/monitor,
+// /as/calm and /as/settling, which change what is shown. / is the page as the display program first gets it.
 func TestPreview(t *testing.T) {
 	address := os.Getenv("SCREEN_PREVIEW")
 	if address == "" {
@@ -408,6 +411,7 @@ func TestPreview(t *testing.T) {
 	}
 	report := example(t)
 	started, state, at := time.Now().Add(-18*time.Minute), "run", 4
+	busy := 0.0 // changes with every page, as a real processor does
 	run := func() (runs.Snapshot, bool) {
 		out := runs.Snapshot{State: runs.StateRunning, Started: started}
 		for i, stage := range stageList {
@@ -432,7 +436,32 @@ func TestPreview(t *testing.T) {
 		return out, true
 	}
 	handler := screenOf(func(source *Source) {
-		source.Installing, source.Run = func() bool { return state != "monitor" }, run
+		source.Installing, source.Run = func() bool { return state != "monitor" && state != "calm" && state != "settling" }, run
+		source.Finished = func() time.Time {
+			if state == "settling" {
+				return time.Now().Add(-time.Minute)
+			}
+			return time.Time{}
+		}
+		source.Hostname = func() string { return "node-a" } // one of the example's servers, so it is live
+		source.Load = func() (inspect.Load, bool) {
+			busy = math.Mod(busy+0.37, 0.7)
+			load := inspect.Load{Processor: 0.1 + busy, MemoryUsed: 9 << 30, MemTotal: 23 << 30, Model: "Intel Xeon Gold 6248"}
+			// SCREEN_CORES, SCREEN_SOCKETS and SCREEN_STICKS show how another machine looks.
+			many := func(name string, normal int) int {
+				if n, err := strconv.Atoi(os.Getenv(name)); err == nil {
+					return n
+				}
+				return normal
+			}
+			for i := range many("SCREEN_CORES", 8) {
+				load.Cores = append(load.Cores, inspect.Core{Socket: i * many("SCREEN_SOCKETS", 1) / many("SCREEN_CORES", 8), Share: math.Mod(busy+0.23*float64(i), 1)})
+			}
+			for i := range many("SCREEN_STICKS", 2) {
+				load.Sticks = append(load.Sticks, inspect.Stick{Bytes: []uint64{16 << 30, 8 << 30}[i%2], Type: "DDR5"})
+			}
+			return load, true
+		}
 		// The apps come up in the order of their stages; the last one started is not up yet.
 		source.Workloads = func(context.Context) ([]inspect.Workload, error) {
 			var out []inspect.Workload
@@ -446,8 +475,15 @@ func TestPreview(t *testing.T) {
 			return out, nil
 		}
 		source.Collect = func(context.Context) inspect.Report {
-			report.CollectedAt = time.Now()
-			return report
+			if report.CollectedAt = time.Now(); state != "calm" {
+				return report
+			}
+			calm := inspect.Report{CollectedAt: report.CollectedAt} // one server without problems
+			calm.RKE2.Nodes = []inspect.Node{{Name: "node-a", Ready: true}}
+			for _, app := range known {
+				calm.RKE2.Workloads = append(calm.RKE2.Workloads, inspect.Workload{Namespace: app.namespace, Name: app.prefix, Ready: 1, Desired: 1})
+			}
+			return calm
 		}
 	}).Handler()
 	mux := http.NewServeMux()
@@ -470,15 +506,90 @@ func TestTheProcessorAndMemoryOfThisServerAreLive(t *testing.T) {
 	}
 	load := inspect.Load{Processor: 0.42, MemoryUsed: 6 << 30, MemTotal: 8 << 30}
 	report := inspect.Report{RKE2: inspect.RKE2{Nodes: []inspect.Node{node("node-1"), node("node-2")}}}
-	servers := monitor(report, &load, "node-1", "", time.Now()).Overview.Servers
+	servers := monitor(report, &load, "node-1", "", "", time.Now()).Overview.Servers
 	if got := servers[0].Meters; got[0].Percent != 42 || got[1].Percent != 75 {
 		t.Errorf("this server shows %+v, not what the kernel says now", got)
 	}
 	if got := servers[1].Meters; got[0].Percent != 10 || got[1].Percent != 10 {
 		t.Errorf("the other server shows %+v, not its own numbers", got)
 	}
-	if got := monitor(inspect.Report{}, &load, "node-1", "", time.Now()).Overview.Servers; len(got) != 1 || got[0].Meters[0].Percent != 42 {
+	if got := monitor(inspect.Report{}, &load, "node-1", "", "", time.Now()).Overview.Servers; len(got) != 1 || got[0].Meters[0].Percent != 42 {
 		t.Errorf("a server that cannot see the cluster shows %+v", got)
+	}
+}
+
+func TestEveryCoreAndStickIsShownUnlessTheSimpleStyleIsChosen(t *testing.T) {
+	load := inspect.Load{Processor: 0.4, MemoryUsed: 6 << 30, MemTotal: 23 << 30, Model: "Example 9",
+		Cores: []inspect.Core{{Share: 0.7}, {Share: 0.1}}, Sticks: []inspect.Stick{{Bytes: 16 << 30, Type: "DDR5"}, {Bytes: 8 << 30}}}
+	report := example(t)
+	screenWith := func(load inspect.Load) *Screen {
+		s := monitoring(report)
+		s.Hostname, s.Load = func() string { return "node-a" }, func() (inspect.Load, bool) { return load, true }
+		return s
+	}
+	s := screenWith(load)
+	detailed := ask(t, s, "/")
+	wants(t, detailed, "2 cores", `<i style="width:40%">`, "<b></b><b></b></div>", `<span>16 GB</span>`, `<span>8 GB</span>`,
+		"Example 9", "DDR5",
+		"6 GB used of 24 GB", `href="/?style=simple">Simple view</a>`, `<a href="/?tab=apps">`)
+	// The display program fills the bars it finds with ".bar i" in the order of these.
+	if fills, bars := strings.Count(detailed, `<i style="width:`), strings.Count(detailed, `<div class="bar `); fills != bars {
+		t.Errorf("%d fills in %d bars", fills, bars)
+	}
+	plain := ask(t, s, "/?style=simple")
+	wants(t, plain, "26% · 6.0 GiB of 23 GiB", `href="/">Detailed view</a>`, `<a href="/?tab=apps&amp;style=simple">Apps</a>`)
+	if strings.Contains(plain, `class="outline`) {
+		t.Error("the simple style shows cores or sticks")
+	}
+	load.Cores, load.Sticks = nil, nil
+	if body := ask(t, screenWith(load), "/"); strings.Contains(body, `class="outline`) || strings.Contains(body, "Simple view") {
+		t.Error("a machine that does not tell its parts offers a style that shows them")
+	}
+}
+
+func TestCoresAreOnTheirProcessor(t *testing.T) {
+	cores := func(sockets ...int) (load inspect.Load) {
+		for _, socket := range sockets {
+			load.Cores = append(load.Cores, inspect.Core{Socket: socket, Share: float64(socket) / 4})
+		}
+		return load
+	}
+	for _, test := range []struct {
+		load inspect.Load
+		want int
+	}{{cores(0, 0), 1}, {cores(0, 1, 0, 1), 2}, {cores(0, 1, 2, 3), 1}, {cores(0), 1}} {
+		shown, total := processors(test.load), 0
+		for at, p := range shown {
+			total += len(p.Cores)
+			if test.want == 2 && p.Percent != 25*at {
+				t.Errorf("processor %d is %d%% busy, not as its own cores", at, p.Percent)
+			}
+		}
+		if len(shown) != test.want || total != len(test.load.Cores) {
+			t.Errorf("%v shows %d processors with %d cores", test.load.Cores, len(shown), total)
+		}
+	}
+}
+
+func TestOneServerIsNamedOnceUnlessItHasATrouble(t *testing.T) {
+	report := inspect.Report{RKE2: inspect.RKE2{Nodes: []inspect.Node{{Name: "node-a", Ready: true}}}}
+	page := func() string {
+		s := monitoring(report)
+		s.Hostname = func() string { return "node-a" }
+		return ask(t, s, "/")
+	}
+	if body := page(); strings.Count(body, "node-a") != 1 || strings.Contains(body, ">Servers<") || strings.Contains(body, "badge") {
+		t.Error("the page says things about its only server twice")
+	}
+	report.RKE2.Nodes[0].Cordoned = true
+	wants(t, page(), "Set aside")
+}
+
+func TestCoresGetTheMostRoom(t *testing.T) {
+	for n, want := range map[int]int{1: 1, 4: 2, 6: 2, 8: 3, 16: 4, 32: 6, 64: 8, 128: 11} {
+		if got := columns(n); got != want {
+			t.Errorf("%d cores in %d columns, want %d", n, got, want)
+		}
 	}
 }
 
@@ -520,4 +631,37 @@ func TestTheRestIsReadEveryFewSeconds(t *testing.T) {
 	broken = nil
 	after(5*time.Second, 2, 5, 0)
 	after(2*time.Minute, 3, 5, 0)
+}
+
+func TestProblemsAreHeldBackWhileTheAppsStartForTheFirstTime(t *testing.T) {
+	now, finished := time.Unix(100000, 0), time.Unix(100000, 0)
+	broken := inspect.Report{CollectedAt: now, RKE2: inspect.RKE2{
+		Nodes:     []inspect.Node{{Name: "node-1", Ready: true}},
+		Workloads: []inspect.Workload{{Namespace: "shop", Name: "shop", Desired: 1}},
+	}}
+	s := screenOf(func(source *Source) {
+		source.Now = func() time.Time { return now }
+		source.Finished = func() time.Time { return finished }
+	})
+	s.report.value, s.report.readAt = &broken, now.Add(time.Hour) // nothing is read again
+	const problem, settling = "1 app isn&#39;t working as expected", "Apps are finalizing rollout"
+	for _, check := range []struct {
+		since time.Duration
+		says  string
+		not   string
+	}{
+		{0, "in about 5 min", problem},
+		{4*time.Minute + 59*time.Second, "in about 1 min", problem},
+		{5 * time.Minute, problem, settling},
+		{-time.Minute, problem, settling}, // the clock was set back
+	} {
+		now = finished.Add(check.since)
+		body := ask(t, s, "/")
+		wants(t, body, check.says, "0 of 1 app working")
+		if strings.Contains(body, check.not) {
+			t.Errorf("%s after first boot it says %q", check.since, check.not)
+		}
+	}
+	now, finished = time.Unix(100000, 0), time.Time{}
+	wants(t, ask(t, s, "/"), problem)
 }

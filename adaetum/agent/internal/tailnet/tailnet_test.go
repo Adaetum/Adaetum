@@ -10,17 +10,30 @@ import (
 )
 
 const ingresses = `{"items":[
- {"spec":{"ingressClassName":"tailscale"},"status":{"loadBalancer":{"ingress":[{"hostname":"a.ts.net"}]}}},
- {"spec":{"ingressClassName":"tailscale"},"status":{"loadBalancer":{}}},
+ {"spec":{"ingressClassName":"tailscale"},"status":{"loadBalancer":{"ingress":[{"hostname":"a.ts.net","ports":[{"port":443},{"port":80}]}]}}},
+ {"spec":{"ingressClassName":"tailscale"},"status":{"loadBalancer":{"ingress":[{"hostname":"b.ts.net","ports":[{"port":80}]}]}}},
  {"spec":{"ingressClassName":"nginx"},"status":{"loadBalancer":{}}}]}`
 
 func TestStateReadsOnlyTailscaleIngresses(t *testing.T) {
+	// One certificate still being issued does not mean the tailnet's setting is off.
 	state, err := stateFromIngresses([]byte(ingresses))
-	if err != nil || state.State != "off" || state.Total != 2 || state.Waiting != 1 {
+	if err != nil || state.State != "on" || state.Total != 2 || state.Waiting != 1 {
 		t.Fatalf("state=%+v err=%v", state, err)
 	}
 	if state, _ := stateFromIngresses([]byte(`{"items":[]}`)); state.State != "unknown" {
 		t.Fatalf("no Tailscale Ingress means unknown, got %q", state.State)
+	}
+}
+
+func TestLinksServedOnlyOverHTTPMeanHTTPSIsOff(t *testing.T) {
+	for name, status := range map[string]string{
+		"http only":  `{"ingress":[{"hostname":"a.ts.net","ports":[{"port":80}]}]}`,
+		"no address": `{}`,
+	} {
+		state, err := stateFromIngresses([]byte(`{"items":[{"spec":{"ingressClassName":"tailscale"},"status":{"loadBalancer":` + status + `}}]}`))
+		if err != nil || state.State != "off" || state.Waiting != 1 {
+			t.Errorf("%s: state=%+v err=%v", name, state, err)
+		}
 	}
 }
 

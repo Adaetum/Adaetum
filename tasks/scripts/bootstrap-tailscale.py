@@ -34,9 +34,10 @@ REQUIRED_SERVICE_APPROVERS = {"tag:k8s": ["tag:k8s"]}
 REQUIRED_OPERATOR_GRANT = {
   "src": ["*"],
   "dst": ["tag:k8s"],
-  # HTTPS serves the private web routes. This grant is additive: setup only appends
+  # HTTPS serves the private web routes, and port 80 serves them while the tailnet has no
+  # HTTPS certificates (tailscale.com/http-endpoint in pods/tailscale/routes). This grant is additive: setup only appends
   # missing protocols and never removes ones an existing tailnet already allows.
-  "ip": ["tcp:443", "icmp:*"],
+  "ip": ["tcp:443", "tcp:80", "icmp:*"],
 }
 
 

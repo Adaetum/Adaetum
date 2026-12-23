@@ -4,6 +4,7 @@ import { ExternalLink } from "lucide-react";
 import { Report } from "../api";
 import { hrefFor } from "../app/routes";
 import { PageHeader } from "../components/PageHeader";
+import { TailnetHttpsNotice } from "../components/TailnetHttpsNotice";
 import { summarizeApps, summarizeAppCards } from "../lib/apps";
 import { BackupsState, useBackups } from "../lib/backupsApi";
 import { AttentionItem, summarizeAttention } from "../lib/attention";
@@ -68,6 +69,7 @@ export function Home({ report }: { report: Report }) {
     <Flex direction="column" gap="4" style={{ maxWidth: 760, minWidth: 0 }}>
       <Flex gap="2" wrap="wrap"><Button variant={editing ? "solid" : "soft"} onClick={() => setEditing(!editing)}>{editing ? "Done" : "Edit dashboard"}</Button>
         {editing && <Button variant="ghost" onClick={() => update(DEFAULT_PINNED_TILES)}>Reset to default</Button>}</Flex>
+      <TailnetHttpsNotice />
       {editing && <Card><Text as="p" size="2">Add a tile</Text><Flex gap="2" wrap="wrap">{addChoices.map(({ label, tile }) => <Button key={label} size="2" variant="outline" disabled={tiles.some((item) => JSON.stringify(item) === JSON.stringify(tile))} onClick={() => update(addPinnedTile(tiles, tile))}>{label}</Button>)}</Flex></Card>}
       {(tiles.length ? tiles : DEFAULT_PINNED_TILES).map((tile, index) => <div key={JSON.stringify(tile)} style={{ minWidth: 0 }}>
         {tile.id === "health" ? <><Card size="3"><Heading size="5" as="h2">{headline(attention)}</Heading><Text size="3">Last checked {formatAgo(checkedAt, new Date())}.</Text></Card>

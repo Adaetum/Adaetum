@@ -120,3 +120,14 @@ func TestHandoffNamesBootCheckpointsBundleSourceAndRecovery(t *testing.T) {
 		}
 	}
 }
+
+func TestTheLastPageSaysHowToTurnOnHTTPSOnlyWhenItIsOff(t *testing.T) {
+	env := &engine.Env{}
+	if got := withHTTPSReminder(engine.Screen{}, env); len(got.Steps) != 0 {
+		t.Fatalf("a reminder was shown without need: %+v", got.Steps)
+	}
+	env.SetValue("tailnet_https_off", "true")
+	if got := withHTTPSReminder(engine.Screen{}, env); len(got.Steps) != 1 || got.Steps[0].Link == "" {
+		t.Fatalf("the reminder is missing: %+v", got.Steps)
+	}
+}

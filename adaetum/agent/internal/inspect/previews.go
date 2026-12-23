@@ -38,7 +38,11 @@ func derivePreviews(apps []ArgoApp, ingresses []Ingress, tailnetDomain string) [
 		if tailnetDomain != "" {
 			for _, ingress := range ingresses {
 				if ingress.Namespace == app.DestNamespace && ingress.Class == "tailscale" {
-					preview.Address = "https://" + app.Name + "." + tailnetDomain
+					scheme := "https://"
+					if ingress.HTTPOnly {
+						scheme = "http://"
+					}
+					preview.Address = scheme + app.Name + "." + tailnetDomain
 					break
 				}
 			}

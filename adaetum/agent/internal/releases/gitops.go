@@ -113,12 +113,6 @@ func mappingSet(node *yaml.Node, key, value string) {
 	node.Content = append(node.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: value})
 	_ = i
 }
-func mappingDelete(node *yaml.Node, key string) {
-	_, i := mappingGet(node, key)
-	if i >= 0 {
-		node.Content = append(node.Content[:i], node.Content[i+2:]...)
-	}
-}
 
 // PinImages changes only the three known Kustomize image entries, preserving the
 // rest of the operator's file and rejecting missing or duplicate entries.
@@ -160,11 +154,14 @@ func PinImages(content []byte, m Manifest) ([]byte, error) {
 		oldName, _ := mappingGet(item, "newName")
 		oldDigest, _ := mappingGet(item, "digest")
 		oldTag, _ := mappingGet(item, "newTag")
-		if oldName == nil || oldName.Value != target || oldDigest == nil || oldDigest.Value != "sha256:"+digest || oldTag != nil {
+		// The digest decides what runs. The tag is the release's own, and is there because the
+		// cluster's admission policy refuses an image without one as "latest".
+		tag := "adaetum-v" + m.Version
+		if oldName == nil || oldName.Value != target || oldDigest == nil || oldDigest.Value != "sha256:"+digest || oldTag == nil || oldTag.Value != tag {
 			changed = true
 		}
 		mappingSet(item, "newName", target)
-		mappingDelete(item, "newTag")
+		mappingSet(item, "newTag", tag)
 		mappingSet(item, "digest", "sha256:"+digest)
 	}
 	for _, c := range []string{"agent", "auth", "embed"} {

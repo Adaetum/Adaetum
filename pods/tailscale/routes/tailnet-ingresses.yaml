@@ -1,6 +1,11 @@
 # These are additive aliases for the existing nginx .local routes. Tailscale
 # owns TLS and access control, so Authentik forward-auth annotations do not
 # belong on these trusted-tailnet entry points.
+#
+# http-endpoint also serves each route on port 80. Without it the operator gives a route no
+# address until the tailnet has HTTPS certificates, which is a setting of the operator's
+# Tailscale account that setup may not be allowed to change. The tailnet encrypts the
+# traffic either way. With certificates on, https:// works beside it.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -8,6 +13,7 @@ metadata:
   namespace: argocd
   annotations:
     tailscale.com/proxy-group: adaetum-ingress
+    tailscale.com/http-endpoint: enabled
 spec:
   ingressClassName: tailscale
   tls:
@@ -25,6 +31,7 @@ metadata:
   namespace: openbao
   annotations:
     tailscale.com/proxy-group: adaetum-ingress
+    tailscale.com/http-endpoint: enabled
 spec:
   ingressClassName: tailscale
   tls:
@@ -42,6 +49,7 @@ metadata:
   namespace: gitea
   annotations:
     tailscale.com/proxy-group: adaetum-ingress
+    tailscale.com/http-endpoint: enabled
 spec:
   ingressClassName: tailscale
   tls:
@@ -61,6 +69,7 @@ metadata:
   namespace: gitea
   annotations:
     tailscale.com/proxy-group: adaetum-ingress
+    tailscale.com/http-endpoint: enabled
 spec:
   ingressClassName: tailscale
   tls:
@@ -78,6 +87,7 @@ metadata:
   namespace: authentik
   annotations:
     tailscale.com/proxy-group: adaetum-ingress
+    tailscale.com/http-endpoint: enabled
 spec:
   ingressClassName: tailscale
   tls:
@@ -95,6 +105,7 @@ metadata:
   namespace: cattle-system
   annotations:
     tailscale.com/proxy-group: adaetum-ingress
+    tailscale.com/http-endpoint: enabled
 spec:
   ingressClassName: tailscale
   tls:
@@ -112,6 +123,7 @@ metadata:
   namespace: observability
   annotations:
     tailscale.com/proxy-group: adaetum-ingress
+    tailscale.com/http-endpoint: enabled
 spec:
   ingressClassName: tailscale
   tls:
@@ -129,6 +141,7 @@ metadata:
   namespace: observability
   annotations:
     tailscale.com/proxy-group: adaetum-ingress
+    tailscale.com/http-endpoint: enabled
 spec:
   ingressClassName: tailscale
   tls:
@@ -146,6 +159,7 @@ metadata:
   namespace: observability
   annotations:
     tailscale.com/proxy-group: adaetum-ingress
+    tailscale.com/http-endpoint: enabled
 spec:
   ingressClassName: tailscale
   tls:
@@ -163,13 +177,16 @@ metadata:
   namespace: observability
   annotations:
     tailscale.com/proxy-group: adaetum-ingress
+    tailscale.com/http-endpoint: enabled
 spec:
   ingressClassName: tailscale
   tls:
     - hosts: [prometheus]
   defaultBackend:
     service:
-      name: prometheus-operated
+      # Not prometheus-operated: that Service is headless, and ProxyGroup routes need a
+      # ClusterIP (without one the link answers 404).
+      name: prometheus-kube-prometheus-prometheus
       port:
         number: 9090
 ---
@@ -184,6 +201,7 @@ metadata:
   namespace: adaetum
   annotations:
     tailscale.com/proxy-group: adaetum-ingress
+    tailscale.com/http-endpoint: enabled
 spec:
   ingressClassName: tailscale
   tls:

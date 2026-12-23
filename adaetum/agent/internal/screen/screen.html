@@ -1,8 +1,9 @@
 {{- /* The page. adaetum/screen replaces what is inside #root when it changes, so everything
 that can change is in there. It also marks #root when the agent stops answering (data-stale)
 and while someone uses the keyboard (data-keys); screen.css says what those look like. What
-changes every second is in <span class="tick">, written exactly so and holding only text: when
-nothing else changed, only those are replaced, and a tap or a scroll goes on undisturbed. */ -}}
+changes every second is in <span class="tick">, written exactly so and holding only text, or is
+the width of a bar, written <i style="width:N%">: when nothing else changed, only those are
+replaced, a tap or a scroll goes on undisturbed, and a bar glides to its new width. */ -}}
 <!doctype html>
 <html lang="en">
 <head>
@@ -92,14 +93,20 @@ To see why or try again, open Runs at the address below.
 {{- end}}
 
 {{- define "monitor"}}
-<nav>{{range .Tabs}}<a href="{{.Link}}"{{if .Active}} class="active"{{end}}>{{.Label}}</a>{{end}}</nav>
+<nav>{{range .Tabs}}<a href="{{.Link}}"{{if .Active}} class="active"{{end}}>{{.Label}}</a>{{end}}{{with .Overview}}{{if .Other}}<a class="style" href="{{.Other}}">{{.OtherName}}</a>{{end}}{{end}}</nav>
 {{- with .Overview}}
-<div class="split">
+{{- $alone := .Alone}}
+<div class="split{{if $alone}} even{{end}}">
 <div class="stack">
 <div class="lead">
-<div class="verdict {{.Tone}}">{{if eq .Tone "green"}}{{template "done"}}{{else if eq .Tone "amber"}}{{template "warning"}}{{else}}{{template "alert"}}{{end}}<h2 class="t9">{{.Verdict}}</h2></div>
-<p class="t4 quiet">{{.Facts}}</p>
+<div class="verdict {{.Tone}}">{{if eq .Tone "green"}}{{template "done"}}{{else if eq .Tone "amber"}}{{template "warning"}}{{else if .Settling}}{{template "working"}}{{else}}{{template "alert"}}{{end}}<h2 class="t9">{{.Verdict}}</h2></div>
+{{with .Facts}}<p class="t4 quiet">{{.}}</p>{{end}}
 </div>
+{{- with .Settling}}
+<ul class="items">
+<li class="indigo">{{template "next"}}<div><p class="t5 medium">Apps are finalizing rollout</p><p class="t4 quiet">Some are still starting, which is normal. Anything that needs attention shows here in about {{.}}.</p></div></li>
+</ul>
+{{- end}}
 {{- if .Items}}
 <ul class="items">
 {{- range .Items}}
@@ -109,14 +116,20 @@ To see why or try again, open Runs at the address below.
 {{- end}}
 </div>
 <section>
-<h2 class="t5">{{.ServersTitle}}</h2>
+{{- if gt (len .Servers) 1}}
+<h2 class="t5">Servers</h2>
+{{- end}}
 {{- if .NoMetrics}}
 <p class="t3 quiet">Its processor and memory use could not be read.</p>
 {{- end}}
 {{- range .Servers}}
 <div class="card server">
+{{- if or (not $alone) (and .Status (ne .Tone "green"))}}
 <div class="row"><span class="t4 medium">{{.Name}}</span>{{if .Status}}<span class="badge {{.Tone}}">{{.Status}}</span>{{end}}</div>
-{{- range .Meters}}{{template "meter" .}}{{end}}
+{{- end}}
+{{- if .Drawn}}
+<div class="parts">{{range .Meters}}{{template "meter" .}}{{end}}</div>
+{{- else}}{{range .Meters}}{{template "meter" .}}{{end}}{{end}}
 </div>
 {{- end}}
 </section>
@@ -151,8 +164,33 @@ To see why or try again, open Runs at the address below.
 {{- end}}
 
 {{- define "meter"}}
-<div class="meter"><div class="row"><span class="medium">{{.Label}}</span><span class="quiet">{{.Detail}}</span></div><div class="bar {{.Tone}}"><i style="width:{{.Percent}}%"></i></div></div>
+<div class="meter{{if gt (len .Processors) 1}} several{{end}}"><div class="row"><span class="medium">{{.Label}}</span><span class="quiet"><span class="tick">{{.Detail}}</span></span></div>
+{{- with .Amount}}<p class="amount quiet"><span class="tick">{{.}}</span></p>{{end}}
+{{- if .Processors}}
+{{- $tone := .Tone}}
+<ul class="processors">
+{{- range .Processors}}
+<li>{{template "processor"}}<div class="bar {{$tone}}"><i style="width:{{.Percent}}%"></i></div><div class="die{{if gt (len .Cores) 36}} many{{end}}">{{with .Model}}<p>{{.}}</p>{{end}}
+<div class="cores" style="grid-template-columns:repeat({{.Columns}},minmax(0,1fr))">{{range .Cores}}<b></b>{{end}}</div></div></li>
 {{- end}}
+</ul>
+{{- else if .Sticks}}
+{{- $tone := .Tone}}{{$full := .Percent}}
+<ul class="sticks{{if gt (len .Sticks) 2}} small{{end}}">
+{{- range .Sticks}}
+<li><div class="bar {{$tone}}"><i style="width:{{$full}}%"></i></div>{{template "stick"}}<p><span>{{.Label}}</span>{{with .Type}}<span>{{.}}</span>{{end}}</p></li>
+{{- end}}
+</ul>
+{{- else}}<div class="bar {{.Tone}}"><i style="width:{{.Percent}}%"></i></div>
+{{- end}}</div>
+{{- end}}
+
+{{- /* Outlines the use shows through: a processor with its contacts and
+metal lid, and a memory stick with its chips, contacts, side notches and the notch that lets it
+in only one way around. The notches are
+filled with the color of the card behind them. */}}
+{{- define "processor"}}<svg class="outline" viewBox="0 0 200 200" fill="none"><rect x="1" y="1" width="198" height="198" rx="4" fill="#1d372c" stroke="#5f9c80" stroke-width="1.5"/><path d="M12.1 4.6h5v6.5h-5zM22.4 4.6h5v6.5h-5zM32.8 4.6h5v6.5h-5zM43.1 4.6h5v6.5h-5zM53.5 4.6h5v6.5h-5zM63.8 4.6h5v6.5h-5zM74.1 4.6h5v6.5h-5zM84.5 4.6h5v6.5h-5zM94.8 4.6h5v6.5h-5zM105.1 4.6h5v6.5h-5zM115.5 4.6h5v6.5h-5zM125.8 4.6h5v6.5h-5zM136.1 4.6h5v6.5h-5zM146.5 4.6h5v6.5h-5zM156.8 4.6h5v6.5h-5zM167.2 4.6h5v6.5h-5zM177.5 4.6h5v6.5h-5zM187.8 4.6h5v6.5h-5zM12.1 188.9h5v6.5h-5zM22.4 188.9h5v6.5h-5zM32.8 188.9h5v6.5h-5zM43.1 188.9h5v6.5h-5zM53.5 188.9h5v6.5h-5zM63.8 188.9h5v6.5h-5zM74.1 188.9h5v6.5h-5zM84.5 188.9h5v6.5h-5zM94.8 188.9h5v6.5h-5zM105.1 188.9h5v6.5h-5zM115.5 188.9h5v6.5h-5zM125.8 188.9h5v6.5h-5zM136.1 188.9h5v6.5h-5zM146.5 188.9h5v6.5h-5zM156.8 188.9h5v6.5h-5zM167.2 188.9h5v6.5h-5zM177.5 188.9h5v6.5h-5zM187.8 188.9h5v6.5h-5z" fill="#c4a56f"/><path d="M49.3 13L150.7 13L150.7 18.8L184.3 18.8L184.3 48.9L190.6 48.9L190.6 150.7L184.3 150.7L184.3 181.2L150.7 181.2L150.7 187L49.3 187L49.3 181.2L15.7 181.2L15.7 150.7L9.4 150.7L9.4 48.9L15.7 48.9L15.7 18.8L49.3 18.8z" fill="#3b423d" stroke="#9aa79f" stroke-width="1.25"/></svg>{{end}}
+{{- define "stick"}}<svg class="outline" viewBox="0 0 280 124" fill="none"><path d="M278 34a6 6 0 0 0 0 12zM278 66a6 6 0 0 0 0 12zM2 78a6 6 0 0 0 0-12zM2 46a6 6 0 0 0 0-12z" fill="#18191b"/><path d="M17 40h25.5v48h-25.5zM48.5 40h25.5v48h-25.5zM80 40h25.5v48h-25.5zM111.5 40h25.5v48h-25.5zM143 40h25.5v48h-25.5zM174.5 40h25.5v48h-25.5zM206 40h25.5v48h-25.5zM237.5 40h25.5v48h-25.5z" fill="#0b0c0d" fill-opacity=".45" stroke="#a5c9b8" stroke-opacity=".7"/><path d="M7 3H273a4 4 0 0 1 4 4V34a6 6 0 0 0 0 12V66a6 6 0 0 0 0 12V121H162V113a5 5 0 0 0-10 0V121H3V78a6 6 0 0 0 0-12V46a6 6 0 0 0 0-12V7a4 4 0 0 1 4-4z" stroke="#4cb387" stroke-width="2"/><path d="M14 107v12M21 107v12M28 107v12M35 107v12M42 107v12M49 107v12M56 107v12M63 107v12M70 107v12M77 107v12M84 107v12M91 107v12M98 107v12M105 107v12M112 107v12M119 107v12M126 107v12M133 107v12M140 107v12M168 107v12M175 107v12M182 107v12M189 107v12M196 107v12M203 107v12M210 107v12M217 107v12M224 107v12M231 107v12M238 107v12M245 107v12M252 107v12M259 107v12M266 107v12" stroke="#d9b66c" stroke-width="4"/></svg>{{end}}
 
 {{- /* Icons from Lucide (ISC). */ -}}
 {{- define "done"}}<svg class="icon done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/></svg>{{end}}

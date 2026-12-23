@@ -34,3 +34,15 @@ func registerTailnetHTTPS(mux *http.ServeMux, auditPath string, guard func(http.
 	}
 	api.Register(mux)
 }
+
+// tailnetHTTPOnly reports whether the private links are served without HTTPS. When that
+// cannot be read it says no, so a link is only ever given as http on evidence.
+func tailnetHTTPOnly(ctx context.Context) bool {
+	reader := cluster.InClusterReader()
+	if reader == nil {
+		return false
+	}
+	api := &tailnet.API{Ingresses: func(ctx context.Context) ([]byte, error) { return reader.Get(ctx, "ingresses", "-A") }}
+	state, err := api.State(ctx)
+	return err == nil && state.State == "off"
+}

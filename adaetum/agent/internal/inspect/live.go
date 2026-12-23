@@ -107,6 +107,11 @@ type Load struct {
 	// Processor is the share in use, from 0 to 1.
 	Processor            float64
 	MemoryUsed, MemTotal uint64
+	// Model is the processor's name. This, Cores and Sticks are empty where the machine does not
+	// tell. How full one stick is, no machine tells.
+	Model  string
+	Cores  []Core
+	Sticks []Stick
 }
 
 // LoadMeter reads Load from the kernel. That costs next to nothing, so it can be asked every
@@ -117,11 +122,17 @@ type LoadMeter struct {
 
 	mutex   sync.Mutex
 	samples []cpuSample
+	// These hardly ever change, so they are read once; see hardware.go.
+	coreOf    map[string]coreID
+	model     string
+	sticks    []Stick
+	sticksFor uint64
 }
 
 type cpuSample struct {
 	at          time.Time
 	busy, total uint64
+	cores       []coreTime
 }
 
 // The kernel only counts processor time, so a share needs two readings. This far apart the
@@ -140,6 +151,7 @@ func (m *LoadMeter) Read() (Load, bool) {
 	if now.busy, now.total, err = parseCPUTime(string(stat)); err != nil {
 		return Load{}, false
 	}
+	now.cores = m.readCores(string(stat))
 	m.samples = append(m.samples, now)
 	// Keep one that is at least a window old, and none before it.
 	for len(m.samples) > 2 && now.at.Sub(m.samples[1].at) >= loadWindow {
@@ -157,15 +169,16 @@ func (m *LoadMeter) Read() (Load, bool) {
 	return Load{
 		Processor:  float64(now.busy-before.busy) / float64(now.total-before.total),
 		MemoryUsed: info["MemTotal"] - info["MemAvailable"], MemTotal: info["MemTotal"],
+		Model: m.model, Cores: coreShares(before.cores, now.cores), Sticks: m.readSticks(info["MemTotal"]),
 	}, true
 }
 
-// parseCPUTime adds up the first line of /proc/stat: user, nice, system, idle, iowait, irq,
-// softirq, steal. The two after those are already part of user and nice.
+// parseCPUTime adds up the first line it is given, which is one of /proc/stat: user,
+// nice, system, idle, iowait, irq, softirq, steal. The two after those are already part of user and nice.
 func parseCPUTime(content string) (busy, total uint64, err error) {
 	line, _, _ := strings.Cut(content, "\n")
 	fields := strings.Fields(line)
-	if len(fields) < 9 || fields[0] != "cpu" {
+	if len(fields) < 9 || !strings.HasPrefix(fields[0], "cpu") {
 		return 0, 0, fmt.Errorf("unexpected /proc/stat %q", line)
 	}
 	for index, field := range fields[1:9] {

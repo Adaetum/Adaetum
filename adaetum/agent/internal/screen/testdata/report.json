@@ -190,6 +190,14 @@
     "totalContainers": 1,
     "restarts": 0
    },
+    {
+    "namespace": "gitea",
+    "name": "rotation-1",
+    "node": "node-a",
+    "phase": "Pending",
+    "readyContainers": 0,
+    "totalContainers": 1,
+    "restarts": 0, "jobUnderway": true},
    {
     "namespace": "Notes",
     "name": "n-1",
