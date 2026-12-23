@@ -1,8 +1,8 @@
 // Package tailnet is the Settings page's switch for Tailscale HTTPS certificates.
 //
 // Every private link in the cluster (agent, Argo CD, Rancher, Gitea, ...) is a Tailscale
-// Ingress, and the Tailscale operator will not give one an address until the TAILNET has
-// HTTPS certificates enabled. That is a tailnet-wide setting in the operator's Tailscale
+// Ingress. It is always served over HTTP inside the encrypted tailnet, and over HTTPS too
+// once the TAILNET has HTTPS certificates enabled, so off is a working configuration. That is a tailnet-wide setting in the operator's Tailscale
 // account, not something in the cluster, so changing it means calling the Tailscale API.
 //
 // WHY THE TOKEN IS TYPED EACH TIME. Nothing in the cluster holds a credential that may
@@ -12,12 +12,12 @@
 // exactly one request, never stored, never logged, and scrubbed from any error.
 //
 // WHAT THE STATE IS READ FROM. The switch's current position is read from the cluster, with
-// no credential: whether every Tailscale-class Ingress has been given an address. The
+// no credential: whether the Tailscale-class Ingresses are served on port 443. The
 // Tailscale API is only called to change the setting, then to read it back, so success is
 // reported only when Tailscale itself shows the new value.
 //
-// The installer asks the same question once at first run (installer/provider); this is the
-// way to change the answer afterwards.
+// The installer turns the setting on at first run when it can (installer/provider); this is
+// the way to change it afterwards.
 package tailnet
 
 import (
@@ -36,12 +36,13 @@ const defaultBase = "https://api.tailscale.com/api/v2"
 
 // State is what the cluster shows about the tailnet's HTTPS setting.
 type State struct {
-	// State is "on" (every Tailscale Ingress has an address), "off" (at least one is still
-	// waiting for one, which is what a tailnet without HTTPS looks like), or "unknown"
-	// (there are no Tailscale Ingresses to judge by).
-	State   string `json:"state"`
-	Waiting int    `json:"waiting"`
-	Total   int    `json:"total"`
+	// State is "on" (at least one Tailscale Ingress is served over HTTPS), "off" (none is,
+	// which is what a tailnet without HTTPS looks like), or "unknown" (there are no
+	// Tailscale Ingresses to judge by).
+	State string `json:"state"`
+	// Waiting counts the links not served over HTTPS (yet).
+	Waiting int `json:"waiting"`
+	Total   int `json:"total"`
 }
 
 // API serves GET and POST /api/v1/tailnet/https.
@@ -103,7 +104,12 @@ func stateFromIngresses(data []byte) (State, error) {
 			} `json:"spec"`
 			Status struct {
 				LoadBalancer struct {
-					Ingress []json.RawMessage `json:"ingress"`
+					Ingress []struct {
+						Hostname string `json:"hostname"`
+						Ports    []struct {
+							Port int `json:"port"`
+						} `json:"ports"`
+					} `json:"ingress"`
 				} `json:"loadBalancer"`
 			} `json:"status"`
 		} `json:"items"`
@@ -117,14 +123,21 @@ func stateFromIngresses(data []byte) (State, error) {
 			continue
 		}
 		state.Total++
-		if len(item.Status.LoadBalancer.Ingress) == 0 {
+		secure := false
+		for _, address := range item.Status.LoadBalancer.Ingress {
+			// The operator lists port 443 only once the certificate has been issued.
+			for _, port := range address.Ports {
+				secure = secure || (address.Hostname != "" && port.Port == 443)
+			}
+		}
+		if !secure {
 			state.Waiting++
 		}
 	}
 	switch {
 	case state.Total == 0:
 		state.State = "unknown"
-	case state.Waiting > 0:
+	case state.Waiting == state.Total:
 		state.State = "off"
 	default:
 		state.State = "on"
@@ -216,7 +229,7 @@ func (a *API) settings(ctx context.Context, token, method, payload string, into 
 	defer resp.Body.Close()
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		return errors.New("Tailscale refused that token. It needs permission to change tailnet settings (an admin's access token, or an OAuth client with the feature settings scope)")
+		return errors.New("Tailscale refused that token. It needs permission to change tailnet settings (an admin's access token, or an OAuth client with the networking settings scope)")
 	case resp.StatusCode >= 400:
 		return fmt.Errorf("Tailscale answered HTTP %d", resp.StatusCode)
 	}

@@ -22,6 +22,15 @@ spec:
   statefulSet:
     pod:
       tailscaleContainer:
+        env:
+          # The largest packet the proxies put in the tunnel. Pods on tailnet-backed nodes
+          # have an MTU of 1230 (rke2_calico_tailnet_mtu in platform-bootstrap.yml) and
+          # Tailscale adds up to 80 bytes, but it assumes 1280 fits. Every full packet was
+          # then split, which held large pages to about 20 KB/s.
+          # The cost: Linux allows no IPv6 below 1280, so the links answer on IPv4 only and
+          # `tailscale status` in the proxies reports failed (IPv6) routes.
+          - name: TS_DEBUG_MTU
+            value: "1150"
         resources:
           requests:
             memory: 64Mi

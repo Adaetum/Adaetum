@@ -8,7 +8,7 @@ const CERT_WARN_DAYS = 30;
 const MS_PER_DAY = 86_400_000;
 
 export function podHealthy(pod: Pod): boolean {
-  if (pod.phase === "Succeeded") return true;
+  if (pod.phase === "Succeeded" || pod.jobUnderway) return true;
   return pod.phase === "Running" && pod.readyContainers === pod.totalContainers;
 }
 

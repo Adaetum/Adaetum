@@ -1,6 +1,7 @@
 package accounts
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httputil"
@@ -10,6 +11,9 @@ import (
 
 // maxPublicBody caps what a browser may send through the proxy: a sign-in form is tiny.
 const maxPublicBody = 64 << 10
+
+// plainLinkKey marks a proxied request whose browser is on a plain-HTTP private link.
+type plainLinkKey struct{}
 
 // PublicProxy passes the sign-in pages' calls to the auth service, and only those:
 // /api/auth/*, /api/setup and /api/auth-state. Everything else, above all /internal/*,
@@ -25,6 +29,16 @@ func (c *Client) PublicProxy() http.Handler {
 			r.SetURL(target)
 			r.Out.Host = r.In.Host
 			r.Out.Header.Del(InternalHeader)
+			if cookies := sessionCookies(r.In); cookies != "" {
+				r.Out.Header.Set("Cookie", cookies)
+			}
+		},
+		ModifyResponse: func(response *http.Response) error {
+			// Request is the outgoing one, which no longer has the X-Forwarded headers.
+			if plain, _ := response.Request.Context().Value(plainLinkKey{}).(bool); plain {
+				unmarkCookies(response.Header)
+			}
+			return nil
 		},
 		Transport: c.http.Transport,
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, _ error) {
@@ -46,6 +60,9 @@ func (c *Client) PublicProxy() http.Handler {
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxPublicBody)
+		if plainLink(r) {
+			r = r.WithContext(context.WithValue(r.Context(), plainLinkKey{}, true))
+		}
 		proxy.ServeHTTP(w, r)
 	})
 }

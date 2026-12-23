@@ -51,7 +51,7 @@ func TestPinImagesOnlyChangesKnownEntries(t *testing.T) {
 	if err := yaml.Unmarshal(result, &doc); err != nil {
 		t.Fatal(err)
 	}
-	if len(doc.Images) != 4 || doc.Images[0].Digest != "sha256:"+strings.Repeat("b", 64) || doc.Images[0].NewTag != "" || doc.Images[3].Name != "unrelated" || doc.Images[3].NewTag != "keep" {
+	if len(doc.Images) != 4 || doc.Images[0].Digest != "sha256:"+strings.Repeat("b", 64) || doc.Images[0].NewTag != "adaetum-v1.2.3" || doc.Images[3].Name != "unrelated" || doc.Images[3].NewTag != "keep" {
 		t.Fatalf("unexpected image rewrite: %s", result)
 	}
 	if _, err := PinImages(result, fixture("1.2.3")); err == nil {

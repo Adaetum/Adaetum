@@ -68,7 +68,7 @@ func (g *Guard) Authenticate(r *http.Request) (Identity, bool) {
 			return Identity{Role: "owner", Token: true}, true
 		}
 	}
-	cookie := r.Header.Get("Cookie")
+	cookie := sessionCookies(r)
 	// Cheap check first: a request with no sign-in cookie never reaches the auth service.
 	if g.Client == nil || !strings.Contains(cookie, "better-auth") {
 		return Identity{}, false

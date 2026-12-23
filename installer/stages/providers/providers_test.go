@@ -573,41 +573,66 @@ func httpsAPI(t *testing.T, settings string, patch int) (api provider.Client, pa
 	return api, &wrote
 }
 
-func TestHTTPSOffIsLeftAloneUnlessTheOperatorSaysYes(t *testing.T) {
+func TestHTTPSOffIsTurnedOnWithoutAQuestion(t *testing.T) {
 	api, patched := httpsAPI(t, `{"httpsEnabled":false}`, 200)
-	if err := apply(t, step(runner(), &secrets.Memory{}, api), &engine.Env{}, fresh); err != nil {
-		t.Fatal(err)
-	}
-	if *patched {
-		t.Fatal("a silent run changed the tailnet without an explicit yes")
-	}
-}
-
-func TestHTTPSIsTurnedOnWhenApprovedAndNeverFailsSetupWhenRefused(t *testing.T) {
-	api, patched := httpsAPI(t, `{"httpsEnabled":false}`, 200)
-	answers := map[string]string{"tailnet-https": "yes"}
-	for k, v := range fresh {
-		answers[k] = v
-	}
-	if err := apply(t, step(runner(), &secrets.Memory{}, api), &engine.Env{}, answers); err != nil || !*patched {
+	env := &engine.Env{}
+	if err := apply(t, step(runner(), &secrets.Memory{}, api), env, fresh); err != nil || !*patched {
 		t.Fatalf("patched=%v err=%v", *patched, err)
 	}
-
-	api, patched = httpsAPI(t, `{"httpsEnabled":false}`, 403)
-	if err := apply(t, step(runner(), &secrets.Memory{}, api), &engine.Env{}, answers); err != nil || *patched {
-		t.Fatalf("a refused change must only warn: patched=%v err=%v", *patched, err)
+	if env.Value("tailnet_https_off") != "" {
+		t.Fatal("setup would tell the operator to turn on what it just turned on")
 	}
 }
 
-func TestHTTPSAlreadyOnOrUnknownAsksNothing(t *testing.T) {
+func TestARefusedHTTPSChangeIsPassedOnAndNeverFailsSetup(t *testing.T) {
+	api, patched := httpsAPI(t, `{"httpsEnabled":false}`, 403)
+	env := &engine.Env{}
+	if err := apply(t, step(runner(), &secrets.Memory{}, api), env, fresh); err != nil || *patched {
+		t.Fatalf("a refused change must only warn: patched=%v err=%v", *patched, err)
+	}
+	if env.Value("tailnet_https_off") != "true" {
+		t.Fatal("the last stage was not told that HTTPS is still off")
+	}
+}
+
+func TestHTTPSAlreadyOnOrUnknownChangesNothing(t *testing.T) {
 	for _, settings := range []string{`{"httpsEnabled":true}`, `{"other":1}`} {
 		api, patched := httpsAPI(t, settings, 200)
-		answers := map[string]string{"tailnet-https": "yes"}
-		for k, v := range fresh {
-			answers[k] = v
-		}
-		if err := apply(t, step(runner(), &secrets.Memory{}, api), &engine.Env{}, answers); err != nil || *patched {
+		if err := apply(t, step(runner(), &secrets.Memory{}, api), &engine.Env{}, fresh); err != nil || *patched {
 			t.Fatalf("%s: patched=%v err=%v", settings, *patched, err)
 		}
+	}
+}
+
+func TestARerunWithSavedLoginsDetectsHTTPSFromTailscaleOnThisComputer(t *testing.T) {
+	const app = "/Applications/Tailscale.app/Contents/MacOS/Tailscale status"
+	for name, test := range map[string]struct {
+		program, status, flag string
+	}{
+		"off":                        {"tailscale status", `{"BackendState":"Running","MagicDNSSuffix":"tail1234.ts.net","CertDomains":null}`, "true"},
+		"off, seen by the macOS app": {app, `{"BackendState":"Running","MagicDNSSuffix":"tail1234.ts.net"}`, "true"},
+		"on":                         {"tailscale status", `{"BackendState":"Running","MagicDNSSuffix":"tail1234.ts.net","CertDomains":["me.tail1234.ts.net"]}`, ""},
+		// Neither says anything about the cluster's tailnet, so setup must not claim it is off.
+		"another tailnet": {"tailscale status", `{"BackendState":"Running","MagicDNSSuffix":"other.ts.net"}`, ""},
+		"disconnected":    {"tailscale status", `{"BackendState":"Stopped","MagicDNSSuffix":"tail1234.ts.net"}`, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := &secrets.Memory{}
+			for key, value := range map[string]string{keyCloudflare: "cfat_saved", keyOAuthID: "id", keyOAuthSecret: "sec",
+				keyOperatorID: "oid", keyOperatorSec: "osec"} {
+				store.Set("github.com/alice/adaetum-cluster", key, value)
+			}
+			f := runner(
+				sys.Rule{Prefix: "python3 ./tasks/scripts/configure-platform-profile.py --show", Result: ok("domain=example.com\noverlay_domain=tail1234.ts.net\n")},
+				sys.Rule{Prefix: test.program, Result: ok(test.status)},
+			)
+			env := &engine.Env{}
+			if err := step(f, store, apis(t, []string{"cfat_saved"}, nil, devices)).Apply(context.Background(), env, engine.Headless{}); err != nil {
+				t.Fatal(err)
+			}
+			if got := env.Value("tailnet_https_off"); got != test.flag {
+				t.Errorf("tailnet_https_off = %q, want %q", got, test.flag)
+			}
+		})
 	}
 }

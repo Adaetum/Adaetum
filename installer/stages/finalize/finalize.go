@@ -85,7 +85,7 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env, ui engine.UI) error {
 	}
 	say("Installer ISO built and verified in your Cloudflare storage bucket.")
 
-	err = engine.ApproveScreen(ctx, ui, s.screen(intro))
+	err = engine.ApproveScreen(ctx, ui, withHTTPSReminder(s.screen(intro), env))
 	if errors.Is(err, engine.ErrDeclined) {
 		say("The installer stays in your Cloudflare storage bucket; nothing was downloaded.")
 		return nil
@@ -107,6 +107,19 @@ func (s *Step) Apply(ctx context.Context, env *engine.Env, ui engine.UI) error {
 	}
 	env.SetValue("installer_iso", first)
 	return nil
+}
+
+// withHTTPSReminder adds how to turn on Tailscale HTTPS when the providers stage found it
+// off and could not change it.
+// The cluster works without it, so this is a suggestion and holds nothing up.
+func withHTTPSReminder(screen engine.Screen, env *engine.Env) engine.Screen {
+	if env.Value("tailnet_https_off") == "true" {
+		screen.Steps = append(screen.Steps, engine.Instruction{
+			Text: "HTTPS certificates are off for your tailnet. Open the Tailscale DNS page, enable MagicDNS and then HTTPS Certificates. Until then the cluster's private links open with http://, and signing in to Rancher and Gitea through them does not work.",
+			Link: "https://login.tailscale.com/admin/dns",
+		})
+	}
+	return screen
 }
 
 // screen is shared with the rehearsal so both show the same handoff.

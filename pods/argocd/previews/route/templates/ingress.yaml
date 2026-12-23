@@ -12,6 +12,8 @@ metadata:
   name: preview-tailnet
   annotations:
     tailscale.com/proxy-group: adaetum-ingress
+    # Gives the preview an address on a tailnet without HTTPS certificates too.
+    tailscale.com/http-endpoint: enabled
 spec:
   ingressClassName: tailscale
   tls:

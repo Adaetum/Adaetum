@@ -104,7 +104,7 @@ def main() -> int:
         "alertmanager-tailnet": ("alertmanager", "alertmanager", "9093"),
         "grafana-tailnet": ("grafana", "grafana", "80"),
         "ntfy-tailnet": ("ntfy", "ntfy", "80"),
-        "prometheus-tailnet": ("prometheus", "prometheus-operated", "9090"),
+        "prometheus-tailnet": ("prometheus", "prometheus-kube-prometheus-prometheus", "9090"),
         "agent-tailnet": ("agent", "adaetum-cluster-agent", "https"),
     }
     for name, (hostname, service, port) in expected_tailnet_routes.items():
@@ -123,6 +123,7 @@ def main() -> int:
         for required, label in (
             ("ingressClassName: tailscale", "Tailscale ingress class"),
             ("tailscale.com/proxy-group: adaetum-ingress", "shared ProxyGroup annotation"),
+            ("tailscale.com/http-endpoint: enabled", "HTTP endpoint, without which a tailnet with HTTPS off gets no address"),
             (f"- {hostname}", f"MagicDNS label {hostname}"),
             (f"name: {service}", f"backend Service {service}"),
             (f"number: {port}" if port.isdigit() else f"name: {port}", f"backend port {port}"),

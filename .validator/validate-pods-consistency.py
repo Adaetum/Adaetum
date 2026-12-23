@@ -306,6 +306,18 @@ def main() -> int:
     if 'apiGroups: ["discovery.k8s.io"]' not in external_dns_rbac or 'resources: ["endpointslices"]' not in external_dns_rbac:
         failures.append("pods/ingress/external-dns/rbac.yaml: external-dns cannot watch EndpointSlices")
 
+    # The disallow-latest-tags policy reads an image without a tag as "latest", also when it has
+    # a digest. Its pods then run until the first time they have to be created again.
+    try:
+        agent_images = re.findall(r"(?m)^\s*(?:- )?image: (\S+)", render_kustomize_text(REPO_ROOT / "pods" / "adaetum" / "agent"))
+    except RuntimeError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    for image in agent_images:
+        tag = image.split("@")[0].rsplit("/", 1)[-1].partition(":")[2]
+        if tag in ("", "latest"):
+            failures.append(f"pods/adaetum/agent: the cluster would refuse {image}: give it its release's newTag")
+
     if failures:
         for failure in failures:
             print(failure, file=sys.stderr)

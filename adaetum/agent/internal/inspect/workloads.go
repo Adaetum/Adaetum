@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // Workload is a Deployment, StatefulSet, or DaemonSet and how many of its
@@ -90,6 +91,10 @@ type Pod struct {
 	// Reason is the first waiting reason (for example CrashLoopBackOff) or the
 	// pod-level reason (for example Evicted). It is empty for healthy pods.
 	Reason string `json:"reason,omitempty"`
+	// JobUnderway is a Job's pod that is just starting or has just ended well. It is not
+	// "ready" then, but nothing is wrong: several apps check their passwords this way every
+	// two minutes, and each would look broken for a few seconds.
+	JobUnderway bool `json:"jobUnderway,omitempty"`
 	// HasUsage says the metrics server reported this pod; CPUMillis (thousandths of a
 	// core) and MemoryBytes are what it is using right now.
 	HasUsage    bool  `json:"hasUsage,omitempty"`
@@ -180,7 +185,11 @@ func parsePods(data []byte) ([]Pod, error) {
 		Items []struct {
 			Metadata struct {
 				objectMeta
-				Labels map[string]string `json:"labels"`
+				Labels            map[string]string `json:"labels"`
+				CreationTimestamp time.Time         `json:"creationTimestamp"`
+				OwnerReferences   []struct {
+					Kind string `json:"kind"`
+				} `json:"ownerReferences"`
 			} `json:"metadata"`
 			Spec struct {
 				NodeName       string          `json:"nodeName"`
@@ -201,6 +210,9 @@ func parsePods(data []byte) ([]Pod, error) {
 						Waiting *struct {
 							Reason string `json:"reason"`
 						} `json:"waiting"`
+						Terminated *struct {
+							ExitCode int `json:"exitCode"`
+						} `json:"terminated"`
 					} `json:"state"`
 				} `json:"containerStatuses"`
 				InitContainerStatuses []struct {
@@ -212,7 +224,8 @@ func parsePods(data []byte) ([]Pod, error) {
 							Reason string `json:"reason"`
 						} `json:"waiting"`
 						Terminated *struct {
-							Reason string `json:"reason"`
+							Reason   string `json:"reason"`
+							ExitCode int    `json:"exitCode"`
 						} `json:"terminated"`
 					} `json:"state"`
 					LastState struct {
@@ -297,9 +310,32 @@ func parsePods(data []byte) ([]Pod, error) {
 				pod.Reason = container.State.Waiting.Reason
 			}
 		}
+		if len(item.Metadata.OwnerReferences) > 0 && item.Metadata.OwnerReferences[0].Kind == "Job" &&
+			(pod.Phase == "Pending" || pod.Phase == "Running") && normalStart(pod.Reason) && pod.Restarts == 0 {
+			failed, ended := false, len(item.Status.ContainerStatuses) > 0
+			for _, s := range item.Status.InitContainerStatuses {
+				failed = failed || s.RestartCount > 0 || (s.State.Waiting != nil && !normalStart(s.State.Waiting.Reason)) ||
+					(s.State.Terminated != nil && s.State.Terminated.ExitCode != 0)
+			}
+			for _, s := range item.Status.ContainerStatuses {
+				failed = failed || (s.State.Terminated != nil && s.State.Terminated.ExitCode != 0)
+				ended = ended && s.State.Terminated != nil
+			}
+			// A long job may end hours after it was created, so ending has no time limit.
+			pod.JobUnderway = !failed && (ended || time.Since(item.Metadata.CreationTimestamp) < jobStartTime)
+		}
 		pods = append(pods, pod)
 	}
 	return pods, nil
+}
+
+// jobStartTime is how long a Job's pod may take to start before it counts as stuck.
+const jobStartTime = 5 * time.Minute
+
+// normalStart reports whether a waiting reason is an ordinary step of starting, as opposed
+// to a fault such as ImagePullBackOff.
+func normalStart(reason string) bool {
+	return reason == "" || reason == "ContainerCreating" || reason == "PodInitializing"
 }
 
 // containerSpec is the part of a container definition the report reads.

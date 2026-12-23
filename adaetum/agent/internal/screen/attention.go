@@ -124,7 +124,7 @@ type app struct {
 }
 
 func podHealthy(pod inspect.Pod) bool {
-	return pod.Phase == "Succeeded" || pod.Phase == "Running" && pod.ReadyContainers == pod.TotalContainers
+	return pod.Phase == "Succeeded" || pod.JobUnderway || pod.Phase == "Running" && pod.ReadyContainers == pod.TotalContainers
 }
 
 // problem says in one sentence what is wrong, and is empty when nothing is.

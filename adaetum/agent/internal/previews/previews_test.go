@@ -134,10 +134,13 @@ func TestTheAddressIsGivenOnlyForAnAppWithAFrontDoor(t *testing.T) {
 		}
 	}
 	// Must match the host the route chart is given (preview-<number>-<app>).
-	if got := Address(7, "plex", "example.ts.net"); got != "https://preview-7-plex.example.ts.net" {
+	if got := Address(7, "plex", "example.ts.net", false); got != "https://preview-7-plex.example.ts.net" {
 		t.Errorf("address %q", got)
 	}
-	if Address(0, "plex", "example.ts.net") != "" || Address(7, "plex", "") != "" {
+	if got := Address(7, "plex", "example.ts.net", true); got != "http://preview-7-plex.example.ts.net" {
+		t.Errorf("without HTTPS certificates: %s", got)
+	}
+	if Address(0, "plex", "example.ts.net", false) != "" || Address(7, "plex", "", false) != "" {
 		t.Error("an address was made without a number or a tailnet")
 	}
 	propose := func(context.Context, Changes) (string, string, int, error) { return "https://x/pulls/7", "b", 7, nil }

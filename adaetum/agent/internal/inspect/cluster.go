@@ -27,6 +27,9 @@ type Ingress struct {
 	Class     string   `json:"class,omitempty"`
 	Hosts     []string `json:"hosts"`
 	TLS       bool     `json:"tls"`
+	// HTTPOnly is a Tailscale link on a tailnet without HTTPS certificates: it has an
+	// address, but https:// does not answer there.
+	HTTPOnly bool `json:"httpOnly,omitempty"`
 	// Routes say which service each host and path is sent to.
 	Routes []Route `json:"routes,omitempty"`
 }
@@ -224,6 +227,15 @@ func parseIngresses(data []byte) ([]Ingress, error) {
 				} `json:"rules"`
 				TLS []json.RawMessage `json:"tls"`
 			} `json:"spec"`
+			Status struct {
+				LoadBalancer struct {
+					Ingress []struct {
+						Ports []struct {
+							Port int `json:"port"`
+						} `json:"ports"`
+					} `json:"ingress"`
+				} `json:"loadBalancer"`
+			} `json:"status"`
 		} `json:"items"`
 	}
 	if err := json.Unmarshal(data, &list); err != nil {
@@ -240,6 +252,15 @@ func parseIngresses(data []byte) ([]Ingress, error) {
 		}
 		if item.Spec.IngressClassName != nil {
 			ingress.Class = *item.Spec.IngressClassName
+		}
+		if ingress.Class == "tailscale" {
+			ports := map[int]bool{}
+			for _, address := range item.Status.LoadBalancer.Ingress {
+				for _, port := range address.Ports {
+					ports[port.Port] = true
+				}
+			}
+			ingress.HTTPOnly = ports[80] && !ports[443]
 		}
 		if name := item.Spec.DefaultBackend.Service.Name; name != "" {
 			ingress.Routes = append(ingress.Routes, Route{Service: name})
@@ -307,12 +328,17 @@ func parseCertificates(data []byte) ([]Certificate, error) {
 
 // parseFailedUnits reads `systemctl --failed --no-legend --plain`, one unit per
 // line. A leading status bullet is stripped when systemd prints one.
+//
+// Login sessions are left out. systemd marks one as failed when an SSH command ends before its
+// session is set up, and keeps that until someone clears it; no part of the server stopped.
 func parseFailedUnits(output string) []string {
 	units := []string{}
 	for _, line := range strings.Split(output, "\n") {
-		if fields := strings.Fields(strings.TrimLeft(line, "●* ")); len(fields) > 0 {
-			units = append(units, fields[0])
+		fields := strings.Fields(strings.TrimLeft(line, "●* "))
+		if len(fields) == 0 || strings.HasPrefix(fields[0], "session-") && strings.HasSuffix(fields[0], ".scope") {
+			continue
 		}
+		units = append(units, fields[0])
 	}
 	return units
 }
