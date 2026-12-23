@@ -135,25 +135,32 @@ func TestItNamesTheAppsThatAreStarting(t *testing.T) {
 	}
 }
 
-func TestItSaysHowLongAStageUsuallyTakes(t *testing.T) {
+func TestItSaysHowLongTheWholeInstallStillTakes(t *testing.T) {
 	start := time.Now()
 	run := runs.Snapshot{State: runs.StateRunning, Started: start.Add(-time.Hour), Steps: []runs.StepStatus{
+		{Name: "phases/openbao", State: runs.StepDone, Started: start.Add(-12 * time.Minute)},
 		{Name: "phases/control-pair", State: runs.StepDone, Started: start},
 		{Name: "phases/handoff", State: runs.StepApplying, Started: start.Add(5 * time.Minute)},
+		{Name: "phases/applications", State: runs.StepPending},
 		{Name: "phases/finish", State: runs.StepPending},
 	}}
 	middle := -1
-	for after, want := range map[time.Duration]string{8 * time.Minute: "This stage: about 9 min", 14 * time.Minute: "This stage: slower than usual"} {
-		if got := install(run, nil, start.Add(after), &middle).Pace; got != want {
+	left := func(after time.Duration) string { return install(run, nil, start.Add(after), &middle).Left }
+	// Deployments take 8 minutes, the apps 15 and the end 1. What is behind it does not count.
+	for after, want := range map[time.Duration]string{
+		0: "About 25 min left", 6 * time.Minute: "About 20 min left",
+		10 * time.Minute: "About 15 min left", 13 * time.Minute: "Slower than usual",
+	} {
+		if got := left(after); got != want {
 			t.Errorf("after %s: got %q, want %q", after, got, want)
 		}
 	}
-	run.Steps[1].State = runs.StepDone
-	if got := install(run, nil, start, &middle).Pace; got != "" {
-		t.Errorf("a stage nobody has measured says %q", got)
+	run.Steps[2].State, run.Steps[3].State = runs.StepDone, runs.StepDone
+	if got := left(0); got != "About 1 min left" {
+		t.Errorf("at the end it says %q", got)
 	}
 	run.State = runs.StateFailed
-	if got := install(run, nil, start, &middle).Pace; got != "" {
+	if got := left(0); got != "" {
 		t.Errorf("a stopped install says %q", got)
 	}
 }

@@ -21,7 +21,7 @@ nothing else changed, only those are replaced, and a tap or a scroll goes on und
 <p class="t3 now">{{with $.Install.At}}<strong>{{.}} · </strong>{{end}}{{.}}</p>
 {{- end}}
 <div class="bar thick {{if .Running}}indigo{{else}}amber{{end}}"><i style="width:{{.Percent}}%"></i></div>
-<div class="row t3"><span>{{.Percent}}% done</span>{{with .Pace}}<span class="quiet">{{.}}</span>{{end}}<span class="quiet">{{if .Running}}Running for{{else}}Ran for{{end}} <span class="tick">{{.Elapsed}}</span></span></div>
+<div class="row t3"><span>{{.Percent}}% done</span>{{with .Left}}<span class="quiet">{{.}}</span>{{end}}<span class="quiet">{{if .Running}}Running for{{else}}Ran for{{end}} <span class="tick">{{.Elapsed}}</span></span></div>
 </div>
 {{- end}}
 <div class="clock"><p class="t7 medium"><span class="tick">{{.Time}}</span></p><p class="t3 quiet">{{.Date}}</p></div>
