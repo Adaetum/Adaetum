@@ -5,11 +5,11 @@
 **Your own private cloud, on machines you own.**<br>
 One guided setup turns a spare computer into a complete, secured server platform, and keeps the plan to rebuild it.
 
-<a href="images/demo/rent.mp4">
+<a href="https://cdn.jsdelivr.net/gh/Adaetum/Adaetum@main/images/demo/rent.mp4">
   <img src="images/demo/rent-preview.webp" alt="Cartoon: Gary pays rent on his films, music and photos. Maya runs hers on three servers at home." width="100%">
 </a>
 
-<a href="images/demo/rent.mp4">▶ Watch with sound (16 seconds)</a>
+<a href="https://cdn.jsdelivr.net/gh/Adaetum/Adaetum@main/images/demo/rent.mp4">▶ Watch with sound (16 seconds)</a>
 
 [Get started](#get-started) · [How it works](docs/how-it-works.md) · [Questions](docs/faq.md) · [Compare](docs/comparison.md) · [Releases](https://github.com/Adaetum/Adaetum/releases)
 
@@ -27,11 +27,11 @@ One guided setup turns a spare computer into a complete, secured server platform
 
 A quick fix nobody wrote down, and what happens eight months later.
 
-<a href="images/demo/just-this-once.mp4">
+<a href="https://cdn.jsdelivr.net/gh/Adaetum/Adaetum@main/images/demo/just-this-once.mp4">
   <img src="images/demo/just-this-once.jpg" alt="Play the film: Maya changes a setting by hand, and the cluster puts it back to match the plan" width="100%">
 </a>
 
-<p align="center"><a href="images/demo/just-this-once.mp4">▶ Watch the film (1 minute 13 seconds)</a></p>
+<p align="center"><a href="https://cdn.jsdelivr.net/gh/Adaetum/Adaetum@main/images/demo/just-this-once.mp4">▶ Watch the film (1 minute 13 seconds)</a></p>
 
 ## See what needs you
 

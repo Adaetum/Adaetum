@@ -60,6 +60,8 @@ open `http://127.0.0.1:8001/cult/index.html` from `serve.py` after building the 
 
 The main README shows two of these films, `ad_rent` and `once`. Small copies are kept in `images/demo/`, the only finished
 videos in git, so replace them there when either film changes.
+GitHub does not play video files kept in a repository, so the README links to them through jsDelivr, which serves them from
+`main`. It can keep an old copy for some hours after a change.
 
 These are stories. Each character has a voice, thoughts are captioned as clouds, and nothing is sped up.
 
