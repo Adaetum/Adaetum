@@ -1,0 +1,32 @@
+{
+  "cast": {
+    "presenter": {"voice": "am_santa*0.6+bm_lewis*0.4+pm_santa*0.25", "speed": 0.95},
+    "gary": {"voice": "am_michael", "speed": 0.95},
+    "maya": {"voice": "af_heart", "speed": 0.92},
+    "sam": {"voice": "am_fenrir", "speed": 0.9},
+    "june": {"voice": "bf_emma", "speed": 0.9, "pitch": 0.95},
+    "chad": {"voice": "am_liam", "speed": 1.02}
+  },
+  "lines": [
+    {"who": "presenter", "text": "You rent your films. You rent your music. You rent the place where your photos live."},
+    {"who": "maya", "text": "I don't."},
+    {"who": "presenter", "text": "Adaetum. Run it yourself, on machines you own.", "say": "Uh day tum. Run it yourself, on machines you own."},
+    {"who": "presenter", "text": "Right now, one of Maya's servers is dying."},
+    {"who": "sam", "text": "Should we go and look at it?"},
+    {"who": "maya", "text": "After pudding."},
+    {"who": "presenter", "text": "Adaetum starts its apps again on the others.", "say": "Uh day tum starts its apps again on the others."},
+    {"who": "presenter", "text": "Gary has a system."},
+    {"who": "gary", "text": "Don't touch that."},
+    {"who": "presenter", "text": "Nobody knows what the system is. That's the trouble with Gary's system."},
+    {"who": "june", "text": "Ours is written down."},
+    {"who": "presenter", "text": "Some people say a few words before they restart a server."},
+    {"who": "june", "text": "You don't have to."},
+    {"who": "maya", "text": "We just like the candles."},
+    {"who": "presenter", "text": "Adaetum restarts your machines one at a time, so the others can carry on.", "say": "Uh day tum restarts your machines one at a time, so the others can carry on."},
+    {"who": "chad", "text": "What does it cost?"},
+    {"who": "maya", "text": "It's free."},
+    {"who": "chad", "text": "What's the catch?"},
+    {"who": "maya", "text": "You need a computer."},
+    {"who": "sam", "text": "And then you'll want another one."}
+  ]
+}

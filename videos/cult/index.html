@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Adaetum explainer</title><link rel="icon" href="data:,">
+<style>body{margin:0;background:#14132e;color:#fffaf0;font:16px Arial,sans-serif;height:100vh;display:flex;flex-direction:column}canvas{flex:1;min-height:0;object-fit:contain;width:100%}nav{display:flex;gap:12px;align-items:center;padding:10px 14px;flex-wrap:wrap}input{flex:1;min-width:200px}button{font:inherit;padding:8px 14px;border:0;border-radius:6px;background:#a3202c;color:inherit;cursor:pointer}body.still nav{display:none}body.still canvas{flex:none;width:1920px;height:1080px}</style></head>
+<body><canvas id="c" width="1920" height="1080"></canvas><nav><button id="play">Play</button><input id="scrub" type="range" min="0" step="0.01" aria-label="Position"><span id="now"></span><span id="parts"></span></nav><audio id="a"></audio>
+<script type="module">
+import { assemble, drawFilm, recording, FPS } from './film.js'; import * as films from './films.js';
+const q = new URLSearchParams(location.search), chosen = films[q.get('film') || 'explainer'], cut = await (await fetch(recording(chosen).cut)).json(), film = assemble(chosen, cut), ctx = document.getElementById('c').getContext('2d', { alpha: false }), $ = i => document.getElementById(i);
+const draw = t => drawFilm(ctx, film, t, { captions: !q.has('nocaptions') }); window.film = { draw, FPS, length: film.length, starts: film.scenes.map(s => ({ start: s.start, d: s.d, lines: s.lines, card: s.card })) };
+if (q.has('still')) document.body.classList.add('still');
+else { const a = $('a'), s = $('scrub'), wav = await fetch(`out/${q.get('film') || 'explainer'}.wav`); if (!wav.ok) $('parts').textContent = 'No sound yet: run node cult/sound.mjs';
+  // A blob, because serve.py cannot seek inside a file.
+  a.src = URL.createObjectURL(await wav.blob()); s.max = film.length; const show = t => { draw(t); s.value = t; $('now').textContent = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`; }; (function loop() { show(a.currentTime); requestAnimationFrame(loop); })();
+  $('play').onclick = () => { a.paused ? a.play() : a.pause(); $('play').textContent = a.paused ? 'Play' : 'Pause'; }; s.oninput = () => { a.currentTime = +s.value; }; film.scenes.filter(x => x.card).forEach(x => { const b = document.createElement('button'); b.textContent = x.card; b.onclick = () => { a.currentTime = x.start; }; $('parts').append(b, ' '); }); }
+</script></body></html>

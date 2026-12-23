@@ -247,6 +247,15 @@ Ansible path, never by the agent running commands itself.
   version with a notice when a newer one exists. **Acceptance:** a bad RKE2 or
   host upgrade can be rehearsed first and rolled back; the choice is saved as
   agent or `platform.yaml` policy as appropriate and every change is recorded.
+- [ ] Move the front door off ingress-nginx (added 2026-12-23). Upstream support ended
+  in March 2026, and RKE2 is moving to Traefik. Every routed app depends on it: the
+  routes in `pods/ingress/`, sign-in through Authentik, the floating address
+  (`ingress-vip`), the cloudflared origin, previews, and the bootstrap phases that
+  name `rke2-ingress-nginx-controller`. First step: a short plan that confirms RKE2's
+  own timeline and lists the nginx-only annotations that need a replacement.
+  **Acceptance:** a new install and an existing cluster both serve every private and
+  public route through the supported controller, sign-in still guards the same apps,
+  and no manifest, script or document refers to ingress-nginx as current.
 - [ ] Pod-change previews, first slice **built 2026-11-16, never run on a cluster** (dev has no
   room): `platform.yaml` `spec.previews.enabled` (off by default); `pods/argocd/previews/` holds a
   separate ApplicationSet (pull request generator x git file generator, so a failure cannot stop

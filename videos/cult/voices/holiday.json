@@ -1,0 +1,40 @@
+{
+  "cast": {
+    "presenter": { "voice": "am_santa*0.6+bm_lewis*0.4+pm_santa*0.25", "speed": 0.95 },
+    "gary": { "voice": "am_michael", "speed": 0.95 },
+    "daughter": { "voice": "af_jessica", "speed": 0.98, "pitch": 1.15 },
+    "maya": { "voice": "af_heart", "speed": 0.92 },
+    "sam": { "voice": "am_fenrir", "speed": 0.9 }
+  },
+  "lines": [
+    { "who": "presenter", "text": "Gary's two servers cover for each other. He tested that once, years ago." },
+    { "who": "presenter", "text": "Since then, one has been upgraded, and the other has not." },
+    { "who": "gary", "think": 1, "text": "Quick look. All green. Off we go." },
+    { "who": "presenter", "text": "On the second day, the main server stops." },
+    { "who": "presenter", "text": "The smaller one picks up everything, and runs out of memory." },
+    { "who": "presenter", "text": "It takes the house's DNS down with it, so the alert never gets out." },
+    { "who": "daughter", "text": "Dad, Minecraft's down." },
+    { "who": "gary", "text": "It can't be. It's all green, look." },
+    { "who": "gary", "think": 1, "speed": 0.85, "text": "That says \"last checked: yesterday\".", "say": "That says, last checked, yesterday." },
+    { "who": "daughter", "text": "Dad, it's still down." },
+    { "who": "daughter", "text": "Dad, my friends can't get on either." },
+    { "who": "daughter", "text": "Dad, the films don't work now." },
+    { "who": "daughter", "speed": 0.85, "text": "You said it couldn't break." },
+    { "who": "gary", "think": 1, "text": "I'll just connect to the house, and restart it." },
+    { "who": "presenter", "text": "To reach the house, Gary uses a VPN. The VPN runs on the server." },
+    { "who": "gary", "think": 1, "speed": 0.75, "text": "Ah.", "say": "Aah..." },
+    { "who": "presenter", "text": "Maya lost a server this week too." },
+    { "who": "maya", "think": 1, "text": "One machine down. The other two have it. That can wait until we're home." },
+    { "who": "sam", "text": "This film's good." },
+    { "who": "daughter", "text": "Can you fix it now?" },
+    { "who": "gary", "text": "Five minutes." },
+    { "who": "gary", "think": 1, "text": "It's the router." },
+    { "who": "gary", "think": 1, "speed": 0.88, "text": "It's not the router." },
+    { "who": "gary", "think": 1, "text": "It's DNS. Why is it DNS?" },
+    { "who": "gary", "think": 1, "text": "It's the Pi. The Pi's fine. The Pi's the only thing that is fine." },
+    { "who": "gary", "think": 1, "speed": 0.85, "text": "Out of memory?" },
+    { "who": "gary", "think": 1, "speed": 0.8, "text": "Oh. I never did the other one." },
+    { "who": "maya", "text": "Good holiday?" },
+    { "who": "gary", "speed": 0.85, "text": "I had some of one." }
+  ]
+}

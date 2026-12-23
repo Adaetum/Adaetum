@@ -7,3 +7,4 @@ piper_voices/
 .espeak-ng-data/
 assets/
 __pycache__/
+cult/out/

@@ -1,0 +1,15 @@
+[
+{"who": "daughter", "text": "Dad! Are you filming?", "from": 0.3, "to": 1.766, "beats": [0.04]},
+{"who": "gary", "think": 1, "text": "Storage full. Which memory do I delete?", "from": 2.066, "to": 5.042, "beats": [0.04, 1.29]},
+{"who": "gary", "think": 1, "text": "Not that one. Not that one. Definitely not that one.", "from": 5.342, "to": 8.989, "beats": [0.04, 2.18]},
+{"who": "daughter", "text": "Dad. I've blown them out.", "from": 9.289, "to": 11.209, "beats": [0.04]},
+{"who": "presenter", "text": "So Gary pays for more space. In spring, the price goes up. In autumn, it goes up again.", "from": 11.509, "to": 17.31, "beats": [0.04, 2.14, 4.11]},
+{"who": "gary", "think": 1, "text": "I could leave. It's only eleven years of photos.", "from": 17.61, "to": 21.158, "beats": [0.04, 1.23]},
+{"who": "presenter", "text": "It gets to four percent. Then, something goes wrong.", "from": 21.458, "to": 24.903, "beats": [0.04, 1.74]},
+{"who": "gary", "think": 1, "text": "I'll stay another year.", "from": 25.203, "to": 26.799, "beats": [0.04]},
+{"who": "presenter", "text": "Next door, the photos live at home.", "from": 27.099, "to": 29.519, "beats": [0.04, 0.94]},
+{"who": "sam", "text": "Do it again. I blinked.", "from": 29.819, "to": 31.119, "beats": [0.04]},
+{"who": "maya", "text": "Take as many as you like.", "from": 31.419, "to": 32.954, "beats": [0.04]},
+{"who": "presenter", "text": "And when it's full, they add a disk.", "from": 33.254, "to": 35.324, "beats": [0.04, 1.07]},
+{"who": "sam", "text": "I blinked again.", "from": 35.624, "to": 36.627, "beats": [0.04]}
+]

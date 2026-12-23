@@ -1,0 +1,20 @@
+[
+{"who": "presenter", "text": "It's five to five on a Friday. The online shop is slow, and Gary knows why.", "from": 0.3, "to": 5.453, "beats": [0.04, 2.07, 3.84]},
+{"who": "gary", "think": 1, "text": "One setting. I'll write it down on Monday.", "from": 5.753, "to": 8.503, "beats": [0.04, 1.16]},
+{"who": "priya", "text": "It's fast! Gary, you're a genius.", "from": 8.803, "to": 10.702, "beats": [0.04, 0.8]},
+{"who": "gary", "think": 1, "text": "Monday. There was something about Monday.", "from": 11.002, "to": 13.555, "beats": [0.04, 0.87]},
+{"who": "presenter", "text": "Eight months later, the server is replaced. The shop is slow again.", "from": 13.855, "to": 17.991, "beats": [0.04, 2.64]},
+{"who": "priya", "text": "What did you change last time?", "from": 18.291, "to": 19.87, "beats": [0.04]},
+{"who": "gary", "text": "I remember being very pleased with myself.", "from": 20.17, "to": 23.096, "beats": [0.04, 1.1]},
+{"who": "gary", "think": 1, "text": "Not that one.", "from": 23.396, "to": 24.455, "beats": [0.04]},
+{"who": "gary", "think": 1, "text": "Not that one either.", "from": 24.755, "to": 26.108, "beats": [0.04]},
+{"who": "gary", "think": 1, "text": "How many settings are there?", "from": 26.408, "to": 28.098, "beats": [0.04]},
+{"who": "presenter", "text": "Maya had a Friday like that.", "from": 28.398, "to": 30.153, "beats": [0.04, 1.46]},
+{"who": "maya", "think": 1, "text": "Just this once.", "from": 30.453, "to": 31.544, "beats": [0.04]},
+{"who": "presenter", "text": "The cluster put it back.", "from": 31.844, "to": 33.454, "beats": [0.04, 0.85]},
+{"who": "maya", "think": 1, "text": "I said, just this once.", "from": 33.754, "to": 35.298, "beats": [0.04]},
+{"who": "maya", "think": 1, "text": "Fine. I'll write it down.", "from": 35.598, "to": 37.287, "beats": [0.04, 0.67]},
+{"who": "presenter", "text": "Eight months later, her server is replaced too.", "from": 37.587, "to": 40.511, "beats": [0.04, 1.23]},
+{"who": "sam", "text": "Did anything change?", "from": 40.811, "to": 41.984, "beats": [0.04]},
+{"who": "maya", "text": "No.", "from": 42.284, "to": 42.94, "beats": [0.04]}
+]

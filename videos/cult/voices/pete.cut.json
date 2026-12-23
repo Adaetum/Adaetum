@@ -1,0 +1,20 @@
+[
+{"who": "presenter", "text": "Pete built everything at the bakery. The orders, the website, the till.", "from": 0.3, "to": 4.475, "beats": [0.04, 2.27, 3.64]},
+{"who": "presenter", "text": "Friday is his last day.", "from": 4.775, "to": 6.479, "beats": [0.04]},
+{"who": "rosa", "text": "Is it all written down?", "from": 6.779, "to": 8.462, "beats": [0.04]},
+{"who": "pete", "text": "It's all in here.", "from": 8.762, "to": 9.622, "beats": [0.04]},
+{"who": "presenter", "text": "Three weeks later, the orders stop.", "from": 9.922, "to": 11.992, "beats": [0.04, 1.02]},
+{"who": "rosa", "think": 1, "text": "There's a note. It says \"don't touch\". It doesn't say what.", "from": 12.292, "to": 15.402, "beats": [0.04, 2.06]},
+{"who": "baker", "text": "We've got forty loaves, and no names.", "from": 15.702, "to": 18.554, "beats": [0.04, 1.7]},
+{"who": "rosa", "text": "Pete? It's Rosa. Again.", "from": 18.854, "to": 20.76, "beats": [0.04]},
+{"who": "pete", "text": "Is the light blinking? Or blinking blinking?", "from": 21.06, "to": 23.479, "beats": [0.04]},
+{"who": "rosa", "text": "They're all blinking.", "from": 23.779, "to": 25.082, "beats": [0.04]},
+{"who": "presenter", "text": "Across the road, Sam looks after the florist's. Sam is leaving too.", "from": 25.382, "to": 29.702, "beats": [0.04, 2.97]},
+{"who": "sam", "text": "That's the plan. That's where it's kept. And that's the passphrase, for the safe.", "from": 30.002, "to": 34.012, "beats": [0.04, 1.83, 2.05]},
+{"who": "june", "text": "That's it?", "from": 34.312, "to": 35.216, "beats": [0.04]},
+{"who": "sam", "text": "That's it.", "from": 35.516, "to": 36.284, "beats": [0.04]},
+{"who": "presenter", "text": "Three weeks later, somebody new starts.", "from": 36.584, "to": 38.991, "beats": [0.04, 1.1, 2.26]},
+{"who": "newcomer", "think": 1, "text": "Oh. It's all here.", "from": 39.291, "to": 40.735, "beats": [0.04]},
+{"who": "rosa", "text": "Pete? It's Rosa.", "from": 41.035, "to": 42.55, "beats": [0.04]},
+{"who": "pete", "think": 1, "text": "I should have written it down.", "from": 42.85, "to": 44.124, "beats": [0.04]}
+]
