@@ -67,6 +67,12 @@ git clone https://github.com/Adaetum/Adaetum.git
 cd Adaetum
 ```
 
+You can instead download and extract the repository ZIP, open a terminal in
+the extracted folder, and run `task init`. Setup installs Git if needed and
+creates a local recovery snapshot from the extracted files. Files excluded by
+`.gitignore` stay local; other files in that folder become part of the private
+recovery repository.
+
 `task init` signs in to GitHub and creates or reuses a standalone private
 recovery repository. It prepares and publishes the selected source branch from a
 temporary, isolated checkout; the branch, remotes and tracked files in the folder
@@ -90,6 +96,10 @@ your own copy somewhere safe before it goes on. Setup never makes one up for you
 is still written to `.env` and uploaded with it so setup can use it; that is less secure
 than keeping it only with you, and is accepted so the password is never lost to setup's
 own files. Headless runs read it from `ADAETUM_SECRET_RECOVERY_PASSWORD`.
+
+The recovery password opens the emergency recovery kit, and it is also how you get into a
+server directly: it is the access token on every host and the code that claims a server's
+first account, so you can sign in on a host even when the cluster is down.
 
 GitHub requires forks of public repositories to remain public, so setup uses a
 standalone private recovery repository. Setup removes the temporary checkout after
@@ -119,6 +129,11 @@ the in-cluster Gitea repository and let Argo CD reconcile them.
 | Repo access | GitHub admin access to the private recovery repository |
 | Edge/bootstrap access | Cloudflare access for Workers and R2 |
 | Tailnet access | Tailscale access to the target tailnet |
+
+The target machine needs an internet connection for the whole install and first boot.
+Installation does not work offline: the machine joins your Tailscale network on first boot
+and must not finish booting without that protection, and the install reports its progress
+and logs to your own Cloudflare storage.
 
 The setup workflow also checks for or installs supporting tools such as `uv`,
 `rclone`, and a 7-Zip command (`7z`, `7za`, or macOS Homebrew's `7zz`).
@@ -152,6 +167,18 @@ task iso:download                 # x86_64 (default)
 ROCKY_ARCH=aarch64 task iso:download
 ROCKY_IMAGE_TYPE=dvd task iso:download
 ```
+
+### Setup commands
+
+| Command | Purpose |
+| --- | --- |
+| `task init` | Supported guided first run (opens the setup window) |
+| `task init:silent` | Replay setup from saved credentials with no window and no questions |
+| `task init:dryrun` | Show the engine's read-only plans; pass `-- --window` to rehearse the full guided UI with assumed-success responses and no real checks or changes |
+| `task init:clean` | Open the window ignoring saved credentials and values |
+| `task initialize` | Run setup with no window; answer questions with `-- --answer id=value` |
+| `task platform:validate` | Validate the public platform profile |
+| `task platform:render` | Regenerate profile-owned outputs |
 
 ### Replace saved setup values
 
