@@ -103,6 +103,13 @@ func (i *Inspector) collectVolumes(ctx context.Context, fail func(string, error)
 		fail("longhorn volumes", err)
 		return volumes
 	}
+	attachMeasured(volumes, backing, measured)
+	return volumes
+}
+
+// attachMeasured adds what Longhorn knows about the storage behind each volume. backing are the
+// names of that storage, in the same order as the volumes.
+func attachMeasured(volumes []Volume, backing []string, measured map[string]longhornVolume) {
 	for index := range volumes {
 		if info, ok := measured[backing[index]]; ok {
 			volumes[index].Robustness = info.robustness
@@ -111,7 +118,6 @@ func (i *Inspector) collectVolumes(ctx context.Context, fail func(string, error)
 			volumes[index].Replicas = info.replicas
 		}
 	}
-	return volumes
 }
 
 // attachExpandability marks each volume with whether its storage class allows growing

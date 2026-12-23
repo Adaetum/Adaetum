@@ -128,9 +128,10 @@ type objectMeta struct {
 }
 
 // parseWorkloads reads `kubectl get deployments,statefulsets,daemonsets -o json`.
-// Items of any other kind are skipped.
+// Items of any other kind are skipped. A list straight from the API server names the kind only once.
 func parseWorkloads(data []byte) ([]Workload, error) {
 	var list struct {
+		Kind  string `json:"kind"`
 		Items []struct {
 			Kind     string     `json:"kind"`
 			Metadata objectMeta `json:"metadata"`
@@ -151,6 +152,9 @@ func parseWorkloads(data []byte) ([]Workload, error) {
 
 	workloads := []Workload{}
 	for _, item := range list.Items {
+		if item.Kind == "" {
+			item.Kind = strings.TrimSuffix(list.Kind, "List")
+		}
 		workload := Workload{Kind: item.Kind, Namespace: item.Metadata.Namespace, Name: item.Metadata.Name, Accepted: parseAccepted(item.Metadata.Annotations), Ignored: isThirdParty(item.Metadata.Namespace, item.Metadata.Name)}
 		switch item.Kind {
 		case "Deployment", "StatefulSet":
