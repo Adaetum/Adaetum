@@ -15,6 +15,7 @@ import (
 	"maps"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/Adaetum/Adaetum/agent/internal/envfile"
 	"github.com/Adaetum/Adaetum/agent/internal/runs"
@@ -103,6 +104,15 @@ func exists(files Files, path string) bool {
 
 // Finished says whether first boot has finished on this machine.
 func Finished(files Files) bool { return exists(files, DoneFile) }
+
+// FinishedAt is when first boot finished, or no time if it has not.
+func FinishedAt(files Files) time.Time {
+	info, err := files.Stat(DoneFile)
+	if err != nil {
+		return time.Time{}
+	}
+	return info.ModTime()
+}
 
 // Mode is whether this machine creates the cluster or joins one that exists.
 type Mode string

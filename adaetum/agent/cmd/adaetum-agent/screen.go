@@ -48,6 +48,7 @@ func startScreen(address, listen string, inspector *inspect.Inspector, cfg *runs
 			return out
 		},
 		Installing: func() bool { return cfg.firstBoot && !bootstate.Finished(hostfiles.FS{}) },
+		Finished:   func() time.Time { return bootstate.FinishedAt(hostfiles.FS{}) },
 		Run: func() (runs.Snapshot, bool) {
 			if cfg.firstBootRun == nil {
 				return runs.Snapshot{}, false

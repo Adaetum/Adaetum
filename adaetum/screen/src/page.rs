@@ -25,6 +25,10 @@ use url::Url;
 
 /// What the agent puts around text that changes every second.
 const TICK: &str = "<span class=\"tick\">";
+/// How the agent begins a bar that is filled so many percent.
+const BAR: &str = "<i style=\"width:";
+/// A bar is at its new width within this time (screen.css).
+const GLIDE: Duration = Duration::from_millis(650);
 /// Someone may open another tab and walk away; the wall goes back to the first one.
 const WALKED_AWAY: Duration = Duration::from_secs(120);
 
@@ -130,6 +134,8 @@ pub struct Page {
     head: String,
     /// The content without what ticks. While it stays the same, its elements stay too.
     still: String,
+    /// How many percent each bar is filled, in the order of the page.
+    bars: Vec<String>,
     /// Where the content on the screen is from.
     from: Url,
     size: (u32, u32),
@@ -147,18 +153,33 @@ fn split(page: &str) -> Option<(&str, &str)> {
     Some((head, &rest[..end]))
 }
 
-/// The content of #root in two: what stays, and the texts that tick.
-fn still(content: &str) -> (String, Vec<&str>) {
-    let mut parts = content.split(TICK);
-    let mut still = parts.next().unwrap_or_default().to_string();
-    let mut ticks = Vec::new();
+/// Takes out everything between start and end, and says what that was.
+fn cut(content: &str, start: &str, end: &str) -> (String, Vec<String>) {
+    let mut parts = content.split(start);
+    let mut rest = parts.next().unwrap_or_default().to_string();
+    let mut taken = Vec::new();
     for part in parts {
-        let (tick, rest) = part.split_once("</span>").unwrap_or((part, ""));
-        ticks.push(tick);
-        still.push_str(TICK);
-        still.push_str(rest);
+        let (inside, after) = part.split_once(end).unwrap_or((part, ""));
+        taken.push(inside.to_string());
+        rest.push_str(start);
+        rest.push_str(after);
     }
-    (still, ticks)
+    (rest, taken)
+}
+
+/// The content of #root in three: what stays, the texts that tick, and how full the bars are.
+fn still(content: &str) -> (String, Vec<String>, Vec<String>) {
+    let (rest, ticks) = cut(content, TICK, "</span>");
+    let (still, bars) = cut(&rest, BAR, "%");
+    (still, ticks, bars)
+}
+
+fn fill(document: &mut BaseDocument, bars: &[String]) {
+    let shown = document.query_selector_all(".bar i").unwrap_or_default();
+    for (node, percent) in shown.into_iter().zip(bars) {
+        let style = blitz_dom::QualName::new(None, ns!(), local_name!("style"));
+        document.mutate().set_attribute(node, style, &format!("width:{percent}%"));
+    }
 }
 
 impl Page {
@@ -187,10 +208,12 @@ impl Page {
         let window = Arc::new(Window::default());
         let size = (1920, 1080);
         let (head, content) = split(html).unwrap_or_default();
+        let (still, _, bars) = still(content);
         Page {
             document: parse(html, &feed, &window, size),
             head: head.to_string(),
-            still: still(content).0,
+            still,
+            bars,
             window,
             from: home,
             size,
@@ -221,11 +244,17 @@ impl Page {
         };
         let same_page = from == self.from;
         self.from = from;
-        let (still, ticks) = still(content);
+        let (still, ticks, bars) = still(content);
         let only_ticks = same_page && head == self.head && still == self.still;
         self.still = still;
+        let before = std::mem::replace(&mut self.bars, bars);
+        let glides = same_page && before.len() == self.bars.len() && before != self.bars;
         if only_ticks {
             self.tick(&ticks);
+            if glides {
+                fill(&mut self.document.inner_mut(), &self.bars);
+                self.moves_until = self.moves_until.max(Some(Instant::now() + GLIDE));
+            }
             self.mark(Mark::Stale, false);
             return;
         }
@@ -237,6 +266,7 @@ impl Page {
             self.document = parse(html, &self.feed, &self.window, self.size);
             return;
         }
+        let now = self.now();
         let mut document = self.document.inner_mut();
         let Some(root) = document.get_element_by_id("root") else { return };
         // New content is new elements, so where the reader was has to be carried over: how far
@@ -245,6 +275,13 @@ impl Page {
             main(&document).filter(|_| same_page).and_then(|n| document.get_node(n)).map(|node| *node.scroll_offset());
         let focused = focused_link(&document);
         document.mutate().set_inner_html(root, content);
+        if glides {
+            // These are new bars. They start where the old ones were, or they would jump.
+            fill(&mut document, &before);
+            document.resolve_frame(now);
+            fill(&mut document, &self.bars);
+            self.moves_until = self.moves_until.max(Some(Instant::now() + GLIDE));
+        }
         if let Some(offset) = scrolled
             && let Some(node) = main(&document).and_then(|n| document.get_node_mut(n))
         {
@@ -259,7 +296,7 @@ impl Page {
         self.mark(Mark::Stale, false);
     }
 
-    fn tick(&mut self, ticks: &[&str]) {
+    fn tick(&mut self, ticks: &[String]) {
         let mut document = self.document.inner_mut();
         let shown = document.query_selector_all(".tick").unwrap_or_default();
         for (node, text) in shown.into_iter().zip(ticks) {
@@ -443,6 +480,41 @@ mod tests {
         page.replace(home, &at("01:00:03", "Storage"));
         assert_eq!(found(&page, ".tick").1, "01:00:03");
         assert_eq!(found(&page, "a").1, "Storage");
+    }
+
+    /// How wide the bar is now, of 100.
+    fn width(page: &mut Page) -> f32 {
+        page.lay_out(Waker::noop());
+        let document = page.document.inner();
+        let bar = document.query_selector(".bar i").unwrap().unwrap();
+        document.get_node(bar).unwrap().final_layout().size.width
+    }
+
+    /// Whether only its number changed or the page around it too, a bar never jumps.
+    #[test]
+    fn a_bar_glides_to_its_new_width() {
+        let with = |percent: u32, words: &str| {
+            format!(
+                "<html><head><style>.bar {{ width: 100px }} .bar i {{ display: block; height: 9px; transition: width .6s linear }}</style></head><body><div id=\"root\"><p>{words}</p><div class=\"bar\"><i style=\"width:{percent}%\"></i></div></div></body></html>"
+            )
+        };
+        let home = Url::parse("http://127.0.0.1:1/").unwrap();
+        let mut page = Page::new(home.clone(), &with(20, "Ready"));
+        assert_eq!(width(&mut page), 20.);
+        for (percent, words, from) in [(80, "Ready", 20.), (10, "Not ready", 80.)] {
+            page.replace(home.clone(), &with(percent, words));
+            let start = width(&mut page);
+            assert!((start - from).abs() < 15., "it jumped from {from} to {start}");
+            assert!(page.moving() && page.animating());
+            std::thread::sleep(Duration::from_millis(300));
+            let halfway = width(&mut page);
+            assert!(halfway > 11. && halfway < 79., "halfway it is at {halfway}");
+            std::thread::sleep(Duration::from_millis(500));
+            assert_eq!(width(&mut page), percent as f32);
+            assert!(!page.moving() && !page.animating());
+        }
+        page.replace(home.join("/?tab=apps").unwrap(), &with(90, "Ready"));
+        assert_eq!(width(&mut page), 90.); // another page's bar is another bar
     }
 
     /// Answers one request like the agent, and says what was asked.

@@ -215,6 +215,8 @@ export interface Pod {
   containers?: { name: string; restartCount: number; hasPrevious: boolean; ready?: boolean; status?: string }[];
   initContainers?: { name: string; restartCount: number; hasPrevious: boolean; ready?: boolean; status?: string }[];
   reason?: string;
+  // A Job's pod that is just starting or has just ended well: not ready, but not a problem.
+  jobUnderway?: boolean;
   // What the pod is using right now, and its ceiling. A limit of 0 or missing means the
   // ceiling is unknown (some container has none).
   hasUsage?: boolean;

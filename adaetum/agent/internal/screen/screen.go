@@ -51,6 +51,8 @@ type Source struct {
 	Addresses func() []string
 	// Installing says whether this machine is still in first boot.
 	Installing func() bool
+	// Finished is when first boot finished, or no time if that is not known.
+	Finished func() time.Time
 	// Run is first boot's latest run, if it has one.
 	Run func() (runs.Snapshot, bool)
 	// Workloads is what the cluster runs. It is asked during first boot, as soon as there can
@@ -64,6 +66,10 @@ type Source struct {
 	Load func() (inspect.Load, bool)
 	Now  func() time.Time
 }
+
+// Finishing first boot lets go of most apps at once, and they fail and try again until what
+// they need is up. For this long that is expected, and not shown as problems.
+const settlingTime = 5 * time.Minute
 
 const (
 	// People expect a monitor to be live. All of a report costs too much to read this often, so
@@ -162,7 +168,7 @@ type page struct {
 }
 
 // page makes one. middle is for the wheel of first boot; see install.
-func (s *Screen) page(tab string, middle *int) page {
+func (s *Screen) page(tab, style string, middle *int) page {
 	now := s.Now()
 	out := page{
 		Stylesheet: "/screen.css?" + stylesheetVersion, Hostname: s.Hostname(), Addresses: s.Addresses(),
@@ -190,7 +196,11 @@ func (s *Screen) page(tab string, middle *int) page {
 		if read, ok := s.Load(); ok {
 			load = &read
 		}
-		out.Monitor = monitor(*report, load, out.Hostname, tab, now)
+		out.Monitor = monitor(*report, load, out.Hostname, tab, style, now)
+		// A time that is still to come means the clock was changed; it says nothing.
+		if since := now.Sub(s.Finished()); out.Monitor.Overview != nil && since >= 0 && since < settlingTime {
+			out.Monitor.Overview.settle(settlingTime - since)
+		}
 	} else {
 		out.NoReport = true
 	}
@@ -204,7 +214,8 @@ var stylesheetVersion = func() string {
 
 func (s *Screen) render(r *http.Request, middle *int) ([]byte, error) {
 	var out bytes.Buffer
-	err := pageTemplate.Execute(&out, s.page(r.URL.Query().Get("tab"), middle))
+	query := r.URL.Query()
+	err := pageTemplate.Execute(&out, s.page(query.Get("tab"), query.Get("style"), middle))
 	return out.Bytes(), err
 }
 

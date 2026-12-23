@@ -69,6 +69,7 @@ const POD_REASONS: Record<string, Labeled> = {
 // its phase, so it wins when present.
 export function instanceState(pod: Pod): Labeled {
   if (pod.phase === "Succeeded") return { label: "Finished", tone: "gray", rank: 0 };
+  if (pod.jobUnderway) return { label: "Running a job", tone: "gray", rank: 0 };
   if (podHealthy(pod)) return { label: "Running", tone: "green", rank: 0 };
   if (pod.reason && POD_REASONS[pod.reason]) return POD_REASONS[pod.reason];
   switch (pod.phase) {
