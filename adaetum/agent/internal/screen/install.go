@@ -14,9 +14,9 @@ import (
 // First boot has about thirty steps; a person across the room needs a handful. Each stage
 // covers the steps whose names start with one of its prefixes (internal/procedures).
 //
-// usual is about how many minutes it takes the first time, or 0 if it is over at once or was
-// never measured. The numbers are from one virtual machine, so they tell someone whether to
-// wait or to come back later, and no more than that.
+// usual is about how many minutes it takes the first time, or 0 if it is over at once. The
+// numbers are from one virtual machine, so they tell someone whether to wait or to come back
+// later, and no more than that.
 var stageList = []struct {
 	label, doing string
 	usual        int
@@ -27,10 +27,10 @@ var stageList = []struct {
 	{"Join Tailscale", "Joining the private network", 0, []string{"tailnet/"}},
 	{"Get the installer", "Downloading and preparing the install steps", 0, []string{"bundle/", "local-secrets/", "phases/prepare-host", "phases/ansible", "phases/inventory", "phases/tools", "phases/profile-check"}},
 	{"Build the cluster", "Installing Kubernetes, storage and networking", 5, []string{"phases/cluster"}},
-	{"Secure the secrets", "Moving secrets into OpenBao", 11, []string{"phases/openbao"}},
-	{"Start deployments", "Installing Argo CD and Gitea", 9, []string{"phases/control-pair", "phases/handoff"}},
+	{"Secure the secrets", "Moving secrets into OpenBao", 12, []string{"phases/openbao"}},
+	{"Start deployments", "Installing Argo CD and Gitea", 8, []string{"phases/control-pair", "phases/handoff"}},
 	{"Start the apps", "Bringing up the apps and checking them", 15, []string{"phases/applications", "phases/reconcile"}},
-	{"Finish and clean up", "Removing the temporary install secrets", 0, []string{"phases/burn", "phases/finish"}},
+	{"Finish and clean up", "Removing the temporary install secrets", 1, []string{"phases/burn", "phases/finish"}},
 }
 
 type stage struct {
@@ -48,23 +48,38 @@ type stage struct {
 // Here is whether this is the stage the install is at.
 func (s stage) Here() bool { return s.State == "active" || s.State == "stopped" }
 
-// pace says how long the stage usually takes, or that it takes clearly longer this time, which is
-// when someone may want to look. A stage that was only half left when the run was tried again is
-// timed from there. It says "this stage" because the time of the whole install is right beside it.
-func (s stage) pace(now time.Time) string {
-	var started time.Time
-	for _, step := range s.steps {
-		if !step.Started.IsZero() && (started.IsZero() || step.Started.Before(started)) {
-			started = step.Started
+// timeLeft is about how long the rest of the install takes, or that the stage it is at takes
+// clearly longer than usual: there is no telling then, and someone may want to look. A stage that
+// was only half left when the run was tried again is timed from there.
+func timeLeft(stages []stage, now time.Time) string {
+	var left time.Duration
+	for _, s := range stages {
+		switch s.State {
+		case "pending":
+			left += s.usual
+		case "active":
+			var started time.Time
+			for _, step := range s.steps {
+				if !step.Started.IsZero() && (started.IsZero() || step.Started.Before(started)) {
+					started = step.Started
+				}
+			}
+			spent := time.Duration(0)
+			if !started.IsZero() {
+				spent = now.Sub(started)
+			}
+			if s.usual > 0 && spent > s.usual*3/2 {
+				return "Slower than usual"
+			}
+			left += max(s.usual-spent, 0)
 		}
 	}
-	switch {
-	case s.usual == 0:
-		return ""
-	case !started.IsZero() && now.Sub(started) > s.usual*3/2:
-		return "This stage: slower than usual"
+	// To five minutes while it is long: closer than that would only look exact.
+	minutes := max(int(left.Round(time.Minute).Minutes()), 1)
+	if minutes > 10 {
+		minutes = (minutes + 2) / 5 * 5
 	}
-	return "This stage: about " + count(int(s.usual.Minutes())) + " min"
+	return "About " + count(minutes) + " min left"
 }
 
 func stagesOf(run runs.Snapshot) []stage {
@@ -87,6 +102,7 @@ func stagesOf(run runs.Snapshot) []stage {
 			continue
 		}
 		s.Label = stageList[i].label
+		s.usual = time.Duration(stageList[i].usual) * time.Minute
 		current := slices.IndexFunc(s.steps, func(step runs.StepStatus) bool { return step.State != runs.StepDone })
 		switch {
 		case current < 0:
@@ -100,7 +116,6 @@ func stagesOf(run runs.Snapshot) []stage {
 				s.State = "active"
 			}
 			s.note, s.doing = stepNote(s.steps[current]), stageList[i].doing
-			s.usual = time.Duration(stageList[i].usual) * time.Minute
 		}
 		out = append(out, s)
 	}
@@ -174,8 +189,8 @@ type installView struct {
 	Running bool
 	// At is the stage it is at, and Note what is happening there, if it runs.
 	At, Note string
-	// Pace is how long this stage usually takes.
-	Pace    string
+	// Left is about how long the whole install still takes.
+	Left    string
 	Percent int
 	Elapsed string
 	Stages  []stage
@@ -216,7 +231,7 @@ func install(run runs.Snapshot, workloads []inspect.Workload, now time.Time, mid
 				if view.Note = s.note; view.Note == "" {
 					view.Note = activity(s.doing, workloads)
 				}
-				view.Pace = s.pace(now)
+				view.Left = timeLeft(view.Stages, now)
 			}
 			break
 		}
