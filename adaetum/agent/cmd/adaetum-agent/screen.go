@@ -35,6 +35,7 @@ func startScreen(address, listen string, inspector *inspect.Inspector, cfg *runs
 	}
 	_, port, _ := net.SplitHostPort(listen)
 	host := consolebanner.NewHost()
+	load := &inspect.LoadMeter{ReadFile: os.ReadFile, Now: time.Now}
 	page := &screen.Screen{Source: screen.Source{
 		Hostname: func() string { name, _ := inspector.Hostname(); return name },
 		Addresses: func() []string {
@@ -55,6 +56,8 @@ func startScreen(address, listen string, inspector *inspect.Inspector, cfg *runs
 		},
 		Workloads: inspector.Workloads,
 		Collect:   inspector.Collect,
+		Refresh:   inspector.Refresh,
+		Load:      load.Read,
 		Now:       time.Now,
 	}}
 	server := &http.Server{Handler: page.Handler(), ReadHeaderTimeout: 5 * time.Second}

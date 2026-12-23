@@ -27,6 +27,8 @@ func screenOf(change func(*Source)) *Screen {
 		Installing: func() bool { return false }, Run: func() (runs.Snapshot, bool) { return runs.Snapshot{}, false },
 		Workloads: func(context.Context) ([]inspect.Workload, error) { return nil, errors.New("no cluster") },
 		Collect:   func(context.Context) inspect.Report { return inspect.Report{} }, Now: time.Now,
+		Refresh: func(_ context.Context, last inspect.Report) (inspect.Report, error) { return last, nil },
+		Load:    func() (inspect.Load, bool) { return inspect.Load{}, false },
 	}
 	change(&source)
 	return &Screen{Source: source}
@@ -460,4 +462,62 @@ func TestPreview(t *testing.T) {
 		http.Redirect(w, r, "/", http.StatusFound)
 	})
 	t.Fatal(http.ListenAndServe(address, mux))
+}
+
+func TestTheProcessorAndMemoryOfThisServerAreLive(t *testing.T) {
+	node := func(name string) inspect.Node {
+		return inspect.Node{Name: name, Ready: true, HasUsage: true, UsageCPUMillis: 100, AllocatableCPUMillis: 1000, UsageMemoryBytes: 1, AllocatableMemoryBytes: 10}
+	}
+	load := inspect.Load{Processor: 0.42, MemoryUsed: 6 << 30, MemTotal: 8 << 30}
+	report := inspect.Report{RKE2: inspect.RKE2{Nodes: []inspect.Node{node("node-1"), node("node-2")}}}
+	servers := monitor(report, &load, "node-1", "", time.Now()).Overview.Servers
+	if got := servers[0].Meters; got[0].Percent != 42 || got[1].Percent != 75 {
+		t.Errorf("this server shows %+v, not what the kernel says now", got)
+	}
+	if got := servers[1].Meters; got[0].Percent != 10 || got[1].Percent != 10 {
+		t.Errorf("the other server shows %+v, not its own numbers", got)
+	}
+	if got := monitor(inspect.Report{}, &load, "node-1", "", time.Now()).Overview.Servers; len(got) != 1 || got[0].Meters[0].Percent != 42 {
+		t.Errorf("a server that cannot see the cluster shows %+v", got)
+	}
+}
+
+func TestTheRestIsReadEveryFewSeconds(t *testing.T) {
+	now := time.Unix(1000, 0)
+	var whole, quick int
+	var broken error
+	s := screenOf(func(source *Source) {
+		source.Now = func() time.Time { return now }
+		source.Collect = func(context.Context) inspect.Report { whole++; return inspect.Report{CollectedAt: now} }
+		source.Refresh = func(_ context.Context, last inspect.Report) (inspect.Report, error) {
+			quick++
+			if broken == nil {
+				last.CollectedAt = now
+			}
+			return last, broken
+		}
+	})
+	after := func(wait time.Duration, wantWhole, wantQuick int, age time.Duration) {
+		t.Helper()
+		now = now.Add(wait)
+		s.latestReport()
+		for reading := true; reading; time.Sleep(time.Millisecond) {
+			s.report.mu.Lock()
+			reading = s.report.reading
+			s.report.mu.Unlock()
+		}
+		if got := now.Sub(s.report.newest().CollectedAt); whole != wantWhole || quick != wantQuick || got != age {
+			t.Fatalf("%d whole and %d quick readings, %s old; want %d, %d, %s", whole, quick, got, wantWhole, wantQuick, age)
+		}
+	}
+	after(0, 1, 0, 0)
+	after(4*time.Second, 1, 0, 4*time.Second)
+	after(time.Second, 1, 1, 0)
+	after(5*time.Second, 1, 2, 0)
+	broken = errors.New("the API server is away")
+	after(5*time.Second, 1, 3, 5*time.Second) // says its real age
+	after(20*time.Second, 2, 4, 0)            // and soon a whole report says what is wrong
+	broken = nil
+	after(5*time.Second, 2, 5, 0)
+	after(2*time.Minute, 3, 5, 0)
 }

@@ -58,15 +58,22 @@ type Source struct {
 	Workloads func(context.Context) ([]inspect.Workload, error)
 	// Collect reads the machine and its cluster. It can take many seconds.
 	Collect func(context.Context) inspect.Report
-	Now     func() time.Time
+	// Refresh reads only what changes quickly, and fails if it could not read all of that.
+	Refresh func(context.Context, inspect.Report) (inspect.Report, error)
+	// Load is how busy this machine is right now, if that is known.
+	Load func() (inspect.Load, bool)
+	Now  func() time.Time
 }
 
 const (
-	// A report costs a round of commands, so it is reused for this long.
-	reportAge     = 30 * time.Second
+	// People expect a monitor to be live. All of a report costs too much to read this often, so
+	// most readings only refresh the last one.
+	reportAge     = 5 * time.Second
+	wholeAge      = 2 * time.Minute
+	retryAge      = 30 * time.Second // the same, while refreshing fails
 	reportTimeout = 45 * time.Second
 	// During first boot people watch for what changes, and this is one small query.
-	workloadsAge     = 10 * time.Second
+	workloadsAge     = 5 * time.Second
 	workloadsTimeout = 20 * time.Second
 )
 
@@ -74,7 +81,9 @@ const (
 type Screen struct {
 	Source
 
-	report    recent[inspect.Report]
+	report recent[inspect.Report]
+	// whole is when the last whole report was read. Only the one reading at a time uses it.
+	whole     time.Time
 	workloads recent[[]inspect.Workload]
 }
 
@@ -109,9 +118,27 @@ func (r *recent[T]) latest(now func() time.Time, age, timeout time.Duration, rea
 	return r.value
 }
 
+func (r *recent[T]) newest() *T {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.value
+}
+
 func (s *Screen) latestReport() *inspect.Report {
 	return s.report.latest(s.Now, reportAge, reportTimeout, func(ctx context.Context) (inspect.Report, error) {
-		return s.Collect(ctx), nil
+		if last := s.report.newest(); last != nil && s.Now().Sub(s.whole) < wholeAge {
+			report, err := s.Refresh(ctx, *last)
+			if err == nil {
+				return report, nil
+			}
+			// The last one stays, with its own age. A whole report then tells what is wrong.
+			if s.Now().Sub(s.whole) < retryAge {
+				return *last, nil
+			}
+		}
+		report := s.Collect(ctx)
+		s.whole = s.Now()
+		return report, nil
 	})
 }
 
@@ -159,7 +186,11 @@ func (s *Screen) page(tab string, middle *int) page {
 		return out
 	}
 	if report := s.latestReport(); report != nil {
-		out.Monitor = monitor(*report, tab, now)
+		var load *inspect.Load
+		if read, ok := s.Load(); ok {
+			load = &read
+		}
+		out.Monitor = monitor(*report, load, out.Hostname, tab, now)
 	} else {
 		out.NoReport = true
 	}

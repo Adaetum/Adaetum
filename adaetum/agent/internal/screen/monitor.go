@@ -51,7 +51,8 @@ type section struct {
 
 type stored struct{ Name, Tone, Status, Text string }
 
-func monitor(report inspect.Report, chosen string, now time.Time) *monitorView {
+// monitor makes the view. load is how busy the machine called hostname, this one, is right now.
+func monitor(report inspect.Report, load *inspect.Load, hostname, chosen string, now time.Time) *monitorView {
 	view := &monitorView{Tabs: slices.Clone(tabs)}
 	active := 0
 	for i, t := range tabs {
@@ -67,12 +68,12 @@ func monitor(report inspect.Report, chosen string, now time.Time) *monitorView {
 	case "Storage":
 		view.Storage = storage(report)
 	default:
-		view.Overview = summary(report, now)
+		view.Overview = summary(report, load, hostname, now)
 	}
 	return view
 }
 
-func summary(report inspect.Report, now time.Time) *overview {
+func summary(report inspect.Report, load *inspect.Load, hostname string, now time.Time) *overview {
 	nodes := report.RKE2.Nodes
 	view := &overview{Items: attention(report), ServersTitle: "Servers"}
 	switch {
@@ -103,7 +104,11 @@ func summary(report inspect.Report, now time.Time) *overview {
 		if node.Ready {
 			ready++
 		}
-		view.Servers = append(view.Servers, serverOf(node))
+		shown := serverOf(node)
+		if load != nil && node.Name == hostname {
+			shown.Meters = loadMeters(*load)
+		}
+		view.Servers = append(view.Servers, shown)
 	}
 	var facts []string
 	if len(apps) > 0 {
@@ -121,7 +126,9 @@ func summary(report inspect.Report, now time.Time) *overview {
 
 	if len(nodes) == 0 {
 		view.ServersTitle = "This server"
-		if m := report.Metrics; m != nil {
+		if load != nil {
+			view.Servers = []server{{Name: hostname, Meters: loadMeters(*load)}}
+		} else if m := report.Metrics; m != nil {
 			view.Servers = []server{{Name: report.Host.Hostname, Meters: []meter{
 				usage("Processor", m.Load5, float64(m.CPUCount), false),
 				usage("Memory", float64(m.MemTotal)-float64(m.MemAvailable), float64(m.MemTotal), true),
@@ -131,6 +138,10 @@ func summary(report inspect.Report, now time.Time) *overview {
 		}
 	}
 	return view
+}
+
+func loadMeters(load inspect.Load) []meter {
+	return []meter{usage("Processor", load.Processor, 1, false), usage("Memory", float64(load.MemoryUsed), float64(load.MemTotal), true)}
 }
 
 func serverOf(node inspect.Node) server {
